@@ -106,6 +106,10 @@ export interface ResidentAgentOptions {
     readonly historyPageSource?: (
         before: string,
     ) => HistoryPageResult | Promise<HistoryPageResult>;
+    /** Reads a bounded page containing `around` from the owner's store when outside the checkpoint. */
+    readonly historyPageAroundSource?: (
+        around: string,
+    ) => HistoryPageResult | Promise<HistoryPageResult>;
     /** Reads the active branch for the session overview at request time. */
     readonly overviewSource?: (
         request: OverviewRequest,
@@ -1019,7 +1023,11 @@ export class ResidentAgent {
 
     async historyPage(before: string, around?: string): Promise<HistoryPageResult> {
         if (around !== undefined && around.length > 0) {
-            return historyPageAroundFromEntries(this.checkpoint.entries, around);
+            const fromCheckpoint = historyPageAroundFromEntries(this.checkpoint.entries, around);
+            if (fromCheckpoint.kind === "page" || this.options.historyPageAroundSource === undefined) {
+                return fromCheckpoint;
+            }
+            return this.options.historyPageAroundSource(around);
         }
         const fromCheckpoint = historyPageFromEntries(
             this.checkpoint.entries,

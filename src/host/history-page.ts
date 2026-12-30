@@ -302,6 +302,38 @@ export interface StoreHistoryPageOptions {
     readonly allowOversized?: boolean;
 }
 
+/** Builds a bounded page ending at the message named by `around` (exact entry id or bare message id). */
+export async function historyPageAroundFromStore(
+    store: SessionStore,
+    around: string,
+): Promise<HistoryPageResult> {
+    const targetMessageId = messageIdOfEntryId(around) ?? around;
+    return store.exclusively(async () => {
+        if (await store.readMessageEntry(targetMessageId) === undefined) {
+            return { kind: "cursor_not_found" };
+        }
+        const headId = store.activeHeadId() ?? undefined;
+        const groups: IndexedPageGroup[] = [];
+        let count = 0;
+        let oldest = Infinity;
+        let complete = false;
+        for await (const message of store.walkMessageAncestors(targetMessageId)) {
+            const record = await store.messageRecordNumber(message.id);
+            if (record === undefined) throw new Error(`Session message ${message.id} is unavailable`);
+            oldest = record;
+            complete = message.parentId === null;
+            const entries = await projectIndexedMessage(store, message);
+            if (entries.length > 0) {
+                groups.push({ record, entries });
+                count += entries.length;
+            }
+            if (complete || count >= HISTORY_PAGE_MAX_ENTRIES) break;
+        }
+        const candidate = await decorateIndexedPage(store, targetMessageId, groups, oldest, complete);
+        return historyPageAroundFromEntries(candidate, around, headId === undefined ? {} : { headId });
+    });
+}
+
 /** Builds a page by walking the cursor message's own ancestor chain in the store; no cursor reads the latest page. */
 export async function historyPageFromStore(
     store: SessionStore,
