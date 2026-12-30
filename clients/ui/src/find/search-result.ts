@@ -13,6 +13,7 @@ export interface SearchResultFindReady {
     readonly type: "search-result-ready";
     readonly agentId: string;
     readonly preservePosition: () => void;
+    readonly loadAround?: (entryId: string) => void;
 }
 
 export interface SearchResultFindSelection {
@@ -25,9 +26,20 @@ export interface SessionHistoryReady {
     readonly loaded: boolean;
 }
 
-export function searchResultFindReady(agentId: string, center: boolean, watch: SessionHistoryReady, preservePosition: () => void): SearchResultFindReady | undefined {
+export function searchResultFindReady(
+    agentId: string,
+    center: boolean,
+    watch: SessionHistoryReady,
+    preservePosition: () => void,
+    loadAround?: (entryId: string) => void,
+): SearchResultFindReady | undefined {
     if (!center || !watch.loaded || watch.agentId !== agentId) return undefined;
-    return { type: "search-result-ready", agentId, preservePosition };
+    return {
+        type: "search-result-ready",
+        agentId,
+        preservePosition,
+        ...(loadAround === undefined ? {} : { loadAround }),
+    };
 }
 
 export function searchResultFindRequest(agentId: string, query: string, hit: SessionSearchHit | undefined): SearchResultFindRequest | undefined {

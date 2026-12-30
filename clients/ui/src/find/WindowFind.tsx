@@ -64,6 +64,7 @@ export function WindowFind({ commands }: { readonly commands: CommandRegistry })
     const scrollRef = useRef(false);
     const focusPending = useRef(false);
     const pendingResult = useRef(new PendingSearchResultFind());
+    const requestedAround = useRef(new Set<string>());
     const openCommand = useRef<(target: unknown) => void>(() => {});
 
     const cancelScan = (): void => {
@@ -148,6 +149,16 @@ export function WindowFind({ commands }: { readonly commands: CommandRegistry })
             setQuery(result.query);
             clearMatches();
             scan(true, result, target.preservePosition);
+            if (
+                result.entryId !== null
+                && matchesRef.current.ranges.length === 0
+                && target.loadAround !== undefined
+                && !requestedAround.current.has(result.entryId)
+            ) {
+                requestedAround.current.add(result.entryId);
+                pendingResult.current.set(result);
+                target.loadAround(result.entryId);
+            }
             return;
         }
         pendingResult.current.clear();

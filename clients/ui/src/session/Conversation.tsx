@@ -85,7 +85,7 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
     }, [run]);
     // Only the primary session opens page tabs for live notices.
     const noticePage = useNoticePage();
-    const { watch, loadOlder, send, ended: closedByHost, reattach, start } = useSessionWatch(bridge, agentId, connected, pane, onShow, primary ? noticePage : undefined);
+    const { watch, loadOlder, loadAround, send, ended: closedByHost, reattach, start } = useSessionWatch(bridge, agentId, connected, pane, onShow, primary ? noticePage : undefined);
     const agentStart = useStartAgent(bridge, agentId, watch.phase === "attached", send, pane);
     const helpRefused = agentStart.name === HELP_AGENT ? agentStart.refused : undefined;
     // The host ended this session's watch while it moved; open it again and read the row's new folder.
@@ -187,9 +187,9 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
     };
 
     useLayoutEffect(() => {
-        const ready = searchResultFindReady(agentId, center, watch, scroller.preservePosition);
+        const ready = searchResultFindReady(agentId, center, watch, scroller.preservePosition, loadAround);
         if (ready !== undefined) run(FIND_SHORTCUT.command, ready);
-    }, [agentId, center, run, scroller.preservePosition, watch.agentId, watch.loaded]);
+    }, [agentId, center, loadAround, run, scroller.preservePosition, watch.agentId, watch.loaded]);
 
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
         if (event.defaultPrevented || event.key !== "Escape" || event.ctrlKey || event.metaKey
