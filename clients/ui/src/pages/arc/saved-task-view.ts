@@ -8,7 +8,7 @@ const ORDERS: readonly ArcOrder[] = ["priority", "title", "due", "newest", "olde
 const PROPERTIES: readonly ArcProperty[] = ["id", "priority", "project", "epic", "topic", "assignee", "sessions", "place", "age"];
 const STATUSES = ["draft", "needs_breakdown", "ready", "in_progress", "blocked", "review", "done", "failed"];
 const COMMENT_KINDS = ["", "decided", "accepted", "sent_back", "finding", "status"];
-const FILTER_KEYS = ["place", "q", "project", "epic", "status", "priority", "maxPriority", "assignee", "commentKind", "session", "topic", "openOnly", "overdue", "staleAfterMs", "createdByMe"];
+export const FILTER_KEYS = ["place", "q", "project", "epic", "status", "priority", "maxPriority", "assignee", "commentKind", "session", "topic", "openOnly", "overdue", "staleAfterMs", "createdByMe"];
 
 export interface OpenedSavedTaskView {
     readonly filter: ArcTaskListOptions;

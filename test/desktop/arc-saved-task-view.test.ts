@@ -2,10 +2,11 @@ import { afterEach, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { arcListOptionTypes } from "../../packages/arc/src/operation-validation.ts";
 import type { JsonObject, SavedFilter } from "../../packages/arc/src/types.ts";
 import { defaultArcDisplay, readArcDisplay } from "../../clients/ui/src/pages/arc/helpers.ts";
 import { ArcTasksPage } from "../../clients/ui/src/pages/arc/TasksPage.tsx";
-import { openSavedTaskView, savedTaskInput } from "../../clients/ui/src/pages/arc/saved-task-view.ts";
+import { FILTER_KEYS, openSavedTaskView, savedTaskInput } from "../../clients/ui/src/pages/arc/saved-task-view.ts";
 import { useArcDisplay } from "../../clients/ui/src/pages/arc/use-arc-display.ts";
 import type { ArcDisplaySettings, ArcPageName } from "../../clients/ui/src/pages/arc/types.ts";
 
@@ -109,6 +110,13 @@ test("unsupported saved criteria and views do not silently change meaning", () =
     expect(() => openSavedTaskView({ ...filter(), view: { ...filter().view, groupBy: "unknown" } })).toThrow("cannot use");
     expect(() => openSavedTaskView({ ...filter(), view: { ...filter().view, order: "unknown" } })).toThrow("cannot use");
     expect(() => savedTaskInput("Crow", { parent: "crow/ship/1" }, defaultArcDisplay("tasks"))).toThrow("cannot use");
+});
+
+test("@core the page opens only criteria the store can list, and names the ones it cannot open", () => {
+    const listed = Object.keys(arcListOptionTypes.list_tasks);
+    expect(FILTER_KEYS.filter((key) => !listed.includes(key))).toEqual([]);
+    expect(listed.filter((key) => !FILTER_KEYS.includes(key)).sort())
+        .toEqual(["cursor", "includeArchived", "kind", "limit", "order", "parent"]);
 });
 
 test("each page restores its display on a fresh mount, separate from a saved view", () => {

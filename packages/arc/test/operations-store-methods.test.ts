@@ -149,6 +149,33 @@ test("@core comments, body versions and events page through the operation layer"
     } finally { store.close(); }
 });
 
+test("@core saved filters keep an exact priority across a store reopen", () => {
+    const { store, ports } = setup();
+    const path = join(dirs.at(-1)!, "store.sqlite");
+    const saved = [0, 3, 5].map(priority => {
+        const input = { ...savedInput(`P${priority}`), filter: { priority, openOnly: priority !== 3 } };
+        const created = runArcOperation(ports, "create_saved_filter", { input });
+        expect(created).toMatchObject(input);
+        if (!("id" in created)) throw new Error("Expected saved filter");
+        return { id: created.id, input };
+    });
+    store.close();
+    const reopened = openArcStore({ path, account: "nash", place: "mbp" });
+    const again: ArcOperationPorts = { store: () => reopened, identity: ports.identity };
+    try {
+        for (const { id, input } of saved) {
+            expect(runArcOperation(again, "get_saved_filter", { id })).toMatchObject(input);
+            const updated = { ...input, filter: { priority: 1 } };
+            expect(runArcOperation(again, "update_saved_filter", { id, input: updated })).toMatchObject(updated);
+            expect(reopened.getSavedFilter(id)).toMatchObject(updated);
+            for (const priority of [-1, 6, 1.5, "2", null]) {
+                expect(runArcOperation(again, "update_saved_filter", { id, input: { ...input, filter: { priority } } }))
+                    .toEqual({ code: "invalid_request", message: "Invalid priority. Use an integer from 0 to 5." });
+            }
+        }
+    } finally { reopened.close(); }
+});
+
 test("@core saved filter operations validate and persist criteria and views", () => {
     const { store, ports } = setup();
     try {

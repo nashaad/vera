@@ -270,7 +270,7 @@ function listTaskPage(context: Context, options: TaskListOptions, filter: Prepar
     let broadCandidates = false;
     if (probe && filter.selectiveAssociations(TASK_CANDIDATE_LIMIT)) {
         const association = options.epic != null || options.parent !== undefined || options.session !== undefined || options.commentKind !== undefined;
-        const otherIndex = Boolean(options.maxPriority || options.overdue || options.createdByMe);
+        const otherIndex = Boolean(options.priority !== undefined || options.maxPriority || options.overdue || options.createdByMe);
         const candidates = filter.query(initial.snapshot, page.cursor !== null, {
             selectiveAssociations: true,
             unindexedPlace: association,
@@ -294,8 +294,11 @@ function listTaskPage(context: Context, options: TaskListOptions, filter: Prepar
         }
         broadCandidates = true;
     }
+    // In priority order an exact priority can seek in the index that already sorts the rows.
+    const seekPriority = broadCandidates && options.priority !== undefined && page.order === "priority";
     const query = filter.query(initial.snapshot, page.cursor !== null, {
-        unindexedPriority: broadCandidates && Boolean(options.maxPriority),
+        unindexedPriority: broadCandidates && !seekPriority && (options.priority !== undefined || Boolean(options.maxPriority)),
+        unindexedArchived: seekPriority,
         unindexedDue: broadCandidates && options.overdue === true,
     });
     const where = query.where + cursorClause(page, "id", query.args);
@@ -323,7 +326,7 @@ export function listTasks(context: Context, options: TaskListOptions = {}): Page
     const probe = options.kind === "todo" || options.status !== undefined || options.project !== undefined
         || options.epic !== undefined || options.parent !== undefined || options.session !== undefined
         || options.topic !== undefined || options.assignee !== undefined || options.commentKind !== undefined
-        || Boolean(options.q) || Boolean(options.maxPriority) || options.overdue === true
+        || Boolean(options.q) || options.priority !== undefined || Boolean(options.maxPriority) || options.overdue === true
         || options.createdByMe === true || options.openOnly === true;
     const list = () => listTaskPage(context, options, filter, page, probe);
     return probe || options.staleAfterMs !== undefined ? context.db.transaction(list)() : list();
