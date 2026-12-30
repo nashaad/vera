@@ -877,7 +877,9 @@ Nine views ship with the app:
   message wrap, and the chat does not scroll sideways. A session-only Artifacts page shows the session's
   newest artifact and switches among that session's artifacts; with none it
   shows `No artifacts yet. An artifact appears here when an agent writes one
-  with artifact_write.`
+  with artifact_write.` and opens the first one written. An Artifacts page
+  waiting for its first answer shows `Loading...`, and one that cannot load
+  its artifacts shows `Can't load artifacts right now.` and tries again.
 
   Under Folder, a group's heading is the last segment of the folder path, or
   `No folder` when a session has none. Hovering the heading shows the full path.
