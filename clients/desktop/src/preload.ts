@@ -241,6 +241,11 @@ const bridge: DesktopBridge = {
         const folder: unknown = await ipcRenderer.invoke(CHANNELS.folderChoose);
         return typeof folder === "string" ? folder : undefined;
     },
+    chooseFolders: async () => {
+        const paths: unknown = await ipcRenderer.invoke(CHANNELS.foldersChoose);
+        return Array.isArray(paths) ? paths.filter((path): path is string => typeof path === "string") : [];
+    },
+    sessionFoldersSupported: async () => (await ipcRenderer.invoke(CHANNELS.sessionFoldersSupported)) === true,
     chooseImages: async () => {
         const paths: unknown = await ipcRenderer.invoke(CHANNELS.imagesChoose);
         return Array.isArray(paths) ? paths.filter((path): path is string => typeof path === "string") : [];

@@ -335,6 +335,23 @@ export class SessionRecordIndex {
         return false;
     }
 
+    /** Which of `ids` are the head message or one of its ancestors. */
+    onBranch(headId: string | null, ids: Iterable<string>): Set<string> {
+        const wanted = new Map<number, string>();
+        for (const id of ids) {
+            const record = this.messageRecord(id);
+            if (record !== undefined) wanted.set(record, id);
+        }
+        const found = new Set<string>();
+        let current = headId === null ? undefined : this.messageRecord(headId);
+        while (current !== undefined && found.size < wanted.size) {
+            const id = wanted.get(current);
+            if (id !== undefined) found.add(id);
+            current = this.parent(current);
+        }
+        return found;
+    }
+
     branchFacts(headId: string | null): { readonly turns: number; readonly firstUser?: number } {
         let current = headId === null ? undefined : this.messageRecord(headId);
         let turns = 0;

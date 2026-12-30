@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { basename, dirname, join } from "node:path";
 import { configureFauxHome, streamChunk, until } from "./faux-home.mjs";
 import { MODIFIER, press, startTrial } from "./trial.mjs";
+import { chooseAddRow } from "./add-menu.mjs";
 
 const seen = [];
 const provider = createServer((request, response) => {
@@ -163,7 +164,7 @@ try {
     await app.evaluate(({ dialog }, files) => {
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: files });
     }, many);
-    await page.getByRole("button", { name: "Attach files" }).click();
+    await chooseAddRow(page, /^Add files or photos/);
     await page.waitForSelector('text=A message can have up to 8 attachments.');
     if (await page.locator(".chip-file").count() !== 8) throw new Error("The file limit did not keep eight chips.");
     while (await page.locator(".chip-file").count() > 0) await page.locator(".chip-file .chip-x").first().click();
@@ -177,12 +178,12 @@ try {
     }, source);
     await page.waitForSelector('.chip-file:has-text("report.txt")');
     await page.getByRole("button", { name: "Remove report.txt" }).click();
-    await page.getByRole("button", { name: "Attach files" }).click();
+    await chooseAddRow(page, /^Add files or photos/);
     await page.waitForSelector('.chip-file:has-text("report.txt")');
     if (copies(trial.home).length !== 0) throw new Error("The file was copied before send.");
     await page.getByRole("button", { name: "Remove report.txt" }).click();
     if (copies(trial.home).length !== 0) throw new Error("Removing a chip copied the file.");
-    await page.getByRole("button", { name: "Attach files" }).click();
+    await chooseAddRow(page, /^Add files or photos/);
     await page.waitForSelector('.chip-file:has-text("report.txt")');
     const input = page.locator(".composer-input");
     await input.fill("Read this report");

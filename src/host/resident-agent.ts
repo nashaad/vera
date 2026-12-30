@@ -22,6 +22,7 @@ import type {
     HistoryUpdate,
     TranscriptEntry,
     ImageAttachedUpdate,
+    SessionFolderReplyUpdate,
     SessionNameReplyUpdate,
     TimelineReplyUpdate,
     TurnFinishedUpdate,
@@ -30,6 +31,8 @@ import type {
 import {
     isTimelineCommand,
     isTimelineReplyUpdate,
+    isSessionFolderCommand,
+    isSessionFolderReplyUpdate,
     isSessionNameReplyUpdate,
     isOneshotReplyUpdate,
 } from "../engine/protocol.ts";
@@ -422,6 +425,12 @@ export class ResidentAgent {
                                 ownerId: attachmentId,
                                 command: clone(command),
                             }
+                            : isSessionFolderCommand(command)
+                                ? {
+                                    type: "owned_session_folder_command",
+                                    ownerId: attachmentId,
+                                    command: clone(command),
+                                }
                             : command.type === "update_session_name"
                                 ? {
                                     type: "owned_session_name_command",
@@ -507,6 +516,11 @@ export class ResidentAgent {
         if (outgoing !== undefined && !this.isClosed) {
             outgoing.push(clone(reply));
         }
+    }
+
+    sendSessionFolderReply(ownerId: string, reply: SessionFolderReplyUpdate): void {
+        const outgoing = this.attachments.get(ownerId);
+        if (outgoing !== undefined && !this.isClosed) outgoing.push(clone(reply));
     }
 
     // For prompts written by the program. A user's own prompt arrives through an attachment.
@@ -788,6 +802,9 @@ export class ResidentAgent {
         }
         if (isTimelineReplyUpdate(update)) {
             throw new Error("Timeline replies must target one attachment");
+        }
+        if (isSessionFolderReplyUpdate(update)) {
+            throw new Error("Session folder replies must target one attachment");
         }
         if (isSessionNameReplyUpdate(update)) {
             throw new Error("Session name replies must target one attachment");

@@ -10,7 +10,7 @@ import type { HookToolCall } from "../sdk/hooks.ts";
 import type { PermissionActionDecision } from "./permissions.ts";
 import {
     canonicalPermissionPath,
-    workspaceScope,
+    placeInWorkspace,
 } from "./workspace-scope.ts";
 
 const MAX_DIRECTORY_ENTRIES = 1_000;
@@ -59,7 +59,9 @@ export async function collectReviewerPathFacts(
     toolCall: HookToolCall,
     actions: readonly PermissionActionDecision[],
     signal?: AbortSignal,
+    addedFolders: readonly string[] = [],
 ): Promise<readonly ReviewerPathFacts[]> {
+    const folders = addedFolders.map(canonicalPermissionPath);
     const candidates = pathCandidates(workspace, toolCall, actions);
     const authorizedRootPaths = new Set(actions.flatMap(({ action }) =>
         action.writeRoot === true && action.path !== undefined
@@ -78,6 +80,7 @@ export async function collectReviewerPathFacts(
             workspace,
             candidate,
             authorizedRootPaths,
+            folders,
             signal,
         );
         if (!seen.has(fact.resolvedPath)) {
@@ -122,6 +125,7 @@ async function inspectPath(
     workspace: string,
     candidate: PathCandidate,
     authorizedRootPaths: ReadonlySet<string>,
+    addedFolders: readonly string[],
     signal?: AbortSignal,
 ): Promise<ReviewerPathFacts> {
     signal?.throwIfAborted();
@@ -133,7 +137,7 @@ async function inspectPath(
             return {
                 requestedPath: candidate.requestedPath,
                 resolvedPath: candidate.absolutePath,
-                scope: pathScope(workspace, candidate.absolutePath, authorizedRootPaths),
+                scope: pathScope(workspace, candidate.absolutePath, authorizedRootPaths, addedFolders),
                 exists: false,
                 type: "missing",
                 trackedGitState: await trackedGitState(
@@ -146,7 +150,7 @@ async function inspectPath(
         return {
             requestedPath: candidate.requestedPath,
             resolvedPath: candidate.absolutePath,
-            scope: pathScope(workspace, candidate.absolutePath, authorizedRootPaths),
+            scope: pathScope(workspace, candidate.absolutePath, authorizedRootPaths, addedFolders),
             exists: false,
             type: "unknown",
             trackedGitState: "unavailable",
@@ -158,7 +162,7 @@ async function inspectPath(
     const base = {
         requestedPath: candidate.requestedPath,
         resolvedPath,
-        scope: pathScope(workspace, resolvedPath, authorizedRootPaths),
+        scope: pathScope(workspace, resolvedPath, authorizedRootPaths, addedFolders),
         exists: true,
         type,
         ...(info.isSymbolicLink() ? { symlinkTarget: resolvedPath } : {}),
@@ -333,8 +337,9 @@ function pathScope(
     workspace: string,
     path: string,
     authorizedRootPaths: ReadonlySet<string>,
+    addedFolders: readonly string[],
 ): ReviewerPathFacts["scope"] {
-    const scope = workspaceScope(path, workspace);
+    const { scope } = placeInWorkspace(path, workspace, { addedFolders });
     if (scope === "workspace") return scope;
     return authorizedRootPaths.has(canonicalPermissionPath(path))
         ? "authorized_root"

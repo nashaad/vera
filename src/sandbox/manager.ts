@@ -127,8 +127,13 @@ type Availability = SandboxAvailability;
 
 type PolicyRequest = Pick<
     SandboxCommandRequest,
-    "workspace" | "scratchDir" | "readRoots"
+    "workspace" | "scratchDir" | "readRoots" | "addedFolders"
 >;
+
+function sharedGitDirsOf(folders: readonly string[]): readonly string[] {
+    return folders.flatMap((folder) =>
+        linkedWorktreeSharedDirectory(folder) ?? []);
+}
 
 /**
  * One srt runtime per process. Each command is wrapped with the policy
@@ -214,7 +219,10 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
                 },
             };
         }
-        const scan = this.scanForProtected(request.workspace);
+        const scan = this.scanForProtected(
+            request.workspace,
+            request.addedFolders ?? [],
+        );
         if (!scan.ok) {
             this.log({
                 type: "sandbox_scan_failed",
@@ -692,10 +700,13 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
         }
     }
 
-    private scanForProtected(workspace: string): ProtectedScanResult {
+    private scanForProtected(
+        workspace: string,
+        addedFolders: readonly string[],
+    ): ProtectedScanResult {
         if (this.platform !== "linux") return { ok: true, paths: [] };
-        const shared = linkedWorktreeSharedDirectory(workspace);
-        const roots = shared === undefined ? [workspace] : [workspace, shared];
+        const folders = [workspace, ...addedFolders];
+        const roots = [...folders, ...sharedGitDirsOf(folders)];
         try {
             const scan = this.options.scanProtected ?? ((paths) =>
                 scanNestedProtectedPaths({
@@ -897,7 +908,7 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
         config: SandboxConfig,
         scanned: readonly string[],
     ): SandboxPolicy {
-        const { workspace, scratchDir, readRoots } = request;
+        const { workspace, scratchDir, readRoots, addedFolders = [] } = request;
         const sharedGitDir = linkedWorktreeSharedDirectory(workspace);
         return compileSandboxPolicy({
             workspace,
@@ -906,6 +917,8 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
             protectedDirectories: getDangerousDirectories(),
             ...(scratchDir === undefined ? {} : { scratchDir }),
             ...(readRoots === undefined ? {} : { readRoots }),
+            addedFolders,
+            addedSharedGitDirs: sharedGitDirsOf(addedFolders),
             runtimeReadable: runtimeReadable(
                 this.platform,
                 this.options.home ?? homedir(),

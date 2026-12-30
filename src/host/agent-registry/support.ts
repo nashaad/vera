@@ -867,6 +867,7 @@ export interface InheritedAgentSettings {
     // Copied from the parent header; the child does not revalidate the directories.
     readonly writeRoots?: readonly string[];
     readonly readRoots?: readonly string[];
+    readonly addedFolders?: readonly string[];
     readonly unattended?: SessionUnattended;
     readonly limits?: SessionLimits;
     // Already narrowed by the parent.

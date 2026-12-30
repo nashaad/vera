@@ -55,6 +55,8 @@ export const CHANNELS = {
     flagsSave: "vera:flags-save",
     flagsHidden: "vera:flags-hidden",
     sessionCreate: "vera:session-create",
+    foldersChoose: "vera:folders-choose",
+    sessionFoldersSupported: "vera:session-folders-supported",
     messageSessions: "vera:message-sessions",
     contextReport: "vera:context-report",
     usageLifetime: "vera:usage-lifetime",

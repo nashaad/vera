@@ -48,7 +48,7 @@ try {
     const row = page.locator('.project-row[data-project]');
     await row.waitFor({ timeout: LONG_TIMEOUT });
     const projectId = await row.getAttribute("data-project");
-    await page.locator('.composer-input[placeholder="Reply to Vera"]').waitFor({ timeout: LONG_TIMEOUT });
+    await page.locator('.composer-input[placeholder="Reply to Vera, or type / for commands"]').waitFor({ timeout: LONG_TIMEOUT });
     const coordinator = await page.locator(".transcript-scroll").getAttribute("data-session");
     const projectFolder = join(trial.home, "extension-data", "vera.projects", "projects", projectId);
     const trashFolder = join(trial.home, "extension-data", "vera.projects", ".trash", projectId);

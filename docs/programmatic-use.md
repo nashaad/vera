@@ -287,7 +287,8 @@ capability. Every field in the table is optional and is omitted when there is
 nothing to report. The `create_agent` fields are part of a request, so there the
 client checks that the host lists the capability before sending them. An older
 host ignores fields it does not know, and `vera stdio` refuses the flags
-instead.
+instead. An older host closes the attachment on a folder command, so check for
+`session.folders.v1` first.
 
 | Capability | Message | Fields |
 | --- | --- | --- |
@@ -300,6 +301,7 @@ instead.
 | `session.unattended.v1` | `create_agent`, `ui_request` | `unattended.answer_timeout_ms`; `timeoutMs` |
 | `session.limits.v1` | `create_agent`, `turn_finished` | `limits.turn_deadline_ms`, `limits.max_tool_calls`, `limits.max_spend_usd`; `limits` |
 | `agent.output-schema.v1` | `prompt`, `turn_finished` | `outputSchema`; `output`, `outputError` |
+| `session.folders.v1` | `list_session_folders`, `add_session_folder`, `remove_session_folder`, `session_folders`, `session_folder_rejected` | `path`; `folders`, `reason` |
 
 `finalText` is the text of the final assistant message. `requestId` is the ID of
 the prompt that started the turn, and `joinedRequestIds` lists the IDs of

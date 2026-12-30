@@ -17,6 +17,8 @@ export interface SandboxCommandRequest {
     readonly scratchDir?: string;
     /** The session's read roots, readable when reads are fenced. */
     readonly readRoots?: readonly string[];
+    /** Folders the user added to the session, writable like the workspace. */
+    readonly addedFolders?: readonly string[];
     readonly sessionId: string;
     readonly toolCallId: string;
     /** The session's mode; `full_access` runs the command unwrapped. */

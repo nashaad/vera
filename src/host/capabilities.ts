@@ -54,6 +54,7 @@ export const HOST_CAPABILITY_AGENT_SUBAGENT_NAME = "agent.subagent-name.v1";
 export const HOST_CAPABILITY_SESSION_UNATTENDED = "session.unattended.v1";
 export const HOST_CAPABILITY_AGENT_OUTPUT_SCHEMA = "agent.output-schema.v1";
 export const HOST_CAPABILITY_SESSION_LIMITS = "session.limits.v1";
+export const HOST_CAPABILITY_SESSION_FOLDERS = "session.folders.v1";
 
 export const HOST_CAPABILITIES = [
     HOST_CAPABILITY_AGENT_BRANCH_OPTIONS,
@@ -100,6 +101,7 @@ export const HOST_CAPABILITIES = [
     HOST_CAPABILITY_SESSION_UNATTENDED,
     HOST_CAPABILITY_AGENT_OUTPUT_SCHEMA,
     HOST_CAPABILITY_SESSION_LIMITS,
+    HOST_CAPABILITY_SESSION_FOLDERS,
 ] as const;
 
 /**

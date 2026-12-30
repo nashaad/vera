@@ -31,6 +31,7 @@ export interface SlashMenu {
     readonly onBlur: () => void;
     // Runs a typed line as a command. False when it is an ordinary message to send.
     readonly runLine: (line: string) => boolean;
+    readonly start: () => void;
 }
 
 const NEW_CHAT_NOTE = "Skills work inside a session.";
@@ -186,7 +187,13 @@ export function useSlashMenu({ text, setText, session, primary = session?.pane =
         }
         : undefined;
 
-    return { view, onKeyDown, onBlur: () => setDismissed(text), runLine };
+    // Opens the list as typing "/" would.
+    const start = (): void => {
+        setDismissed(undefined);
+        if (text.trim().length === 0) setText("/");
+    };
+
+    return { view, onKeyDown, onBlur: () => setDismissed(text), runLine, start };
 }
 
 function sidekickTabs(latest: { readonly current: ChatTabHost }): BtwTabs {

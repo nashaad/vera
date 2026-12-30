@@ -204,6 +204,8 @@ export interface WithdrawalNotice {
 // Mirrors HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED; the shared UI never imports host source.
 export const PROMPT_QUEUE_WITHDRAW_CORRELATED = "prompt-queue.withdraw-correlated.v1";
 export const HOST_CAPABILITY_AGENT_OVERVIEW = "agent.overview.v1";
+// A host without this closes the attachment on a folder command.
+export const HOST_CAPABILITY_SESSION_FOLDERS = "session.folders.v1";
 
 export const MAX_WITHDRAWAL_EVENTS = 8;
 
@@ -348,6 +350,12 @@ export interface SessionOverviewState {
     readonly failed: boolean;
 }
 
+// The host's answer to a folder change it would not make.
+export interface FolderRefusal {
+    readonly requestId: string;
+    readonly reason: string;
+}
+
 export interface SessionWatch {
     readonly agentId: string;
     readonly phase: WatchPhase;
@@ -391,6 +399,12 @@ export interface SessionWatch {
     readonly modelRefused?: ModelRefusal;
     // The last measurement of the session's context window.
     readonly context?: ContextState;
+    // The session's extra folders, once the host has listed them.
+    readonly folders?: readonly string[];
+    // The newest refused folder changes, oldest first.
+    readonly folderRefusals?: readonly FolderRefusal[];
+    // The request the newest folder list answers.
+    readonly foldersRequestId?: string;
     readonly usage?: readonly UsageRow[];
     readonly compaction?: CompactionState;
     // The last answer to this window's rewind requests.
@@ -403,6 +417,7 @@ export interface SessionWatch {
 // The page keeps at most this many history blocks; older pages drop off the far end.
 export const MAX_HISTORY_BLOCKS = 2_000;
 
+export const MAX_FOLDER_REFUSALS = 16;
 export const MAX_IMAGE_REPLIES = 32;
 
 // One component per message, so a long session is cut to its newest parts.

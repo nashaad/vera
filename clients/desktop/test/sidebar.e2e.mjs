@@ -10,6 +10,7 @@ import { configureFauxHome, streamChunk, until } from "./faux-home.mjs";
 import { setSidebarGrouping } from "./sidebar.mjs";
 import { SAMPLE, seedSidebarSample } from "./sidebar-sample.mjs";
 import { startTrial } from "./trial.mjs";
+import { openPermissionMenu, permissionMode, waitForPermissionMode } from "./add-menu.mjs";
 
 let calls = 0;
 let outside = "";
@@ -153,12 +154,10 @@ try {
     // 5. A waiting row shows a filled dot in the time slot, and a draft survives grouping changes.
     await page.locator(`.session-row[data-session="${SAMPLE.usage}"]`).click();
     await page.waitForSelector(`[data-session="${SAMPLE.usage}"][data-phase="attached"]`, { timeout: 30_000 });
-    const mode = page.locator(".approval-picker .pill-button");
-    await page.waitForSelector(".approval-picker .pill-button[data-mode]", { timeout: 15_000 });
-    if (await mode.getAttribute("data-mode") !== "ask") {
-        await mode.click();
+    if (await permissionMode(page) !== "Ask for approval") {
+        await openPermissionMenu(page);
         await page.getByRole("menuitemradio", { name: /Ask for approval/ }).click();
-        await page.waitForSelector('.approval-picker .pill-button[data-mode="ask"]', { timeout: 15_000 });
+        await waitForPermissionMode(page, "Ask for approval");
     }
     const input = page.locator(".composer-input");
     await input.fill("ASK for approval");

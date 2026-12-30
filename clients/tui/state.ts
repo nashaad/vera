@@ -1088,6 +1088,8 @@ function applyTuiUpdate(state: TuiState, update: AgentUpdate): TuiState {
     if (
         update.type === "session_name"
         || update.type === "session_name_rejected"
+        || update.type === "session_folders"
+        || update.type === "session_folder_rejected"
     ) {
         return state;
     }

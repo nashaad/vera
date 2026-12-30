@@ -129,7 +129,7 @@ try {
         return {
             inside: rect.left >= 0 && rect.top >= 0 && rect.right <= window.innerWidth && rect.bottom <= window.innerHeight,
             above: rect.bottom <= box.top + 1,
-            fit: document.querySelector(".composer-bar").dataset.fit,
+            fit: document.querySelector(".composer-footer").dataset.fit,
         };
     });
     let shown = await placement();
@@ -141,7 +141,7 @@ try {
     await input.fill("");
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(720, 800));
     await page.waitForFunction(() => window.innerWidth <= 720, null, { timeout: 5_000 });
-    const narrowFit = await page.locator(".composer-bar").getAttribute("data-fit");
+    const narrowFit = await page.locator(".composer-footer").getAttribute("data-fit");
     await input.fill("/");
     await menu.waitFor();
     shown = await placement();

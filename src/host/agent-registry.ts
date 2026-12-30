@@ -88,6 +88,7 @@ import { historyPageAroundFromStore, historyPageFromStore, overviewFromStore } f
 import { trashSessionArtifacts, type SessionArtifacts } from "./session-trash.ts";
 import { PEER_MESSAGE_KIND, VERA_INBOX_SOURCE, parsePeerMessage, type PeerMessagePayload } from "./local-participation.ts";
 
+import { sessionFolderControl } from "./session-folders.ts";
 import { IMAGE_ATTACHMENT_LIMITS, resolveInstructionRoot, type RegisteredAgentKind, type RegisteredAgentSummary, type AgentRegistryOptions, type CloseAgentTreeResult, type CloseDescendantTreeResult, type ClosedMember, type CreateRegisteredAgentOptions, type ResumeRegisteredAgentOptions, type BranchRegisteredAgentOptions, type BranchedRegisteredAgent, type RenameSessionOutcome, type InheritedAgentSettings, type BoundSessionIdentity, type RegisteredAgentEntry, type PendingSubagentLaunch, type PendingSubagentConfigurationBatch } from "./agent-registry/support.ts";
 import { ReportedWorkerFailure, supportedModelSettings, routedOneshot, delegatedSubagentPolicy } from "./agent-registry/helpers.ts";
 import * as registryLifecycle from "./agent-registry/lifecycle.ts";
@@ -1417,6 +1418,7 @@ export class AgentRegistry {
                 .find((definition) => definition.name === name),
             workspace: store.header.cwd,
             parentSessionId: store.header.id,
+            readParentFolders: () => store.inheritedFolders(),
             instructionRoot,
             scratchDir: sessionScratchDir(store.header.id, this.options.home),
             processRegistry: this.processRegistry,
@@ -1879,10 +1881,13 @@ export class AgentRegistry {
                                 return removed;
                             },
                         }),
+                    sessionFolders: sessionFolderControl(store),
                     updateSessionName: (name) =>
                         this.updateSessionName(agent.id, name),
                     sendTimelineReply: (ownerId, reply) =>
                         agent.sendTimelineReply(ownerId, reply),
+                    sendSessionFolderReply: (ownerId, reply) =>
+                        agent.sendSessionFolderReply(ownerId, reply),
                     sendSessionNameReply: (ownerId, reply) =>
                         agent.sendSessionNameReply(ownerId, reply),
                 },

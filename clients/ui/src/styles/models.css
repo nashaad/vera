@@ -30,12 +30,12 @@
     flex: 0 100 auto;
 }
 
-.composer-bar[data-fit="tight"] .model-connection {
+.composer-footer[data-fit="tight"] .model-connection {
     display: none;
 }
 
 /* The tightest bar drops the effort pill so the model name keeps its room. */
-.composer-bar[data-fit="tight"] .effort-picker {
+.composer-footer[data-fit="tight"] .effort-picker {
     display: none;
 }
 

@@ -1002,8 +1002,8 @@ Nine views ship with the app:
   tabs, follow the open session. Files follows the open session or the folder
   picked on New Chat; see Session tools. Each can be shown or hidden in
   Settings > Show.
-- Context window, in its own right pane tab, shows the open session's environment and
-  context usage; see Session tools.
+- Context window, in its own right pane tab, shows the open session's environment,
+  linked folders and context usage; see Session tools.
 - Browser, in its own container that opens as right pane tabs, holds websites;
   see Browser.
 - Chat, in its own container that opens as right pane tabs, shows one session's
@@ -1376,14 +1376,29 @@ the command's arguments.
 
 ### Writing and sending
 
-The composer is a box for your message with a row of chips above it and a bar
-below it. The chips show where the session runs: `This Mac`, the folder by its
-last path segment, and the folder's git branch when it has one. A chat shows
-`Chat` in place of the folder and no branch; on a chat the chip is a menu whose
-one item, `Move to folder…`, moves the chat into a folder. Hovering a chip shows
+The composer is a box for your message with a round `+` button and the send
+button, and a quiet row below it. The row shows where the session runs at the
+left: `This Mac`, the folder by its last path segment, and the folder's git
+branch when it has one. The model and effort controls are at its right. A chat
+shows `Chat` in place of the folder and no branch. The folder control opens a
+menu with `Add folder…` (see [Linked folders](#linked-folders)); on a chat it
+also has `Move to folder…`, which moves the chat into a folder. When the session
+has linked folders, the control counts them, as in `vera +1`. Hovering it shows
 the full value. The branch is read from the folder's `.git` without
-running git; a detached checkout shows the short commit id. The bar has a round
-`+` button at the left that attaches files and the send button at the right.
+running git; a detached checkout shows the short commit id. While the approval
+mode is `Full access`, a `Full access` button in the row says so and opens the
+mode menu.
+
+The `+` button opens a menu:
+
+- `Add files or photos` opens the file picker; `⌘U` on macOS and `Ctrl+U`
+  elsewhere do the same.
+- `Add folder` links more folders.
+- `Slash commands` starts a command in the box.
+- `Plugins` opens a list with a search field, a switch for each plugin, the
+  skills (in a session only), and `Manage plugins`, which opens the Plugins page. A switch turns a
+  plugin on or off for every chat. Vera reconnects once running chats finish.
+- `Permission mode` shows the current mode and opens the list of modes.
 
 On New Chat or in a session, begin a message with the exact prefix `@all ` to
 send its text as Work's Message all. The prefix is removed, and the composer
@@ -1426,6 +1441,37 @@ In a session:
   folder. A `Move to folder…` button beside the line moves the session to
   another folder.
 
+### Linked folders
+
+A session can work in more folders than the one it started in. `Add folder` in
+the `+` menu, `Add folder…` in the folder control's menu, or the `+` under
+Folders in the Context window tab opens the system folder picker, which can pick
+several folders. Each is added or refused on its own.
+
+On New Chat, choose a folder first; `Add folder` is disabled until then. The
+picked folders are counted beside the folder's name, can be removed from its
+menu, and are added before the first message is sent, so the first turn can use
+them. If one is refused, the message is not sent: it goes back into the box with
+the reason. The Folders section lists each
+linked folder with its name, `This computer` and a `Remove` button, which asks
+before it removes. Removing a folder leaves its files in place.
+
+A linked folder works like the session's own folder: the file tools and shell
+commands can read and write there, and the [sandbox](sandbox.md) allows writes.
+Deny and ask rules and the checks on `.git` still apply, and Vera refuses a shell
+command that would recursively delete a linked folder or a folder above it. If a
+linked folder is replaced by a symlink, it stays listed and gives no access;
+remove it and add it again. You can add a folder
+while a turn is running; it applies from the next tool call, and the next
+message to the model says which folder was added or removed. Linked folders
+stay after a resume or a restart, and subagents started afterwards get them.
+A folder added this way brings no instructions or settings of its own.
+
+A session can have 16. The host refuses the whole disk, your home folder, a
+folder that holds your home folder, and a folder that holds Vera's home or sits
+inside it, and the window says why. Only you can add or remove folders: no tool,
+skill or extension can.
+
 `Move to folder…`, from a chat's chip or from the missing-folder line, opens the
 system folder picker. Cancelling the picker changes nothing. Once you pick a
 folder the host moves the session there. For a chat the host moves the files in
@@ -1460,7 +1506,7 @@ the box says so, and the text you typed stays in the box.
 
 Files and images:
 
-- The `+` button opens the system file picker. You can also drop files on the
+- `Add files or photos` in the `+` menu opens the system file picker. A message can carry files and the session can gain folders in either order. You can also drop files on the
   composer or transcript, paste files, or paste a line of absolute paths. While
   files are dragged over the transcript, it shows a drop target. A pasted
   non-image file needs a path on disk.
@@ -1517,8 +1563,8 @@ Slash commands:
   browser). `/rewind` and `/fork` open the Rewind or Fork sheet, `/compact`
   compacts the conversation as `Compact` in the session menu does, and
   `/subagents` shows the Subagents tab.
-- `/model`, `/effort` and `/permissions` drive the composer's pills. With no
-  argument each opens its pill's menu. `/model scout` runs the one available
+- `/model`, `/effort` and `/permissions` drive the composer's model, effort and permission controls. With no
+  argument each opens its menu. `/model scout` runs the one available
   model that `scout` names and otherwise opens the model menu already searching
   for it. `/effort high` sets that level and `/effort default` returns to the
   model's default; an unknown level lists the levels. `/permissions ask` sets the
@@ -1633,8 +1679,8 @@ for this chat`, `Always allowed`, `Allowed, now in Approve for me` or `Not
 allowed` in place of the buttons, for up to ten answers. An answered question
 or setup card stays until Vera closes it.
 
-The approval pill at the left of the composer's bar shows the session's mode
-and opens a menu:
+`Permission mode` in the composer's `+` menu shows the session's mode and opens
+a list:
 
 - The modes: `Ask for approval`, `Approve for me` (a reviewer clears the safe
   calls and asks you about the rest) and `Read only`, then any mode defined in
@@ -1648,18 +1694,19 @@ and opens a menu:
   `Every session allows` lists what `Always allow` has allowed, each with an
   `x` that removes it.
 
-When Vera refuses a change, the pill's menu says so. On New Chat the pill shows
+When Vera refuses a change, the list and a line above the box say so. On New
+Chat the row shows
 the home's current default approval mode, and `Use the default` returns to it.
 Picking another mode applies to the session about to start, not the saved default.
 The default can show as loading or unavailable until the host reports it.
 
 Settings > Approvals has the `Offer Full access` switch, off at first. Turning
-it on asks you to confirm, then lists `Full access` in both approval pills and
+it on asks you to confirm, then lists `Full access` in both mode lists and
 lets `/permissions full_access` choose it; while it is off, `/permissions`
 says to turn it on first. Turning it off does not ask. The switch is kept in the
 window's storage under the home. The page shows the home's default approval mode
 even without an open session, and says where to change it. Standing permissions
-are listed and removed through a session's approval pill.
+are listed and removed through a session's `Permission mode` list.
 
 ## Chat tabs
 
@@ -1731,7 +1778,7 @@ treated as off until a later read works.
 
 ## Models
 
-The model pill at the right of the composer's bar shows the model the session
+The model pill at the right of the row below the composer shows the model the session
 runs; on New Chat, the model the new session will start with. The pill, its
 menu, the effort popover and the Models browser drop the vendor prefix a
 provider puts on a model's name, so OpenRouter's "OpenAI: GPT-5.6 Luna" reads
@@ -1808,10 +1855,8 @@ room there up to about 70% of the window height, or below when there is more
 room below, and never covers the pill; the list scrolls above the search and
 the footer.
 
-When the composer is too narrow for every pill, the approval pill shows only its
-hand icon, and if that is not enough the effort pill hides, so the model's name
-keeps its room. Hover the approval pill to see its mode. Both come back when the
-composer widens.
+When the row below the composer is too narrow, the effort pill hides, so the
+model's name keeps its room. It comes back when the composer widens.
 
 Settings > Models has four tabs, in this order: `All models`, `Favorites`,
 `Defaults` and `Help`.
@@ -2017,7 +2062,8 @@ compaction is reflected the next time they are read, and a restarted host
 returns the same lists.
 
 The Context window tab shows the machine, session folder or Chat, and git branch as
-read-only environment information. Above the bar it shows `NN% used` and the
+read-only environment information, then Folders, the session's
+[linked folders](#linked-folders). Above the bar it shows `NN% used` and the
 used and window token counts. It shows context usage by category, with Skills
 as its own category after Instructions, free space until the
 automatic-compaction check, and the unused reserve beyond that point. Without a
@@ -3263,7 +3309,7 @@ The approve test runs a local provider that asks to run one shell command per
 prompt in a session started in ask mode. It allows the first request with the 1
 key from an empty composer and checks the key did not reach the composer, denies
 the second from the card and checks the command did not run, and changes the
-session's mode from the approval-mode pill.
+session's mode from the composer's `+` menu.
 
 The models test serves two local models with the second not a favorite. From
 New Chat it searches for a model, adds it to favorites, picks it and sends; in

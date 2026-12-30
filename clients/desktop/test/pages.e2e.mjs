@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { configureFauxHome, streamChunk, until } from "./faux-home.mjs";
 import { setSidebarGrouping } from "./sidebar.mjs";
 import { COUNT_PROCESSES, startTrial } from "./trial.mjs";
+import { openPermissionMenu } from "./add-menu.mjs";
 
 const RARE = "Quillfeather";
 const REPLY = `The heron counts ${RARE} stones by the reef.`;
@@ -501,13 +502,12 @@ try {
     // Full access stays out of the approval menus until Settings > Approvals turns it on, and turning it on asks first.
     const approvalModes = async () => {
         await press(app, "N", [modifier]);
-        const pill = page.locator(".home-composer .approval-picker .pill-button:visible");
-        await pill.waitFor({ timeout: 10_000 });
-        await pill.click();
+        await openPermissionMenu(page.locator(".home-composer:visible"));
         await page.locator(".approval-menu").waitFor({ timeout: 5_000 });
         const names = await page.locator(".approval-menu .approval-item-name").allInnerTexts();
         await page.keyboard.press("Escape");
         await page.locator(".approval-menu").waitFor({ state: "detached", timeout: 5_000 });
+        await page.keyboard.press("Escape");
         return names;
     };
     if ((await approvalModes()).includes("Full access")) throw new Error("New Chat offers Full access before it was turned on.");
