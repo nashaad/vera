@@ -9,6 +9,8 @@ import { emptyUsage } from "../src/model/types.ts";
 export const FACTORY_HOME_RELATIVE = join("dev", "factory-home");
 export const FACTORY_HELLO_SESSION_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 export const FACTORY_TOOLS_SESSION_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+// The committed home must not depend on a machine; a trial launcher replaces this path.
+export const FACTORY_SAMPLE_CWD = "/tmp/vera-factory";
 
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const STAMP = "2026-08-31T12:00:00.000Z";
@@ -38,7 +40,7 @@ function writeSession(
             version: 1,
             id: sessionId,
             timestamp: STAMP,
-            cwd: "/tmp/vera-factory",
+            cwd: FACTORY_SAMPLE_CWD,
         },
         {
             type: "session_name",
