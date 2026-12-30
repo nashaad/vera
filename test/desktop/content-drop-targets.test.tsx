@@ -60,6 +60,7 @@ interface FixtureOptions {
     readonly saved?: LayoutState;
     readonly sidebar?: boolean;
     readonly fullWorkbench?: boolean;
+    readonly centerTabs?: { readonly max: number; readonly projectMax: number };
 }
 
 async function fixture(run: (f: Fixture) => Promise<void>, unavailable = hidden, options: FixtureOptions = {}): Promise<void> {
@@ -79,6 +80,7 @@ async function fixture(run: (f: Fixture) => Promise<void>, unavailable = hidden,
     }
     Object.defineProperty(window, "veraDesktop", { configurable: true, value: {
         loadArcHomeSettings: async () => DEFAULT_ARC_HOME_SETTINGS,
+        centerTabs: options.centerTabs,
         loadLayout: async () => options.saved, saveLayout: async () => {}, onEvent: () => () => {},
         loadSidebarSettings: async () => undefined, loadPins: async () => undefined, savePins: async () => {},
         loadSessionTags: async () => ({ sessions: {}, recent: [], order: [] }), updateState: async () => undefined,
@@ -820,7 +822,8 @@ test("@core a full page draws no center strip, title text or right pane, and the
         expect(element(f, ".titlebar-title").textContent).toBe("");
 
         await act(async () => f.router().navigate(session));
-        expect(element(f, `[data-tab="${chat}"]`)).toBeDefined();
+        expect(center() === null).toBe(false);
+        expect(f.router().workbench.layout.panes.center.active).toBe(chat);
         expect(right()).toBe(false);
     }, hidden, { fullWorkbench: true });
 });
@@ -853,5 +856,5 @@ test("@core the strip leaves out pages, and a drop lands by the tab it was dropp
         const expected = before.filter((id) => id !== "three");
         expected.splice(expected.indexOf("two"), 0, "three");
         expect(stored()).toEqual(expected);
-    }, hidden, { fullWorkbench: true });
+    }, hidden, { fullWorkbench: true, centerTabs: { max: 4, projectMax: 1 } });
 });

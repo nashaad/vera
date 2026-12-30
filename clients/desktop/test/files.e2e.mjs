@@ -262,7 +262,7 @@ try {
     console.log("New Chat after fill", JSON.stringify(homeLayout));
     assertPageRestored(homeLayout, "New Chat");
     await page.locator('main[data-page="home"]').waitFor();
-    await press(app, "[", [MODIFIER]);
+    await press(app, "[", [MODIFIER, "shift"]);
     await page.getByRole("button", { name: "Fill window", exact: true }).waitFor();
     assertRestored(await layoutGeometry(page), normalLayout, "Session after New Chat");
 
@@ -275,7 +275,7 @@ try {
     console.log("Plugins after fill", JSON.stringify(pluginsLayout));
     assertPageRestored(pluginsLayout, "Plugins");
     await page.locator('main[data-page="customize"]').waitFor();
-    await press(app, "[", [MODIFIER]);
+    await press(app, "[", [MODIFIER, "shift"]);
     await page.getByRole("button", { name: "Fill window", exact: true }).waitFor();
     assertRestored(await layoutGeometry(page), normalLayout, "Session after Plugins");
 
@@ -286,7 +286,7 @@ try {
     await page.locator('main[data-page="home"]').waitFor({ state: "attached" });
     assertPageRestored(await layoutGeometry(page), "New Chat from Settings");
     await page.locator('main[data-page="home"]').waitFor();
-    await press(app, "[", [MODIFIER]);
+    await press(app, "[", [MODIFIER, "shift"]);
     if ((await settingsGeometry(page)).filled) throw new Error("Returning to Settings restored the fill flag.");
     await page.getByRole("button", { name: "Back", exact: true }).click();
     await page.getByRole("button", { name: "Fill window", exact: true }).waitFor();

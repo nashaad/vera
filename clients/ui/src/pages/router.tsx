@@ -7,7 +7,10 @@ import { chatTabs } from "../chat/store.ts";
 import { pageTabs } from "../pagepane/store.ts";
 import { ClosedTabs } from "../workbench/closed-tabs.ts";
 import { registerLayoutCommands } from "../commands/layout-commands.ts";
+import { closeProjectPaneView, closesProjectThread, projectViewCoversTabs } from "../projects/close-pane-view.ts";
+import { cycleSidebarSession } from "../views/sidebar-session-cycle.ts";
 import { registerNavigationCommands } from "../commands/navigation-commands.ts";
+import { isPageTab } from "../layout/full-page.ts";
 import type { LayoutAction } from "../layout/reducer.ts";
 import { CONTENT_AREAS, MAX_TABS, type ContentAreaId, type PaneTab } from "../layout/model.ts";
 import type { CommandRegistry } from "../commands/registry.ts";
@@ -211,7 +214,17 @@ export function RouterProvider({ commands, loaded, workbench, restoredSessionId,
             }
         })();
     }, [closedTabs, getWorkbench, proposeWorkbench, request]);
-    useEffect(() => registerLayoutCommands(commands, guardedLayout, undefined, () => rightAllowed.current, reopenTab), [commands, guardedLayout, reopenTab]);
+    useEffect(() => registerLayoutCommands(commands, guardedLayout, undefined, () => rightAllowed.current, reopenTab, {
+        rightPaneShown: () => rightAllowed.current && getWorkbench().layout.locations.rightPane.visible,
+        centerHasSeveralTabs: () => getWorkbench().layout.panes.center.tabs.filter((tab) => !isPageTab(tab)).length > 1,
+        cycleSidebar: cycleSidebarSession,
+    }, {
+        coversTabs: projectViewCoversTabs,
+        picksThread: () => closesProjectThread(
+            proposeWorkbench({ type: "layout", action: { type: "closeActiveTab" } }).layout.panes.rightPane.tabs),
+        close: () => closeProjectPaneView(guardedLayout,
+            (action) => proposeWorkbench({ type: "layout", action }).layout.panes.rightPane.active),
+    }), [commands, guardedLayout, reopenTab, getWorkbench, proposeWorkbench]);
     useEffect(() => registerNavigationCommands(commands, navigate), [commands, navigate]);
     useEffect(() => {
         if (!loaded) return;

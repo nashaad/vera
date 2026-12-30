@@ -318,6 +318,27 @@ test("@core Close Tab asks the innermost focused view first and falls back to th
     });
 });
 
+test("@core Close Tab for a named pane leaves the focused view alone", async () => {
+    await withCloseDocument(async (window, registry, actions) => {
+        const right = window.document.createElement("div");
+        right.setAttribute("data-placement", "rightPane");
+        const leaf = window.document.createElement("button");
+        right.append(leaf);
+        window.document.body.append(right);
+        let closed = 0;
+        const stop = registerFocusedTabClose(right as unknown as HTMLElement, () => { closed += 1; return true; });
+        try {
+            leaf.focus();
+            registry.execute(LAYOUT_COMMANDS.closeTab, { area: "center" });
+            await settleClose();
+            expect(actions).toEqual([{ type: "closeActiveTab", area: "center" }]);
+            expect(closed).toBe(0);
+        } finally {
+            stop();
+        }
+    });
+});
+
 test("@core Close Tab targets either pane header or portaled content", async () => {
     await withCloseDocument(async (window, registry, actions) => {
         const center = window.document.createElement("section");

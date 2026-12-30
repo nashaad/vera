@@ -3,7 +3,7 @@ import type { BrowserWindow, WebContents } from "electron";
 
 import { parseProjectPanelSnapshot, type ProjectPanelBounds, type ProjectPanelSnapshot } from "../../../ui/src/projects/panel-protocol.ts";
 import { CHANNELS } from "../channels.ts";
-import { shortcutCommand } from "../shortcuts.ts";
+import { isPrimaryModifierKey, SESSION_SHORTCUTS, shortcutCommand } from "../shortcuts.ts";
 import { panelRequestAllowed } from "./allow-list.ts";
 
 export interface ProjectPanelElectron {
@@ -20,7 +20,11 @@ export interface ProjectPanelViewOptions {
     // The page failed to load or its renderer crashed; the window shows the in-window panel instead.
     readonly onFailed?: (reason: string) => void;
     // A shortcut pressed while the panel has focus, forwarded to the main window's handler.
-    readonly forwardShortcut?: (command: string, source: WebContents) => void;
+    readonly forwardShortcut?: (command: string, source: WebContents, input: electron.Input) => void;
+    // Cmd (Ctrl) went down or up while the panel has focus.
+    readonly onPrimaryModifier?: (down: boolean) => void;
+    // The panel took the keyboard, by a click or a key pressed in it.
+    readonly onFocus?: () => void;
     // Injected by tests. Bun keeps one module mock for the whole run, so a test that fakes the
     // electron module here would change what every later test file imports.
     readonly electron?: ProjectPanelElectron;
@@ -28,6 +32,8 @@ export interface ProjectPanelViewOptions {
 
 // Owns one WebContentsView for the project panel. Closing destroys it so the renderer process
 // exits; hiding only takes it off screen for overlays.
+// The view joins the window only after its page has loaded: Electron focuses a view whose page
+// commits while it belongs to the active window, which would take the keyboard from the window.
 export class ProjectPanelView {
     private view: electron.WebContentsView | undefined;
     private attached = false;
@@ -72,12 +78,20 @@ export class ProjectPanelView {
             this.destroy();
             this.options.onFailed?.(reason);
         };
+        contents.on("focus", () => this.options.onFocus?.());
         // The panel page answers none of the window's shortcuts itself, so keys reach the window.
         contents.on("before-input-event", (event, input) => {
-            const command = shortcutCommand(input, process.platform);
+            if (isPrimaryModifierKey(input.key, process.platform)) {
+                this.options.onPrimaryModifier?.(input.type === "keyDown");
+                return;
+            }
+            // The window's page handles Cmd/Ctrl+1..9 itself, so here they are forwarded too.
+            const command = shortcutCommand(input, process.platform)
+                ?? shortcutCommand(input, process.platform, SESSION_SHORTCUTS);
             if (command === undefined || this.options.forwardShortcut === undefined) return;
             event.preventDefault();
-            this.options.forwardShortcut(command, contents);
+            this.options.onFocus?.();
+            this.options.forwardShortcut(command, contents, input);
         });
         contents.on("did-fail-load", (_event, code, description, _url, isMainFrame) => {
             if (!isMainFrame || code === -3) return;
@@ -95,6 +109,7 @@ export class ProjectPanelView {
         contents.on("did-finish-load", () => {
             if (this.view !== view) return;
             this.loaded = true;
+            this.attach(view);
             const latest = this.latest;
             if (latest !== undefined) contents.send(CHANNELS.projectPanelSnapshot, latest);
         });
@@ -114,14 +129,17 @@ export class ProjectPanelView {
     open(bounds: ProjectPanelBounds): boolean {
         if (this.window.isDestroyed()) return false;
         const view = this.ensureView();
-        if (!this.attached) {
-            this.window.contentView.addChildView(view);
-            this.attached = true;
-        }
         this.bounds = bounds;
         view.setBounds(bounds);
         view.setVisible(true);
+        if (this.loaded) this.attach(view);
         return true;
+    }
+
+    private attach(view: electron.WebContentsView): void {
+        if (this.attached) return;
+        this.window.contentView.addChildView(view);
+        this.attached = true;
     }
 
     setBounds(bounds: ProjectPanelBounds): void {
@@ -163,6 +181,11 @@ export class ProjectPanelView {
     // Messages are accepted only from this view's own webContents, and only on its main frame.
     acceptsCommand(contents: WebContents, mainFrame: boolean): boolean {
         return mainFrame && this.owns(contents);
+    }
+
+    // True from open until destroy, including while the page is still loading.
+    get isOpen(): boolean {
+        return this.view !== undefined;
     }
 
     get attachedView(): boolean {

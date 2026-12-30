@@ -1,6 +1,6 @@
 import { MAX_TABS } from "./model.ts";
 
-export const DEFAULT_CENTER_TABS_MAX = 4;
+export const DEFAULT_CENTER_TABS_MAX = 1;
 export const DEFAULT_CENTER_TABS_PROJECT_MAX = 1;
 
 export interface CenterTabsConfig {

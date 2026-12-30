@@ -61,6 +61,7 @@ import type { ExtensionCommandResult } from "../../ui/src/protocol/extension-com
 import { BROWSER_STATE_CHANGED } from "../../ui/src/browser/native-types.ts";
 import { hiddenCommandsFor, parseHiddenIds } from "../../ui/src/state/surfaces.ts";
 import { FILES_SAVE_COMMAND } from "../../ui/src/commands/keys.ts";
+import { LAYOUT_COMMANDS } from "../../ui/src/commands/layout-commands.ts";
 import { DEFAULT_THEME, importedThemeSlug, isThemeChoice, type ThemeChoice } from "../../ui/src/theme/tokens.ts";
 import {
     libraryItemAction,
@@ -76,7 +77,7 @@ import { PageServerSave, PageServerSaveWorker } from "./page-server-save.ts";
 import { PageServerGate } from "./page-server-gate.ts";
 import { PAGE_SERVER_FILE_SAVE_TASK_FILE, PAGE_SERVER_FILE_SAVE_TASK_SERVICE, parsePageServerFileSaveTaskReply } from "./page-server-file-save/task-protocol.ts";
 import { buildMenuTemplate } from "./app-menu.ts";
-import { BrowserPane } from "./browser/pane.ts";
+import { BrowserPane, isSessionCommand } from "./browser/pane.ts";
 import { ProjectPanelView } from "./project-panel/view.ts";
 import { parseProjectPanelBounds, parseProjectPanelCommand, type ProjectPanelBounds, type ProjectPanelState } from "../../ui/src/projects/panel-protocol.ts";
 import { BrowserCdp } from "./browser/cdp.ts";
@@ -177,7 +178,7 @@ import { receiveOpenItems } from "../../../src/host/receive-open-items-client.ts
 import { SessionCacheStore, SessionCacheWriter } from "./session-cache-store.ts";
 import { branchSession, cloneSession, closeSession, idArgument } from "./session-requests.ts";
 import { openSidekick, syncSidekick } from "./sidekick-requests.ts";
-import { shortcutCommand } from "./shortcuts.ts";
+import { shortcutCommand, type ShortcutInput } from "./shortcuts.ts";
 import { ARC_ASSESS_TASK_FILE, ARC_ASSESS_TASK_SERVICE, noteIdsArgument, parseArcAssessTaskReply, type ArcAssessTask } from "./arc-assessment/task-protocol.ts";
 import { ArcAssessments } from "./arc-assessment-requests.ts";
 import { ArcHomeSettingsStore, arcHomeSettingsPath } from "./arc-home-settings-store.ts";
@@ -600,6 +601,19 @@ function trafficLightPosition(titleBarHeight: number): { x: number; y: number } 
     };
 }
 
+// Once a key is handled in before-input-event, Chromium drops every keyUp until the next keyDown, so the
+// page would not hear Cmd released. A bare Shift press, still holding that modifier, ends the drop.
+function restoreKeyUps(contents: Electron.WebContents, input: ShortcutInput): void {
+    const modifiers: ("meta" | "control")[] = [];
+    if (input.meta) modifiers.push("meta");
+    if (input.control) modifiers.push("control");
+    setImmediate(() => {
+        if (contents.isDestroyed()) return;
+        contents.sendInputEvent({ type: "keyDown", keyCode: "Shift", modifiers });
+        contents.sendInputEvent({ type: "keyUp", keyCode: "Shift", modifiers });
+    });
+}
+
 function createWindow(): BrowserWindow {
     const created = new BrowserWindow({
         width: 1200,
@@ -625,6 +639,8 @@ function createWindow(): BrowserWindow {
     });
     created.once("ready-to-show", () => created.show());
     const sendShown = (): void => sendEvent({ type: "window_shown", shown: created.isVisible() && !created.isMinimized() });
+    // A key released while another app is in front never arrives.
+    created.on("blur", () => sendEvent({ type: "primary_modifier", down: false }));
     created.on("show", sendShown);
     created.on("hide", sendShown);
     created.on("minimize", sendShown);
@@ -657,6 +673,7 @@ function createWindow(): BrowserWindow {
         if (command === FILES_SAVE_COMMAND && !filesEditorFocused) return;
         event.preventDefault();
         sendCommand(command, created.webContents);
+        restoreKeyUps(created.webContents, input);
     });
     created.on("close", (event) => {
         windowClosing = true;
@@ -1663,7 +1680,7 @@ ipcMain.handle(CHANNELS.projectPanel, (event, command: unknown, value: unknown):
     } else if (command === "destroy") {
         projectPanel.destroy();
     }
-    return { open: projectPanel.attachedView };
+    return { open: projectPanel.isOpen };
 });
 
 ipcMain.on(CHANNELS.projectPanelSnapshot, (event, value: unknown) => {
@@ -1732,17 +1749,28 @@ app.whenReady().then(() => {
             if (window === undefined || window.isDestroyed() || window.webContents.isDestroyed()) return;
             window.webContents.send(CHANNELS.projectPanelFailed, reason);
         },
+        onFocus: () => sendEvent({ type: "command", id: LAYOUT_COMMANDS.focusRightPane }),
+        onPrimaryModifier: (down) => sendEvent({ type: "primary_modifier", down }),
         // The panel draws no shortcuts of its own, so one pressed there runs in this window.
-        forwardShortcut: (command) => {
+        forwardShortcut: (command, source, input) => {
             if (window === undefined || window.isDestroyed()) return;
             if (window.isFocused() && !window.webContents.isDestroyed()) window.webContents.focus();
             sendCommand(command, window.webContents);
+            restoreKeyUps(source, input);
         },
     });
     browserPane = new BrowserPane(window,
         (url, title) => sendEvent({ type: "browser_loaded", url, title }),
-        (id, source) => sendCommand(id, source),
+        (id, source, input) => {
+            // Opening a chat takes the keyboard out of the web page, as it does from the project panel.
+            if (isSessionCommand(id) && window !== undefined && !window.isDestroyed() && window.isFocused() && !window.webContents.isDestroyed()) {
+                window.webContents.focus();
+            }
+            sendCommand(id, source);
+            restoreKeyUps(source, input);
+        },
         (contents) => followBrowserFind(contents),
+        (down) => sendEvent({ type: "primary_modifier", down }),
     );
     browserHandoff = new BrowserHandoff(browserPane, () => sendEvent({ type: "command", id: BROWSER_STATE_CHANGED }));
     browserGateway = new BrowserGateway(

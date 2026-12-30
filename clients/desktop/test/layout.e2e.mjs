@@ -221,12 +221,12 @@ try {
     await second.page.waitForSelector(`${location("rightPane")} ${outputHeader}`, { state: "detached", timeout: 10_000 });
     await assertIn(second.page, "sidebar");
 
-    // The sidebar's page rows switch the main area; Cmd+[ and Cmd+] walk back and forward.
+    // The sidebar's page rows switch the main area; Cmd+Shift+[ and Cmd+Shift+] walk back and forward.
     await second.page.click(".nav-row[data-page=\"work\"]");
     await second.page.waitForSelector("main[data-page=\"work\"]", { timeout: 5_000 });
-    await press(second.app, "[", [modifier]);
+    await press(second.app, "[", [modifier, "shift"]);
     await second.page.waitForSelector("main[data-page=\"home\"]", { timeout: 5_000 });
-    await press(second.app, "]", [modifier]);
+    await press(second.app, "]", [modifier, "shift"]);
     await second.page.waitForSelector("main[data-page=\"work\"]", { timeout: 5_000 });
     await press(second.app, "N", [modifier]);
     await second.page.waitForSelector("main[data-page=\"home\"]", { timeout: 5_000 });

@@ -230,3 +230,21 @@ test("an open project shows its icon and name in the center header and icons on 
         expect(f.root.querySelector('[data-project-tab="context"] .project-tab-count')).toBeNull();
     });
 });
+
+test("@core collapsing Projects numbers and cycles the coordinator but not its threads", async () => {
+    await fixture(async (f) => {
+        const collapse = f.root.querySelector<HTMLElement>('[aria-label="Collapse Projects"]')!;
+        await act(async () => { collapse.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+        const numbered = (id: string): boolean => f.root.querySelector(`[data-session="${id}"]`)!.closest("[data-shortcut-slot]") !== null;
+        expect(numbered(COORDINATOR)).toBe(true);
+        expect(numbered(THREAD)).toBe(false);
+        // Two steps over a list that holds only the coordinator stay on it.
+        for (let step = 0; step < 2; step += 1) {
+            await act(async () => {
+                f.controller().commands.execute("layout.nextTab");
+                await new Promise((resolve) => setTimeout(resolve, 0));
+            });
+            expect(f.root.querySelector(`[data-session="${THREAD}"]`)!.getAttribute("aria-current")).toBeNull();
+        }
+    });
+});

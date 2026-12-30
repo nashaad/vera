@@ -228,6 +228,25 @@ test("@core a thread opened from a project-session event before its row exists u
     expect(followedProjectThread()).toMatchObject({ threadId: "thread-newthread", title: "Chores" });
 });
 
+// The sync runs again on every layout change, including the one that closes the pane.
+test("@core closing the right pane on the project's page keeps it closed", () => {
+    const snapshot = registry(true);
+    const routed = route("coordinator-1", "Crow chart");
+    const held = hostFor(HOME, snapshot);
+    const sync = (view: ReturnType<typeof projectViewState> | undefined) => syncProjectForRoute({
+        host: held.host,
+        route: routed,
+        projects: [project()],
+        rows: new Map(),
+        chats: chatTabs.snapshot(),
+        view,
+    });
+    sync(undefined);
+    held.host.dispatch({ type: "toggleLocation", location: "rightPane" });
+    sync(projectViewState());
+    expect(held.state.layout.locations.rightPane.visible).toBe(false);
+});
+
 test("@core a chat outside the project takes the center and leaves the project", () => {
     const snapshot = registry(true);
     const held = hostFor(HOME, snapshot);

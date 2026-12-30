@@ -670,7 +670,9 @@ project's Threads panel in the right pane. Opening that coordinator from the
 session list, search, recents or a restored tab does the same. The center holds
 only that coordinator's chat: a coordinator chat already open in the right pane
 moves to the center, other center tabs close, and any other pane opened for the
-project goes to the right pane. Opening one of the project's threads from those
+project goes to the right pane. If you close the right pane on the project's
+page, it stays closed as the project updates, and the coordinator starting a new
+thread opens it again. Opening one of the project's threads from those
 places opens the project with that thread selected beside the coordinator.
 Opening a project closes the right pane's Chat tabs for other projects'
 sessions, including tabs restored at startup; chats that belong to no project,

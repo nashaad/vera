@@ -169,8 +169,13 @@ test("@core Cmd+W closes the shown tab and never reaches the window", () => {
 
 test("@core page shortcuts open New Chat and Settings and walk back and forward", () => {
     expect(shortcutCommand(key("KeyN", { meta: true }), "darwin")).toBe("go.newChat");
-    expect(shortcutCommand(key("BracketLeft", { meta: true }), "darwin")).toBe("go.back");
-    expect(shortcutCommand(key("BracketRight", { control: true }), "linux")).toBe("go.forward");
+    expect(shortcutCommand(key("BracketLeft", { meta: true, shift: true }), "darwin")).toBe("go.back");
+    expect(shortcutCommand(key("BracketRight", { control: true, shift: true }), "linux")).toBe("go.forward");
+    expect(shortcutCommand(key("Minus", { control: true }), "darwin")).toBe("go.back");
+    expect(shortcutCommand(key("Minus", { control: true, shift: true }), "darwin")).toBe("go.forward");
+    expect(shortcutCommand(key("Minus", { control: true }), "linux")).toBeUndefined();
+    expect(shortcutCommand(key("BracketLeft", { meta: true }), "darwin")).toBe("layout.previousTab");
+    expect(shortcutCommand(key("BracketRight", { control: true }), "linux")).toBe("layout.nextTab");
     expect(shortcutCommand(key("Comma", { meta: true }), "darwin")).toBe("go.settings");
     expect(shortcutCommand(key("KeyN", { meta: true, alt: true }), "darwin")).toBeUndefined();
 });

@@ -423,8 +423,9 @@ the forward pages, as a browser does, and opening the current page adds nothing.
 Pages that record their own places add them too: in Notes, each note, folder and
 Recent you open is a step, and Back returns to it in the same Notes tab.
 
-Cmd+N opens New Chat, Cmd+[ goes back, Cmd+] goes forward and Cmd+, opens
-Settings and focuses its search. The Go menu holds New Chat, Back, Forward, Search, Work, Plugins,
+Cmd+N opens New Chat, Cmd+Shift+[ goes back, Cmd+Shift+] goes forward and Cmd+,
+opens Settings and focuses its search. On macOS, Ctrl+- also goes back and
+Ctrl+Shift+- goes forward. The Go menu holds New Chat, Back, Forward, Search, Work, Plugins,
 Devices, Settings, Tour and Coverage. Cmd+Shift+F opens Search. Work, Plugins,
 Devices, Tour and Coverage have no shortcut; the command palette reaches them. The menus leave out
 the entries of parts that are off. On other platforms the modifier is Ctrl.
@@ -720,12 +721,15 @@ Cmd+W (Ctrl+W on other platforms), or View > Close Tab, closes the shown tab in
 the focused center or right pane. Clicking a tab or its contents selects the pane,
 including a click on the transcript. Repeated closes started in a pane stay in
 that pane. When focus and the last click are outside both panes, the command
-closes the most recently active shown tab in a visible pane. With no visible tab,
+closes the most recently active shown tab in a visible pane. A tab covered by a
+project's Threads or Context is not shown, so it is never the one closed. With no visible tab,
 no tab in a selected pane, or the selected right pane hidden, it does nothing and
 never closes the window. A view with its own tabs gets the command first: Files
 closes its active file tab, and Notes closes its active note tab. Notes with only
 an empty tab left passes the command to its pane. Closing a conversation tab keeps
-its history. Closing the last tab in the right pane brings its tiles back;
+its history. In a project's right pane, the command does nothing while Threads or
+Context is shown, and a thread opened from Threads closes back to that list. The
+thread keeps running and its history is kept. Closing the last tab in the right pane brings its tiles back;
 closing the center's last tab brings back the New Chat screen. On a full page, see Full pages.
 
 The desktop keeps up to six ordinary conversation views resident across both
@@ -734,14 +738,24 @@ earlier when another visible conversation needs its slot. Its tab and unsent
 draft remain while the window is open; selecting it attaches the view again.
 Sidekicks keep their existing lifecycle.
 
-Cmd+Shift+[ and Cmd+Shift+] select the previous or next top-level tab in the
-same pane, wrapping at either end. Cmd+Shift+T reopens the most recently closed
-top-level tab in that pane at its former position. When focus is outside both
-panes, these shortcuts use the most recently active visible pane. Reopen keeps
-up to 16 closed tabs per pane for the current window and does not carry them
-across restarts. Tab and kind limits still apply. Use Ctrl instead of Cmd on
-Windows and Linux. These shortcuts do not cycle or reopen tabs within Files or
-Notes.
+Cmd+[ and Cmd+] are Previous Tab and Next Tab. With the right pane shown and
+focused, or last clicked, they move through everything its switcher offers,
+including a project's Threads and Context, and wrap at either end. With only one
+entry there they do nothing. They never leave the pane for the center or the
+sidebar, and a click or a key pressed inside the project panel counts as focus
+on the pane. Otherwise they step through the center's tabs when the center holds more than one, and
+through the sidebar when it does not: projects and top-level sessions, in the
+order they are listed. Threads under a project are skipped. Both tabs and
+sidebar rows wrap at either end. With the sidebar hidden or nothing in it to
+step to, they select the previous or next tab in the focused or most recently
+active pane.
+
+Cmd+Shift+T reopens the most recently closed top-level tab in a pane at its
+former position. When focus is outside both panes, it uses the most recently
+active visible pane. Reopen keeps up to 16 closed tabs per pane for the current
+window and does not carry them across restarts. Tab and kind limits still apply.
+Use Ctrl instead of Cmd on Windows and Linux. These shortcuts do not cycle or
+reopen tabs within Files or Notes.
 
 When a tool in the open session returns a notice with a link to a page that has
 its own pane, as `artifact_write` does, the window makes sure that page has a tab
@@ -769,6 +783,15 @@ Nine views ship with the app:
   then `Folder` and `None`; the chosen one has a check. Folder groups the list by
   folder. The choice is kept per home in `machine/desktop/sidebar.json` and
   survives a restart.
+
+  Cmd+1 to Cmd+9 open the first nine projects and top-level sessions in the
+  sidebar, counted from the top: pinned projects, pinned sessions, the projects
+  in an open Projects group, then the other sessions. Threads and rows in closed
+  groups are not counted. Holding Cmd alone shows each row's number on the row,
+  also while the project panel or a Browser page has focus, until Cmd is released
+  or the app loses focus. The keys work from both.
+  The keys do nothing while the sidebar is hidden. On Windows and Linux the
+  modifier is Ctrl.
 
   Unless `vera.projects` is disabled in Home config, a Projects group sits
   above the session groups and lists the most recently updated
@@ -1063,9 +1086,8 @@ dropped.
 
 ### Center tab limit
 
-The center holds at most 4 tabs, and 1 tab while the center shows a project's
-coordinator. Chat tabs count. Set the limits in Home config, as whole numbers from
-1 to 16:
+The center holds 1 tab, both in a project and outside one. Chat tabs count. Set
+the limits in Home config, as whole numbers from 1 to 16:
 
 ```json
 "desktop": { "centerTabs": { "max": 4, "projectMax": 1 } }

@@ -93,6 +93,8 @@ export type DesktopEvent =
         readonly home: string;
     }
     | { readonly type: "question"; readonly id: string; readonly text: string }
+    // Cmd (Ctrl) went down or up where the window's page cannot hear it.
+    | { readonly type: "primary_modifier"; readonly down: boolean }
     | { readonly type: "boot_warning"; readonly detail: string }
     | { readonly type: "frame"; readonly text: string }
     // False while the window is hidden or minimized.
