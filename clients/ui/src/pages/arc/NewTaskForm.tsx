@@ -1,5 +1,7 @@
 import { RecordStatusPicker } from "./RecordStatusPicker.tsx";
-import { ArcRecordContext } from "./ArcRecordSheet.tsx";
+import { ArcRecordContext, useAskBeforeSheetCloses } from "./ArcRecordSheet.tsx";
+import { createPortal } from "react-dom";
+import { ArcDraftWarning } from "./ArcDraftWarning.tsx";
 import { useContext, useEffect, useRef, useState, type ReactNode, type FormEvent } from "react";
 
 import type { TaskScope } from "../routes.ts";
@@ -253,6 +255,15 @@ export function ArcNewTaskForm({ source, initialGroup, initialFilter, initialSco
     };
     const typed = [title, body, topic].some((text) => text.trim() !== "");
     const settleDraft = useNewTaskDraft(typed, state.phase, cancel);
+    const [asking, setAsking] = useState(false);
+    const record = useContext(ArcRecordContext);
+    // In a sheet, one stray key or click would otherwise drop the typed text.
+    const askFirst = (): boolean => {
+        const ask = record && typed;
+        if (ask) setAsking(true);
+        return ask;
+    };
+    useAskBeforeSheetCloses(askFirst);
     const submit = (): void => {
         if (request.getState().phase !== "idle") {
             return;
@@ -272,8 +283,7 @@ export function ArcNewTaskForm({ source, initialGroup, initialFilter, initialSco
             ...(fields.dueAt && { dueAt: taskDueTimestamp(fields.dueAt) }),
             ...(fields.epic != null && { epic: fields.epic }), ...(assignee && { assignee }), ...(topic.trim() && { topic: topic.trim() }) });
     };
-    const record = useContext(ArcRecordContext);
-    return <ArcTaskCreateView hideHeading={record}
+    return <><ArcTaskCreateView hideHeading={record}
         source={source}
         title={title}
         body={body}
@@ -307,6 +317,7 @@ export function ArcNewTaskForm({ source, initialGroup, initialFilter, initialSco
         }}
         onSubmit={submit}
         onRefresh={() => { void request.refresh(onRefresh); }}
-        onCancel={cancel}
-    />;
+        onCancel={() => { if (!askFirst()) cancel(); }}
+    />
+    {asking && createPortal(<ArcDraftWarning title="Discard task?" onCancel={() => setAsking(false)} onDiscard={cancel} />, document.body)}</>;
 }
