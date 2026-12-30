@@ -147,6 +147,42 @@ test("the sidebar entry with no Arc list tab opens Arc home as a navigation", ()
     expect(centerIds(next)).toHaveLength(centerIds(state).length + 1);
 });
 
+test("@core the sidebar entry from another page returns to the open task", () => {
+    let state = navigate(navigate(start(), arcTasks), task("mbp-1"));
+    const taskTab = state.layout.panes.center.active;
+    state = navigate(state, { kind: "work" });
+    const next = visit(state);
+    expect(next.layout.panes.center.active).toBe(taskTab);
+    expect(currentRoute(next.router)).toEqual(task("mbp-1"));
+    expect(centerIds(next)).toEqual(centerIds(state));
+});
+
+test("the sidebar entry from another page returns to an Arc list shown after the task", () => {
+    let state = navigate(navigate(start(), arcTasks), task("mbp-1"));
+    state = navigate(navigate(state, arcTasks), { kind: "work" });
+    expect(currentRoute(visit(state).router)).toEqual(arcTasks);
+});
+
+test("the sidebar entry on an open task goes to the Arc list used last", () => {
+    const onTasks = navigate(start(), arcTasks);
+    const state = navigate(onTasks, task("mbp-1"));
+    const next = visit(state);
+    expect(next.layout.panes.center.active).toBe(onTasks.layout.panes.center.active);
+    expect(currentRoute(next.router)).toEqual(arcTasks);
+});
+
+test("the sidebar entry on an open task with no Arc list opens Arc home", () => {
+    const state = navigate(start(), task("mbp-1"));
+    expect(currentRoute(visit(state).router)).toEqual(arcHome);
+});
+
+test("the sidebar entry under the Library returns to the open task", () => {
+    const onTask = navigate(navigate(start(), arcTasks), task("mbp-1"));
+    const next = visit(navigate(onTask, { kind: "library" }));
+    expect(currentRoute(next.router)).toEqual(task("mbp-1"));
+    expect(next.layout.panes.center.active).toBe(onTask.layout.panes.center.active);
+});
+
 test("Back after two in-place switches walks the routes in the same tab", () => {
     let state = navigate(start(), arcHome);
     const tab = state.layout.panes.center.active;
