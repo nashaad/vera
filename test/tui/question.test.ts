@@ -115,6 +115,8 @@ test("TUI question renders the choices as a highlighted list", async () => {
         expect(frame).not.toContain("[1]");
         expect(frame).toContain("↑↓ select");
         expect(frame).toContain("esc dismiss");
+        expect(frame).not.toContain("pgup/pgdn scroll");
+        expect(view.heading.height).toBe(3);
     } finally {
         setup.renderer.destroy();
     }
@@ -355,11 +357,13 @@ test("TUI question pins its actions in short and narrow terminals", async () => 
         expect(frame).toContain("esc dismiss");
         expect(view.box.width).toBe(80);
         expect(view.box.left).toBe(0);
-        expect(view.bar.height).toBe(view.box.height);
-        // The accent edge runs the whole height of the card, so the last row
-        // carries it and nothing else.
+        expect(view.box.backgroundColor.toInts()).toEqual(
+            RGBA.fromHex(VERA_TUI_THEME.panel).toInts(),
+        );
+        // The question surface is a plain panel fill with no accent edge.
+        expect(frame).not.toContain("┃");
         expect(frame.split("\n")[view.box.screenY + view.box.height - 1])
-            .toBe(`┃${" ".repeat(79)}`);
+            .toBe(" ".repeat(80));
         expect(setup.renderer.currentFocusedRenderable).toBe(view.details);
         expect(view.box.zIndex).toBe(20);
         expect(view.actions.screenY).toBeLessThan(18);
@@ -442,6 +446,282 @@ test("TUI question grows with content before details begin scrolling", async () 
         setup.renderer.destroy();
     }
 });
+
+test("a long question scrolls above its choices and keeps the footer visible", async () => {
+    const setup = await createTestRenderer({
+        width: 80,
+        height: 24,
+        kittyKeyboard: true,
+    });
+    const view = createTuiQuestionView(setup.renderer);
+    setup.renderer.root.add(view.box);
+    view.box.visible = true;
+    const long = longQuestionRequest("long-question-text");
+    view.update(long);
+    view.focus();
+
+    try {
+        await setup.flush();
+        let frame = setup.captureCharFrame();
+        expect(frame).toContain("Line 1:");
+        expect(frame).not.toContain("Line 60:");
+        expect(frame).toContain("1. Stable");
+        expect(frame).toContain("2. Preview");
+        expect(frame).toContain("3. Other");
+        expect(frame).toContain("↑↓ select");
+        expect(frame).toContain("esc dismiss");
+        expect(frame).toContain("pgup/pgdn scroll");
+        expect(frame).not.toContain("┃");
+        expect(view.heading.scrollHeight).toBeGreaterThan(view.heading.height);
+        expect(view.details.scrollHeight).toBe(view.details.height);
+        expect(view.box.height).toBeLessThanOrEqual(Math.round(24 * 0.9));
+
+        // Page Down scrolls the heading without moving the highlighted choice.
+        expect(view.handleKey(long, { name: "pagedown" }))
+            .toEqual({ handled: true });
+        await setup.flush();
+        expect(view.heading.scrollTop).toBeGreaterThan(0);
+        expect(view.details.scrollTop).toBe(0);
+        expect(view.handleKey(long, { name: "return" }).response?.response)
+            .toMatchObject({ outcome: "selected", choiceId: "stable-channel" });
+        const paged = view.heading.scrollTop;
+        expect(view.handleKey(long, { name: "pageup" }))
+            .toEqual({ handled: true });
+        await setup.flush();
+        expect(view.heading.scrollTop).toBeLessThan(paged);
+
+        // The wheel over the heading scrolls it too.
+        await setup.mockMouse.scroll(10, view.heading.screenY + 1, "down");
+        await setup.flush();
+        expect(view.heading.scrollTop).toBeGreaterThan(0);
+        expect(view.details.scrollTop).toBe(0);
+        expect(view.handleKey(long, { name: "return" }).response?.response)
+            .toMatchObject({ outcome: "selected", choiceId: "stable-channel" });
+
+        // Repeating the same request keeps the scroll position.
+        const scrolled = view.heading.scrollTop;
+        view.update(long);
+        await setup.flush();
+        expect(view.heading.scrollTop).toBe(scrolled);
+
+        // A resize refits the heading and keeps the choices and footer.
+        setup.resize(80, 18);
+        view.update(long);
+        await setup.flush();
+        frame = setup.captureCharFrame();
+        expect(view.box.screenY + view.box.height).toBe(18);
+        expect(view.heading.height).toBeLessThan(11);
+        expect(view.heading.scrollHeight).toBeGreaterThan(view.heading.height);
+        expect(frame).toContain("1. Stable");
+        expect(frame).toContain("esc dismiss");
+        expect(frame).toContain("pgup/pgdn scroll");
+        expect(view.actions.screenY).toBeLessThan(18);
+
+        setup.resize(80, 24);
+        view.update(long);
+        await setup.flush();
+        expect(view.heading.height).toBeGreaterThan(11);
+        expect(view.box.screenY + view.box.height).toBe(24);
+
+        // A new request resets the heading scroll and the selection.
+        view.handleKey(long, { name: "down" });
+        expect(view.handleKey(long, { name: "return" }).response?.response)
+            .toMatchObject({ choiceId: "preview-channel" });
+        view.update(longQuestionRequest("another-long-question"));
+        await setup.flush();
+        expect(view.heading.scrollTop).toBe(0);
+        expect(view.handleKey(long, { name: "return" }).response?.response)
+            .toMatchObject({ outcome: "selected", choiceId: "stable-channel" });
+
+        expect(view.handleKey(long, { name: "escape" }).response?.response)
+            .toEqual({ type: "user_question", outcome: "cancelled" });
+
+        // A short question after a long one hides the hint again.
+        view.update({
+            ...request,
+            requestId: "short-question-after-long",
+            request: { ...request.request, question: "Short again?" },
+        });
+        await setup.flush();
+        expect(view.scrollAction.visible).toBe(false);
+        expect(view.heading.height).toBe(3);
+        expect(setup.captureCharFrame()).not.toContain("pgup/pgdn scroll");
+    } finally {
+        setup.renderer.destroy();
+    }
+});
+
+test("a long question keeps the active choice and escape hint at 42x10", async () => {
+    const setup = await createTestRenderer({ width: 42, height: 10 });
+    const view = createTuiQuestionView(setup.renderer);
+    setup.renderer.root.add(view.box);
+    view.box.visible = true;
+    view.update(longQuestionRequest("long-question-short-terminal"));
+
+    try {
+        await setup.flush();
+        const frame = setup.captureCharFrame();
+        expect(view.box.screenY + view.box.height).toBe(10);
+        expect(view.heading.scrollHeight).toBeGreaterThan(view.heading.height);
+        expect(frame).toContain("1. Stable");
+        expect(frame).toContain("esc dismiss");
+        expect(frame).toContain("pgup/pgdn scroll");
+    } finally {
+        setup.renderer.destroy();
+    }
+});
+
+test("a long question still edits notes and keeps the preview visible", async () => {
+    const setup = await createTestRenderer({ width: 100, height: 24 });
+    const view = createTuiQuestionView(setup.renderer);
+    setup.renderer.root.add(view.box);
+    view.box.visible = true;
+    const long = longQuestionRequest("long-question-preview");
+    view.update({
+        ...previewRequest,
+        requestId: long.requestId,
+        request: {
+            ...previewRequest.request,
+            question: long.request.question,
+        },
+    });
+
+    try {
+        await setup.flush();
+        expect(setup.captureCharFrame()).toContain("│ stable │");
+
+        expect(view.handleKey(long, { name: "tab" })).toEqual({ handled: true });
+        for (const character of "keep it") {
+            view.handleKey(long, { name: character, sequence: character });
+        }
+        await setup.flush();
+        expect(setup.captureCharFrame()).toContain("Notes: keep it");
+        expect(view.handleKey(long, { name: "return" }).response?.response)
+            .toMatchObject({
+                outcome: "selected",
+                choiceId: "stable-channel",
+                notes: "keep it",
+            });
+    } finally {
+        setup.renderer.destroy();
+    }
+});
+
+test("a long question hands page keys to its choices at the end", async () => {
+    const setup = await createTestRenderer({
+        width: 80,
+        height: 18,
+        kittyKeyboard: true,
+    });
+    const view = createTuiQuestionView(setup.renderer);
+    setup.renderer.root.add(view.box);
+    view.box.visible = true;
+    const long = longRequest("long-question-long-choices");
+    view.update({ ...long, request: { ...long.request, question: longQuestionText() } });
+    view.focus();
+
+    try {
+        await setup.flush();
+        expect(view.heading.scrollHeight).toBeGreaterThan(view.heading.height);
+        expect(view.details.scrollHeight).toBeGreaterThan(view.details.height);
+
+        let presses = 0;
+        while (view.handleKey(long, { name: "pagedown" }).handled && presses < 40) {
+            presses += 1;
+        }
+        expect(presses).toBeGreaterThan(0);
+        expect(view.handleKey(long, { name: "pagedown" })).toEqual({ handled: false });
+        expect(view.details.scrollTop).toBe(0);
+
+        setup.mockInput.pressKey("\x1b[6~");
+        await setup.flush();
+        expect(view.details.scrollTop).toBeGreaterThan(0);
+        expect(view.handleKey(long, { name: "pageup" })).toEqual({ handled: false });
+
+        setup.mockInput.pressKey("\x1b[5~");
+        await setup.flush();
+        expect(view.details.scrollTop).toBe(0);
+        expect(view.handleKey(long, { name: "pageup" })).toEqual({ handled: true });
+    } finally {
+        setup.renderer.destroy();
+    }
+});
+
+test("the highlighted choice stays on screen under a long question", async () => {
+    const setup = await createTestRenderer({ width: 80, height: 18 });
+    let clock = 0;
+    const view = createTuiQuestionView(setup.renderer, () => clock);
+    setup.renderer.root.add(view.box);
+    view.box.visible = true;
+    const long = longRequest("long-question-many-choices");
+    const update = {
+        ...long,
+        request: { ...long.request, question: longQuestionText() },
+    };
+    view.update(update);
+    view.focus();
+    clock = 1_000;
+
+    try {
+        await setup.flush();
+        const count = update.request.choices.length;
+        for (let index = 1; index < count; index += 1) {
+            view.handleKey(update, { name: "down" });
+            await setup.flush();
+            await setup.flush();
+            expect(setup.captureCharFrame())
+                .toContain(`${index + 1}. Release channel ${index + 1}`);
+        }
+        for (let index = count - 2; index >= 0; index -= 1) {
+            view.handleKey(update, { name: "up" });
+            await setup.flush();
+            await setup.flush();
+            expect(setup.captureCharFrame())
+                .toContain(`${index + 1}. Release channel ${index + 1}`);
+        }
+    } finally {
+        setup.renderer.destroy();
+    }
+});
+
+test("page keys scroll a long question while notes are being typed", async () => {
+    const setup = await createTestRenderer({ width: 80, height: 24 });
+    const view = createTuiQuestionView(setup.renderer);
+    setup.renderer.root.add(view.box);
+    view.box.visible = true;
+    const long = longQuestionRequest("long-question-notes-paging");
+    view.update(long);
+    view.focus();
+
+    try {
+        await setup.flush();
+        view.handleKey(long, { name: "tab" });
+        expect(view.handleKey(long, { name: "pagedown" })).toEqual({ handled: true });
+        await setup.flush();
+        expect(view.heading.scrollTop).toBeGreaterThan(0);
+    } finally {
+        setup.renderer.destroy();
+    }
+});
+
+function longQuestionText(): string {
+    return Array.from(
+        { length: 60 },
+        (_, index) =>
+            `Line ${index + 1}: ${"the reason this matters ".repeat(2)}`,
+    ).join("\n");
+}
+
+function longQuestionRequest(requestId: string): UserQuestionUiRequestUpdate {
+    return {
+        ...request,
+        requestId,
+        request: {
+            ...request.request,
+            question: longQuestionText(),
+        },
+    };
+}
 
 function longRequest(requestId: string): UserQuestionUiRequestUpdate {
     return {
