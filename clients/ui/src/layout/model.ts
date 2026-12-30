@@ -1,4 +1,5 @@
 import type { PaneRoute } from "../pages/pane-route.ts";
+import { ARCHIVED_KEY } from "../protocol/sidebarTree.ts";
 
 export const CONTENT_AREAS = ["center", "rightPane"] as const;
 export type ContentAreaId = (typeof CONTENT_AREAS)[number];
@@ -125,6 +126,14 @@ export interface PreviewState {
     readonly previousSize: number;
 }
 
+// What is open and closed in the sidebar's session list.
+export interface SidebarFolds {
+    // Absent until the first project list arrives and its newest project is opened.
+    readonly expandedProjects?: readonly string[];
+    readonly projectsCollapsed: boolean;
+    readonly closedSections: readonly string[];
+}
+
 // The saved layout holds only what the person changed, plus explicit order lists.
 // Ids that are no longer registered stay in it so a re-registered view returns.
 export interface LayoutState {
@@ -148,6 +157,7 @@ export interface LayoutState {
     readonly hiddenViews: readonly string[];
     readonly collapsedViews: readonly string[];
     readonly arcGroupCollapsed: boolean;
+    readonly sidebarFolds: SidebarFolds;
     readonly generated: Readonly<Record<string, GeneratedContainer>>;
 }
 
@@ -171,6 +181,7 @@ export function defaultLayout(): LayoutState {
         hiddenViews: [],
         collapsedViews: [],
         arcGroupCollapsed: false,
+        sidebarFolds: { projectsCollapsed: false, closedSections: [ARCHIVED_KEY] },
         generated: {},
     };
 }
