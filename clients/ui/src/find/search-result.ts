@@ -111,6 +111,11 @@ function sessionMatch(range: Range, request: SearchResultFindRequest): { readonl
     return { inSession: false, inEntry: false };
 }
 
+// True when the range sits inside the search hit's own entry in the open session.
+export function rangeInSearchResultEntry(range: Range | undefined, request: SearchResultFindRequest): boolean {
+    return range !== undefined && sessionMatch(range, request).inEntry;
+}
+
 export function selectSearchResultMatch(ranges: readonly Range[], request: SearchResultFindRequest): SearchResultFindSelection {
     let firstSession = -1;
     for (let index = 0; index < ranges.length; index += 1) {
