@@ -3,6 +3,7 @@ import type {
     SessionStore,
 } from "../store/session-store.ts";
 import {
+    IMAGE_ATTACHMENT_LIMITS,
     validateImageBytes,
     type ImageValidationLimits,
     type InspectImageBytes,
@@ -119,6 +120,17 @@ function resolveSelectedPath(path: string, workspace: string): string {
         : path.startsWith("~/") ? join(homedir(), path.slice(2))
         : path;
     return isAbsolute(expanded) ? expanded : resolve(workspace, expanded);
+}
+
+// What a turn needs to attach tool images to a session and send them back to the model.
+export function sessionImages(session: SessionStore) {
+    const service = new ImageAttachmentService(session, IMAGE_ATTACHMENT_LIMITS);
+    return {
+        attachToolImage: async (path: string, signal: AbortSignal) =>
+            (await service.attachFile(path, signal)).id,
+        readImageContent: (attachmentId: string) => service.readContent(attachmentId),
+        imageSource: sessionAttachmentSource(session),
+    };
 }
 
 export function sessionAttachmentName(

@@ -39,7 +39,7 @@ import {
     type PermissionMode,
     type PermissionRule,
 } from "./permissions.ts";
-import { sessionAttachmentName } from "../attachments/service.ts";
+import { sessionAttachmentName, sessionImages } from "../attachments/service.ts";
 import { mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
 import { onDemandTools } from "../tools/on-demand.ts";
 import { offerableTools } from "../tools/execute.ts";
@@ -920,6 +920,7 @@ export async function runSubagent(
             sessionId,
             messages: [],
             store,
+            ...sessionImages(store),
             modelContext: compaction.modelContext,
             historyLineage: compaction.historyLineage,
             contextWatch: compaction.contextWatch,
