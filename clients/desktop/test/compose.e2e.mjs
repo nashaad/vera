@@ -7,6 +7,7 @@ import { join } from "node:path";
 
 import { configureFauxHome, streamChunk, until } from "./faux-home.mjs";
 import { startTrial } from "./trial.mjs";
+import { chooseAddRow } from "./add-menu.mjs";
 
 const REPLY = "Crows sail past the reef.";
 const SLOW_REPLY_CHUNKS = 120;
@@ -126,17 +127,17 @@ try {
     await input.fill("held file draft");
     await input.press("Enter");
     await page.waitForSelector('.queue-strip .queue-first:has-text("held file draft")');
-    await composer.getByRole("button", { name: "Attach files" }).click();
+    await chooseAddRow(composer, /^Add files or photos/);
     await composer.locator('.chip-file[data-attaching="false"]').waitFor();
     await input.press("Enter");
     if (await page.locator('.queue-strip .queue-first:has-text("held file draft")').count() !== 1) throw new Error("Enter released a queue with a file draft.");
     await input.press("Escape");
-    await until("the stopped turn", async () => (await input.getAttribute("placeholder")) === "Reply to Vera");
+    await until("the stopped turn", async () => (await input.getAttribute("placeholder")) === "Reply to Vera, or type / for commands");
     if (await page.locator('.queue-strip .queue-first:has-text("held file draft")').count() !== 1) throw new Error("Escape released a queue with a file draft.");
     await composer.locator(".chip-file .chip-x").click();
     await page.locator(".queue-release").click();
     await page.waitForSelector(`${USER}:text-is("held file draft")`, { timeout: 30_000 });
-    await until("the held turn to finish", async () => (await input.getAttribute("placeholder")) === "Reply to Vera");
+    await until("the held turn to finish", async () => (await input.getAttribute("placeholder")) === "Reply to Vera, or type / for commands");
 
     // Stop a running turn from the button.
     await input.fill("SLOW two");
@@ -144,7 +145,7 @@ try {
     await until("the stop button", async () => (await sendMode()) === "stop");
     await send.click();
     await until("the stopped turn", async () => (await sendMode()) === "send"
-        && (await input.getAttribute("placeholder")) === "Reply to Vera");
+        && (await input.getAttribute("placeholder")) === "Reply to Vera, or type / for commands");
 
     for (const target of [input, page.locator(".transcript-scroll[data-session]")]) {
         await input.fill("SLOW escape");
@@ -158,13 +159,13 @@ try {
             if (await sendMode() !== "send") throw new Error("Closing the menu stopped the turn.");
         }
         await target.press("Escape");
-        await until("the stopped turn", async () => (await input.getAttribute("placeholder")) === "Reply to Vera");
+        await until("the stopped turn", async () => (await input.getAttribute("placeholder")) === "Reply to Vera, or type / for commands");
         if (target === input && await input.inputValue() !== "/mo") throw new Error("Escape lost the draft.");
         await input.fill("");
     }
 
     // Attach an image from the picker; the prompt carries it once the host has a copy.
-    await composer.getByRole("button", { name: "Attach files" }).click();
+    await chooseAddRow(composer, /^Add files or photos/);
     await composer.locator('.chip-file[data-attaching="false"]').waitFor({ timeout: 15_000 });
     const before = requests.length;
     await input.fill("What is in the picture?");
@@ -180,7 +181,7 @@ try {
     await app.evaluate(({ dialog }, files) => {
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: files });
     }, [inside, outside]);
-    await composer.getByRole("button", { name: "Attach files" }).click();
+    await chooseAddRow(composer, /^Add files or photos/);
     await composer.locator('.chip-file:has-text("outside.txt")').waitFor();
     const beforeFiles = requests.length;
     await input.fill("Read both files");

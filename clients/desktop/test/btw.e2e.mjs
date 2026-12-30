@@ -8,6 +8,7 @@ import { join } from "node:path";
 
 import { configureFauxHome, streamChunk, until } from "./faux-home.mjs";
 import { COUNT_PROCESSES, MODIFIER, press, startTrial, waitForServedPages } from "./trial.mjs";
+import { permissionMode, waitForPermissionMode } from "./add-menu.mjs";
 
 const MAIN_REPLY = "Crows sail past the reef.";
 const SIDE_REPLY = "The reef lies south of the fence.";
@@ -121,8 +122,8 @@ try {
     if (sideRequest === undefined) throw new Error("No request carried the side conversation boundary.");
     if (!sideRequest.text.includes(FIRST)) throw new Error("The question did not reach the sidekick.");
     if (!sideRequest.text.includes("Hello crow")) throw new Error("The sidekick did not inherit the conversation.");
-    await until("the sidekick to report readonly", async () => (await side().locator(".approval-picker .pill-label").innerText()).toLowerCase().includes("read"));
-    if ((await page.locator('.live-content-layer [data-placement="center"] .approval-picker .pill-label').innerText()).toLowerCase().includes("read")) throw new Error("The main conversation is readonly.");
+    await waitForPermissionMode(side(), "Read only");
+    if ((await permissionMode(page.locator('.live-content-layer [data-placement="center"]'))).toLowerCase().includes("read")) throw new Error("The main conversation is readonly.");
     if (requests.filter((entry) => !entry.side).length !== mainRequests) throw new Error("/btw sent a request on the main conversation.");
     const main = page.locator('.live-content-layer [data-placement="center"] .transcript-scroll[data-session]');
     if ((await main.innerText()).includes(FIRST)) throw new Error("The question shows in the main transcript.");

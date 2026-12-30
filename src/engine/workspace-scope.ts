@@ -16,6 +16,8 @@ export interface WorkspacePlacement {
 export interface PlacementRoots {
     readonly writeRoots?: readonly string[];
     readonly readRoots?: readonly string[];
+    // Folders the user added to the session; they apply to every verb.
+    readonly addedFolders?: readonly string[];
 }
 
 interface Checkout {
@@ -88,8 +90,8 @@ export function otherCheckoutRoots(workspace: string): readonly string[] {
 // seen from a worktree session, a sibling worktree and a worktree elsewhere on
 // disk stay outside. A nested clone or submodule stays inside. Roots are
 // compared in canonical form, so a symlink under the root that points to a
-// worktree elsewhere does not become inside. A read root counts as inside,
-// including one under another checkout of the repository.
+// worktree elsewhere does not become inside. A read root and an added folder
+// count as inside, including one under another checkout of the repository.
 export function placeInWorkspace(
     path: string,
     workspace: string,
@@ -97,7 +99,7 @@ export function placeInWorkspace(
 ): WorkspacePlacement {
     const root = resolve(workspace);
     const requested = resolve(root, path);
-    if (underRoots(requested, roots.readRoots)) {
+    if (underRoots(requested, roots.readRoots) || underRoots(requested, roots.addedFolders)) {
         return { scope: "workspace", otherWorktree: false, writeRoot: false };
     }
     const otherWorktree = inOtherWorktree(requested, root);

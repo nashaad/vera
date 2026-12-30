@@ -22,6 +22,10 @@ import type {
     UserQuestionUiResponse,
 } from "./events.ts";
 import type {
+    SessionFolderCommand,
+    SessionFolderControl,
+    SessionFolderReplyUpdate,
+    SessionFolderResult,
     AgentUpdate,
     OneshotCommand,
     OneshotMessage,
@@ -421,6 +425,11 @@ export interface InboundCommandRouterOptions {
         when: PermissionPredicate,
     ) => Promise<PermissionPreference | undefined>;
     readonly removePermissionPreference?: (id: string) => Promise<boolean>;
+    readonly sessionFolders?: SessionFolderControl;
+    readonly sendSessionFolderReply?: (
+        ownerId: string,
+        reply: SessionFolderReplyUpdate,
+    ) => void;
     readonly updateSessionName?: (
         name: string | null,
     ) => Promise<string | null | undefined>;
@@ -1553,6 +1562,10 @@ export class InboundCommandRouter {
                     );
                     continue;
                 }
+                if (command.type === "owned_session_folder_command") {
+                    await this.changeSessionFolders(command.ownerId, command.command);
+                    continue;
+                }
                 if (command.type === "timeline_owner_detached") {
                     this.options.detachTimelineOwner?.(command.ownerId);
                     continue;
@@ -2449,6 +2462,23 @@ export class InboundCommandRouter {
                 reason: error instanceof Error ? error.message : String(error),
             });
         }
+    }
+
+    private async changeSessionFolders(ownerId: string, command: SessionFolderCommand): Promise<void> {
+        const { requestId } = command;
+        const result = await this.runFolderCommand(command)
+            .catch((): SessionFolderResult => ({ ok: false, reason: "unavailable" }));
+        this.options.sendSessionFolderReply?.(ownerId, result.ok
+            ? { type: "session_folders", requestId, folders: result.folders }
+            : { type: "session_folder_rejected", requestId, reason: result.reason });
+    }
+
+    private async runFolderCommand(command: SessionFolderCommand): Promise<SessionFolderResult> {
+        const folders = this.options.sessionFolders;
+        if (folders === undefined) return { ok: false, reason: "unavailable" };
+        if (command.type === "add_session_folder") return folders.add(command.path);
+        if (command.type === "remove_session_folder") return folders.remove(command.path);
+        return { ok: true, folders: folders.list() };
     }
 
     private async updateSessionName(

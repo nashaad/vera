@@ -18,6 +18,8 @@ import { useContextReport, type ContextReportPageState } from "../session/useCon
 import { uiPlatform } from "../session/windows-paths.ts";
 import { contextBreakdown, contextRows, type ContextCategory } from "./context-data.ts";
 import { ContextToolsSection } from "./ContextToolsSection.tsx";
+import { HOST_CAPABILITY_SESSION_FOLDERS } from "../session/model.ts";
+import { LinkedFoldersSection } from "./LinkedFoldersSection.tsx";
 import type { ViewProps } from "./env.tsx";
 import { useOpenToolGroup } from "./useOpenToolGroup.ts";
 
@@ -147,6 +149,9 @@ function ContextBody({ session, visible }: { readonly session: ActiveSession; re
                 {session.chat || session.folder !== undefined ? <div className="context-environment-row"><FolderIcon /><span title={session.chat ? undefined : session.folder}>{session.chat ? "Chat" : folderName(session.folder!)}</span></div> : null}
                 {branch === undefined ? null : <div className="context-environment-row"><BranchIcon /><span title={branch}>{branch}</span></div>}
             </section>
+            {session.watch.capabilities.includes(HOST_CAPABILITY_SESSION_FOLDERS)
+                ? <LinkedFoldersSection session={session} />
+                : null}
             <section className="context-view-section">
                 <h3><button type="button" className="context-section-toggle" aria-expanded={contextExpanded} onClick={() => {
                     if (contextExpanded) {

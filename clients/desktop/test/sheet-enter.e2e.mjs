@@ -47,7 +47,7 @@ try {
     await homeComposer.fill(PROMPT);
     await homeComposer.press("Enter");
     await page.getByText(REPLY, { exact: true }).waitFor({ timeout: 30_000 });
-    const input = page.locator('.composer-input[placeholder="Reply to Vera"]');
+    const input = page.locator('.composer-input[placeholder="Reply to Vera, or type / for commands"]');
     await input.waitFor({ timeout: 15_000 });
     const sessionId = await page.locator(".transcript-scroll").getAttribute("data-session");
     const focusOwner = () => page.evaluate(() => document.activeElement?.textContent?.trim().slice(0, 40));

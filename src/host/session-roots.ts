@@ -2,6 +2,7 @@ import { stat, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, sep } from "node:path";
 
+import type { SessionRootProblem } from "../engine/protocol.ts";
 import { canonicalPermissionPath } from "../engine/workspace-scope.ts";
 import { selectedVeraHome } from "../profile-paths.ts";
 import { MAX_SESSION_ROOTS } from "../store/session-roots.ts";
@@ -41,71 +42,60 @@ async function resolveSessionRoots(
             `A session can have at most ${MAX_SESSION_ROOTS} ${kind} roots.`,
         );
     }
-    const home = canonicalPermissionPath(homedir());
-    const veraHome = canonicalPermissionPath(selectedVeraHome());
     const resolved = new Set<string>();
     for (const root of roots) {
-        resolved.add(await resolveRoot(root, ROOT_LABELS[kind], home, veraHome));
+        resolved.add(await resolveRoot(root, ROOT_LABELS[kind]));
     }
     return [...resolved];
 }
 
-async function resolveRoot(
-    root: string,
-    label: string,
-    home: string,
-    veraHome: string,
-): Promise<string> {
-    if (root.trim().length === 0) {
-        throw new UserFacingError(`${label} must not be empty.`);
-    }
-    if (root.includes("\0")) {
-        throw new UserFacingError(`${label} must be a valid path.`);
-    }
-    if (!isAbsolute(root)) {
-        throw new UserFacingError(
-            `${label} ${root} must be an absolute path.`,
-        );
+const ROOT_PROBLEMS: Readonly<Record<SessionRootProblem, (label: string, root: string) => string>> = {
+    invalid_path: (label, root) => root.trim().length === 0
+        ? `${label} must not be empty.`
+        : root.includes("\0") ? `${label} must be a valid path.` : `${label} ${root} must be an absolute path.`,
+    missing: (label, root) => `${label} ${root} does not exist.`,
+    not_a_directory: (label, root) => `${label} ${root} is not a directory.`,
+    filesystem_root: (label, root) => `${label} ${root} is the filesystem root.`,
+    home: (label, root) => `${label} ${root} is the home directory.`,
+    contains_home: (label, root) => `${label} ${root} contains the home directory.`,
+    vera_home: (label, root) => `${label} ${root} overlaps Vera's home.`,
+};
+
+export type SessionRootCheck =
+    | { readonly path: string }
+    | { readonly problem: SessionRootProblem };
+
+/** The canonical directory a root names, or why it cannot be one. */
+export async function checkSessionRoot(root: string): Promise<SessionRootCheck> {
+    if (root.trim().length === 0 || root.includes("\0") || !isAbsolute(root)) {
+        return { problem: "invalid_path" };
     }
     let canonical: string;
     try {
         canonical = await realpath(root);
     } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
-        if (code === "ENOENT" || code === "ENOTDIR") {
-            throw new UserFacingError(`${label} ${root} does not exist.`);
-        }
+        if (code === "ENOENT" || code === "ENOTDIR") return { problem: "missing" };
         throw error;
     }
-    if (!(await stat(canonical)).isDirectory()) {
-        throw new UserFacingError(
-            `${label} ${root} is not a directory.`,
-        );
+    if (!(await stat(canonical)).isDirectory()) return { problem: "not_a_directory" };
+    if (dirname(canonical) === canonical) return { problem: "filesystem_root" };
+    const home = canonicalPermissionPath(homedir());
+    const veraHome = canonicalPermissionPath(selectedVeraHome());
+    if (canonical === home) return { problem: "home" };
+    if (containsPath(canonical, home)) return { problem: "contains_home" };
+    if (containsPath(canonical, veraHome) || containsPath(veraHome, canonical)) {
+        return { problem: "vera_home" };
     }
-    if (dirname(canonical) === canonical) {
-        throw new UserFacingError(
-            `${label} ${root} is the filesystem root.`,
-        );
+    return { path: canonical };
+}
+
+async function resolveRoot(root: string, label: string): Promise<string> {
+    const checked = await checkSessionRoot(root);
+    if ("problem" in checked) {
+        throw new UserFacingError(ROOT_PROBLEMS[checked.problem](label, root));
     }
-    if (canonical === home) {
-        throw new UserFacingError(
-            `${label} ${root} is the home directory.`,
-        );
-    }
-    if (containsPath(canonical, home)) {
-        throw new UserFacingError(
-            `${label} ${root} contains the home directory.`,
-        );
-    }
-    if (
-        containsPath(canonical, veraHome)
-        || containsPath(veraHome, canonical)
-    ) {
-        throw new UserFacingError(
-            `${label} ${root} overlaps Vera's home.`,
-        );
-    }
-    return canonical;
+    return checked.path;
 }
 
 function containsPath(parent: string, child: string): boolean {

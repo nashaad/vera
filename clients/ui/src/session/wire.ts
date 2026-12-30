@@ -304,6 +304,18 @@ export interface ContextMessage {
     readonly context: ContextState;
 }
 
+export interface FoldersMessage {
+    readonly type: "folders";
+    readonly requestId: string;
+    readonly folders: readonly string[];
+}
+
+export interface FoldersRefusedMessage {
+    readonly type: "folders_refused";
+    readonly requestId: string;
+    readonly reason: string;
+}
+
 export interface CompactionMessage {
     readonly type: "compaction";
     readonly compaction: CompactionState;
@@ -422,6 +434,8 @@ export type SessionMessage =
     | UiRequestMessage
     | UiRequestClosedMessage
     | PermissionsMessage
+    | FoldersMessage
+    | FoldersRefusedMessage
     | PermissionsRejectedMessage
     | ModelSettingsMessage
     | ModelRefusedMessage
@@ -655,6 +669,19 @@ function parseMessage(type: string, value: Fields): SessionMessage | undefined {
         case "context": {
             const context = parseContext(value.measurement);
             return context === undefined ? undefined : { type: "context", context };
+        }
+        case "session_folders": {
+            const { requestId, folders } = value;
+            return typeof requestId === "string" && Array.isArray(folders) && folders.every((folder) => typeof folder === "string")
+                ? { type: "folders", requestId, folders }
+                : undefined;
+        }
+        case "session_folder_rejected": {
+            const requestId = str(value.requestId);
+            const reason = str(value.reason);
+            return requestId === undefined || reason === undefined
+                ? undefined
+                : { type: "folders_refused", requestId, reason };
         }
         case "compaction": {
             const compaction = parseCompaction(value);

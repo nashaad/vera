@@ -132,8 +132,8 @@ The model is told that a chat's folder is the chat's own.
 
 ## Choose the agent of a new chat
 
-On the desktop's New Chat page the composer bar has an agent pill beside the
-approval pill. It shows the agent the new session starts on, which is `default`
+On the desktop's New Chat page the row below the composer has an agent pill
+beside the model. It shows the agent the new session starts on, which is `default`
 until you pick another. Click it, or type `/agent` with no name, to open Choose
 Agent. It lists the agents a session started there would offer: the included
 ones, agents from enabled plugins, your own, and, when a folder is picked, that

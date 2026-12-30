@@ -169,8 +169,10 @@ try {
     if (await chatsGroup.count() !== 0) throw new Error("The Chats group is still listed.");
     if (await page.locator(`.session-row[data-session="${sessionId}"]`).count() !== 1) throw new Error("The session has more than one row.");
     if (await page.locator("[data-session][data-phase=\"attached\"]").count() !== 1) throw new Error("More than one pane is attached.");
-    // The chip of a session in a folder is a label, not a menu.
-    if (await page.locator(".context-chips button.chip").count() !== 0) throw new Error("The folder chip is still a menu.");
+    // A session already in a folder cannot be moved again.
+    await page.locator(".context-chips button.chip").click();
+    if (await page.getByRole("menuitem", { name: "Move to folder…" }).count() !== 0) throw new Error("The folder chip still offers a move.");
+    await page.keyboard.press("Escape");
 
     // The same session answers again after the move.
     await input.fill("Still here");

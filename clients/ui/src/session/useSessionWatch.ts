@@ -4,7 +4,8 @@ import { getModelSettingsCommand } from "../models/commands.ts";
 import type { DesktopBridge, SessionPane } from "../protocol/bridge.ts";
 import { isCurrentDesktopWatch, unwatchDesktopSession, watchDesktopSession } from "../protocol/watchedSessions.ts";
 import { STREAM_BACKGROUND_FLUSH_MS, STREAM_FLUSH_MS } from "../state/frameBudget.ts";
-import type { NoticeLink, SessionWatch } from "./model.ts";
+import { HOST_CAPABILITY_SESSION_FOLDERS, type NoticeLink, type SessionWatch } from "./model.ts";
+import { listFoldersCommand } from "./folders.ts";
 import { getPermissionsCommand } from "./permissions.ts";
 import { createStreamBatcher } from "./streamBatch.ts";
 import { createWatchEnd } from "./watchEnd.ts";
@@ -117,8 +118,9 @@ export function useSessionWatch(
             unwatchDesktopSession(bridge, pane, token);
         };
     }, [bridge, agentId, connected, pane, attempt, end]);
-    // The approval mode and the model are not part of history, so both are asked for on every attach.
+    // The approval mode, the model and the folders are not part of history, so all are asked for on every attach.
     const attached = watch.phase === "attached";
+    const supportsFolders = watch.capabilities.includes(HOST_CAPABILITY_SESSION_FOLDERS);
     useEffect(() => {
         const token = tokenRef.current;
         if (!attached || token === undefined || !isCurrentDesktopWatch(pane, token)) return;
@@ -126,7 +128,8 @@ export function useSessionWatch(
         const stamp = `${Date.now().toString(36)}-${requestCount}`;
         bridge.sendSession(pane, getPermissionsCommand(`desktop-permissions-${stamp}`));
         bridge.sendSession(pane, getModelSettingsCommand(`desktop-models-${stamp}`));
-    }, [bridge, attached, pane]);
+        if (supportsFolders) bridge.sendSession(pane, listFoldersCommand(`desktop-folders-${stamp}`));
+    }, [bridge, attached, supportsFolders, pane]);
     const ready = canLoadOlder(watch);
     const { olderBefore } = watch;
     const loadOlder = useCallback(() => {

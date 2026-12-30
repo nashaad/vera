@@ -97,6 +97,7 @@ export interface SandboxCommandIdentity {
     readonly sessionId: string;
     readonly scratchDir?: string;
     readonly readRoots?: readonly string[];
+    readonly addedFolders?: readonly string[];
     readonly toolCallId?: string;
     readonly approvalMode?: string;
 }
@@ -705,6 +706,9 @@ export class ManagedProcessRegistry {
             ...(identity.readRoots === undefined
                 ? {}
                 : { readRoots: identity.readRoots }),
+            ...(identity.addedFolders === undefined
+                ? {}
+                : { addedFolders: identity.addedFolders }),
             sessionId: identity.sessionId,
             toolCallId: identity.toolCallId ?? processId,
             ...(identity.approvalMode === undefined

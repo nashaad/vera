@@ -55,7 +55,7 @@ try {
     await page.locator('input[placeholder="Project title"]').fill("Crow chart");
     await page.getByRole("button", { name: "Create", exact: true }).click();
     await page.waitForSelector('.project-row[data-project]', { timeout: LONG_TIMEOUT });
-    await page.locator('.composer-input[placeholder="Reply to Vera"]').waitFor({ timeout: LONG_TIMEOUT });
+    await page.locator('.composer-input[placeholder="Reply to Vera, or type / for commands"]').waitFor({ timeout: LONG_TIMEOUT });
     // The coordinator's first turn may still be running; the sheet then offers to stop it first.
     await page.locator('.project-row[data-project] [data-status="idle"]').first()
         .waitFor({ timeout: 15_000 }).catch(() => {});
@@ -65,7 +65,7 @@ try {
     await page.locator('input[placeholder="Project title"]').fill("Heron chart");
     await page.getByRole("button", { name: "Create", exact: true }).click();
     await page.waitForSelector('.project-row[title="Heron chart"]', { timeout: LONG_TIMEOUT });
-    const composer = page.locator('[data-placement="center"] .composer-input[placeholder="Reply to Vera"]');
+    const composer = page.locator('[data-placement="center"] .composer-input[placeholder="Reply to Vera, or type / for commands"]');
     await composer.waitFor({ timeout: LONG_TIMEOUT });
     await page.waitForSelector('[data-project-tab="context"]', { timeout: LONG_TIMEOUT });
 

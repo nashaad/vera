@@ -183,6 +183,7 @@ import {
 import { createSubagentEffectApplier } from "./subagent.ts";
 import {
     bashTargetPaths,
+    type DecideToolPermissionOptions,
     canonicalPermissionToolCall,
     decideToolPermission,
     stricterToolPermission,
@@ -198,6 +199,7 @@ import {
     type PermissionRule,
     type ToolPermissionDecision,
 } from "./permissions.ts";
+import { announceFolderChanges } from "./session-folder-notice.ts";
 import {
     createRoutedToolReviewer,
     reviewCancelled,
@@ -237,6 +239,7 @@ import {
     type SessionDeliveryEntry,
     type SessionDeliveryInbox,
     type SessionMessageStore,
+    type StoredMessage,
     type ParentApprovalAnswer,
 } from "../store/session-store.ts";
 import {
@@ -771,6 +774,9 @@ export async function runHeadlessLoop(
             : {
                 removePermissionPreference: router.removePermissionPreference,
             }),
+        ...(router.sessionFolders === undefined ? {} : { sessionFolders: router.sessionFolders }),
+        sendSessionFolderReply: router.sendSessionFolderReply
+            ?? ((_ownerId, reply): void => endpoint.send(reply)),
         ...(router.updateSessionName === undefined
             ? {}
             : { updateSessionName: router.updateSessionName }),
@@ -805,6 +811,9 @@ export async function runHeadlessLoop(
             processRegistry,
             readToolOptions: services.readToolOptions,
             parentSessionId: store.header.id,
+            ...(store instanceof SessionStore
+                ? { readParentFolders: () => store.inheritedFolders() }
+                : {}),
             ...(owned.hooks === undefined ? {} : { hooks: owned.hooks }),
             get disabledPromptContributions() {
                 return policy().disabledPromptContributions;
@@ -1053,6 +1062,9 @@ export async function runHeadlessLoop(
     };
     state.toolRuntime.readToolOptions = services.readToolOptions;
     state.toolRuntime.checkSkillFile = boundary.checkSkillFile;
+    if (store instanceof SessionStore) {
+        state.toolRuntime.readAddedFolders = () => store.addedFolders();
+    }
     const startupSettings = readModelSettings?.();
     const startupContext = startupSettings === undefined
         ? { model }
@@ -1546,6 +1558,11 @@ export async function runTurn(
                         }],
                     });
                 }
+            }
+
+            // Last before the request, so a folder changed during a tool call is in it.
+            if (state.store instanceof SessionStore) {
+                await announceFolderChanges(state.store, (message) => commitMessage(state, message));
             }
 
             const compactionContext = compactionContextForSettings(
@@ -2501,7 +2518,7 @@ async function runInterruptingTurnMessage(
     }
 }
 
-async function saveTurnMessagePart(state: RunTurnState, save: () => Promise<void>): Promise<boolean> {
+async function saveTurnMessagePart(state: RunTurnState, save: () => Promise<unknown>): Promise<boolean> {
     try {
         await save();
         return true;
@@ -3286,9 +3303,7 @@ async function executePreparedTool(
             permissionPreferences: state.readPermissionPreferences?.() ?? [],
             extensionTools: state.turnTools,
             realShellTargets,
-            ...(state.writeRoots === undefined
-                ? {}
-                : { writeRoots: state.writeRoots }),
+            ...folderPermissions(state),
             ...(state.readRoots === undefined
                 ? {}
                 : { readRoots: state.readRoots }),
@@ -3352,6 +3367,7 @@ async function executePreparedTool(
                         reviewToolCall,
                         permission.actions,
                         signal,
+                        folderPermissions(state).addedFolders,
                     );
                 } catch (error) {
                     if (!signal.aborted) {
@@ -4094,17 +4110,31 @@ async function resolveToolInteraction(
     };
 }
 
+// Read per tool call, because the user can change the folders while a turn runs.
+function folderPermissions(
+    state: RunTurnState,
+): Pick<DecideToolPermissionOptions, "writeRoots" | "addedFolders"> {
+    if (state.store instanceof SessionStore) {
+        return {
+            writeRoots: state.store.folderWriteRoots(),
+            addedFolders: state.store.addedFolders(),
+        };
+    }
+    return state.writeRoots === undefined ? {} : { writeRoots: state.writeRoots };
+}
+
 async function commitMessage(
     state: RunTurnState,
     message: ModelMessage,
     queuedPromptId?: string,
-): Promise<void> {
+): Promise<StoredMessage> {
     const entry = await state.store.appendMessage(message, {
         ...(state.turnStartPending === true ? { turnStart: true as const } : {}),
         ...(queuedPromptId === undefined ? {} : { queuedPromptId }),
     });
     state.turnStartPending = false;
     state.messages.push(entry.message);
+    return entry;
 }
 
 function successfulReadPath(

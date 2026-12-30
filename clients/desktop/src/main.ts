@@ -127,6 +127,7 @@ import type { GitTaskReply } from "../../shared/git-wire.ts";
 import { HostPipe } from "./host-pipe.ts";
 import { messageSessions, messageSessionsArguments, messageSessionsOrigin, socketExchange } from "./message-sessions.ts";
 import { requestContextReport } from "./context-report.ts";
+import { sessionFoldersSupported } from "./session-folders-support.ts";
 import { readUsageLifetime } from "./usage-lifetime.ts";
 import { LayoutStore, layoutPath } from "./layout-store.ts";
 import { ASSIGNMENT_TASK_FILE, ASSIGNMENT_TASK_SERVICE, changeArgument, parseAssignmentTaskReply, type AssignmentTask } from "./model-assignments/task-protocol.ts";
@@ -1164,6 +1165,17 @@ ipcMain.handle(CHANNELS.foldersExisting, async (event, folders: unknown): Promis
 ipcMain.handle(CHANNELS.folderChoose, async (event): Promise<string | undefined> => {
     if (!fromWindow(event) || window === undefined) return undefined;
     return chooseFolder(window);
+});
+ipcMain.handle(CHANNELS.foldersChoose, async (event): Promise<readonly string[]> => {
+    if (!fromWindow(event) || window === undefined) return [];
+    const result = await dialog.showOpenDialog(window, {
+        properties: ["openDirectory", "createDirectory", "multiSelections"],
+    });
+    return result.canceled ? [] : result.filePaths;
+});
+ipcMain.handle(CHANNELS.sessionFoldersSupported, async (event): Promise<boolean> => {
+    if (!fromWindow(event) || hostSocketPath === undefined) return false;
+    return sessionFoldersSupported(socketExchange(hostSocketPath));
 });
 ipcMain.handle(CHANNELS.imagesChoose, async (event): Promise<readonly string[]> => {
     if (!fromWindow(event) || window === undefined) return [];

@@ -311,6 +311,9 @@ async function prepareSandboxedScript(
         ...(identity.readRoots === undefined
             ? {}
             : { readRoots: identity.readRoots }),
+        ...(identity.addedFolders === undefined
+            ? {}
+            : { addedFolders: identity.addedFolders }),
         sessionId: identity.sessionId,
         toolCallId: identity.toolCallId ?? options.scriptPath,
         ...(identity.approvalMode === undefined

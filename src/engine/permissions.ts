@@ -118,6 +118,8 @@ export interface PermissionRequest {
     readonly writeRoots?: readonly string[];
     // Canonical roots; only reads of a path use them.
     readonly readRoots?: readonly string[];
+    // Canonical folders the user added; paths in them are placed in the workspace.
+    readonly addedFolders?: readonly string[];
 }
 
 export interface PermissionPredicate {
@@ -210,6 +212,8 @@ export interface DecideToolPermissionOptions {
     readonly writeRoots?: readonly string[];
     // Canonical roots from the session header; only reads of a path match them.
     readonly readRoots?: readonly string[];
+    // Folders the user added to the session.
+    readonly addedFolders?: readonly string[];
 }
 
 const SECRET_FILE_HYGIENE_DENY_GLOBS: readonly string[] = [
@@ -713,7 +717,8 @@ export function decideToolPermission(
 ): ToolPermissionDecision {
     const toolCall = canonicalPermissionToolCall(requestedToolCall, options.extensionTools);
     const homeDirectory = options.homeDirectory ?? homedir();
-    const guardReason = accidentGuardReason(toolCall, workspace, homeDirectory);
+    const addedFolders = (options.addedFolders ?? []).map(canonicalPermissionPath);
+    const guardReason = accidentGuardReason(toolCall, [workspace, ...addedFolders], homeDirectory);
     if (guardReason !== undefined) {
         return {
             behavior: "deny",
@@ -751,6 +756,7 @@ export function decideToolPermission(
             : { realShellTargets: options.realShellTargets }),
         ...(writeRoots === undefined ? {} : { writeRoots }),
         ...(readRoots === undefined ? {} : { readRoots }),
+        addedFolders,
     }, options.extensionTools).map((action) =>
         rescopeScratchAction(action, options.scratchDir)
     ).map((action) =>
@@ -1009,7 +1015,7 @@ export function extractPermissionActions(
             request.homeDirectory,
             resolve(workspace),
             0,
-            shellTargetPath(request.realShellTargets),
+            shellTargetPath(request.realShellTargets, request.addedFolders),
         );
     }
     if (toolCall.name === "process") {
@@ -1054,7 +1060,12 @@ export function extractPermissionActions(
             toolCall,
             spec,
             workspace,
-            placementRoots(spec.verb, writeRoots, request.readRoots),
+            {
+                ...placementRoots(spec.verb, writeRoots, request.readRoots),
+                ...(request.addedFolders === undefined
+                    ? {}
+                    : { addedFolders: request.addedFolders }),
+            },
         )
     );
     const urlIndexes = declaredInputs.flatMap((spec, index) =>
@@ -1297,23 +1308,33 @@ export function bashTargetPaths(
         options.homeDirectory ?? homedir(),
         resolve(workspace),
         0,
-        (requestedPath) => {
-            requested.push(requestedPath);
-            return resolve(requestedPath);
+        {
+            resolve: (requestedPath) => {
+                requested.push(requestedPath);
+                return resolve(requestedPath);
+            },
+            addedFolders: [],
         },
     );
     return requested;
 }
 
-type ShellTargetPath = (requestedPath: string) => string | undefined;
+// How shell targets are resolved, and the added folders they are placed against.
+interface ShellTargetPath {
+    readonly resolve: (requestedPath: string) => string | undefined;
+    readonly addedFolders: readonly string[];
+}
 
 function shellTargetPath(
     realShellTargets: ReadonlyMap<string, string> | undefined,
+    addedFolders: readonly string[] = [],
 ): ShellTargetPath {
-    if (realShellTargets === undefined) {
-        return (requestedPath) => resolve(requestedPath);
-    }
-    return (requestedPath) => realShellTargets.get(requestedPath);
+    return {
+        resolve: realShellTargets === undefined
+            ? (requestedPath) => resolve(requestedPath)
+            : (requestedPath) => realShellTargets.get(requestedPath),
+        addedFolders,
+    };
 }
 
 function extractBashActions(
@@ -1857,13 +1878,13 @@ function secretReadActions(
         const requested = requestedShellTarget(target, workingDirectory, homeDirectory);
         const path = requested === undefined
             ? target
-            : targetPath(requested) ?? requested;
+            : targetPath.resolve(requested) ?? requested;
         return [{
             tool: "bash",
             verb: "read" as const,
             path,
             executable,
-            ...pathPlacement(path, workspace),
+            ...pathPlacement(path, workspace, { addedFolders: targetPath.addedFolders }),
         }];
     });
 }
@@ -2650,14 +2671,14 @@ function shellPathAction(
     );
     const path = requestedPath === undefined
         ? undefined
-        : targetPath(requestedPath);
+        : targetPath.resolve(requestedPath);
     return path === undefined
         ? { tool: "bash", verb: "unknown", executable }
         : {
             tool: "bash",
             verb,
             path,
-            ...pathPlacement(path, workspace),
+            ...pathPlacement(path, workspace, { addedFolders: targetPath.addedFolders }),
             executable,
         };
 }
@@ -2735,9 +2756,12 @@ function pathPlacement(
     };
 }
 
+// The session's own folder first, then the folders the user added.
+type SessionWorkFolders = readonly [string, ...string[]];
+
 function accidentGuardReason(
     toolCall: HookToolCall,
-    workspace: string,
+    folders: SessionWorkFolders,
     homeDirectory: string,
 ): string | undefined {
     if (toolCall.name !== "bash") {
@@ -2752,9 +2776,9 @@ function accidentGuardReason(
     };
     return accidentGuardForBash(
         command,
-        workspace,
+        folders,
         homeDirectory,
-        workspace,
+        folders[0],
         0,
         work,
     );
@@ -2762,7 +2786,7 @@ function accidentGuardReason(
 
 function accidentGuardForBash(
     command: string,
-    workspace: string,
+    folders: SessionWorkFolders,
     homeDirectory: string,
     initialDirectory: string | undefined,
     depth: number,
@@ -2773,7 +2797,7 @@ function accidentGuardForBash(
         const reason = accidentGuardForReading(
             command,
             reading,
-            workspace,
+            folders,
             homeDirectory,
             initialDirectory,
             depth,
@@ -2790,7 +2814,7 @@ function accidentGuardForBash(
 function accidentGuardForReading(
     command: string,
     reading: ScanReading,
-    workspace: string,
+    folders: SessionWorkFolders,
     homeDirectory: string,
     initialDirectory: string | undefined,
     depth: number,
@@ -2846,7 +2870,7 @@ function accidentGuardForReading(
                 const reason = prohibitedDeletionReason(
                     target,
                     workingDirectory,
-                    workspace,
+                    folders,
                     homeDirectory,
                 );
                 if (reason !== undefined) {
@@ -2878,7 +2902,7 @@ function accidentGuardForReading(
                 checked.add(key);
                 const reason = accidentGuardForBash(
                     script,
-                    workspace,
+                    folders,
                     homeDirectory,
                     directory,
                     depth + 1,
@@ -2896,7 +2920,7 @@ function accidentGuardForReading(
 function prohibitedDeletionReason(
     target: string,
     workingDirectory: string | undefined,
-    workspace: string,
+    folders: SessionWorkFolders,
     homeDirectory: string,
 ): string | undefined {
     const broadGlob = isBroadImmediateGlob(target);
@@ -2916,10 +2940,10 @@ function prohibitedDeletionReason(
                 ? broadGlob
                     ? "the contents of the home directory"
                     : "the home directory"
-                : isWorkspaceOrAncestor(resolvedTarget, workspace)
+                : folders.some((folder) => isWorkspaceOrAncestor(resolvedTarget, folder))
                     ? broadGlob
                         ? "the contents of the workspace or one of its ancestors"
-                        : resolvedTarget === resolve(workspace)
+                        : folders.some((folder) => resolvedTarget === resolve(folder))
                             ? "the workspace root"
                             : "an ancestor of the workspace"
                     : undefined;

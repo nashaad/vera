@@ -73,7 +73,7 @@ try {
     await page.waitForSelector(".app[data-sessions=\"0\"]", { timeout: LONG_TIMEOUT });
     await trial.waitForHost();
 
-    const pill = page.locator(".composer-bar [data-agent]");
+    const pill = page.locator(".composer-footer [data-agent]");
     const sheetPick = (name) => page.locator(`[data-overlay="agent"] .dialog-pick[data-agent="${name}"]`);
     const openFolder = async (path, label) => {
         await chooseFolderAs(path);
