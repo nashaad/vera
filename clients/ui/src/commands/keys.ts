@@ -55,6 +55,18 @@ export const GO_SHORTCUTS = [
     { command: "go.settings", label: "Settings", accelerator: "CmdOrCtrl+,", code: "Comma", alt: false, shift: false },
 ] as const satisfies readonly NativeShortcut[];
 
+export const SESSION_SHORTCUTS: readonly NativeShortcut[] = Array.from({ length: 9 }, (_, index) => {
+    const slot = index + 1;
+    return {
+        command: `go.session.${slot}`,
+        label: `Open Session ${slot}`,
+        accelerator: `CmdOrCtrl+${slot}`,
+        code: `Digit${slot}`,
+        alt: false,
+        shift: false,
+    };
+});
+
 export const HELP_SHORTCUTS = [
     { command: "palette.commands", label: "Command Palette…", accelerator: "CmdOrCtrl+K", code: "KeyK", alt: false, shift: false },
     { command: "palette.sessions", label: "Go to Session…", accelerator: "CmdOrCtrl+P", code: "KeyP", alt: false, shift: false },
@@ -178,7 +190,16 @@ export function shortcutGroups(platform: string): readonly ShortcutGroup[] {
     }
     return [
         { title: "Window", rows: nativeRows([...LAYOUT_SHORTCUTS, FIND_SHORTCUT, SAVE_SHORTCUT, RELOAD_SHORTCUT, ...PANE_SHORTCUTS], platform) },
-        { title: "Go", rows: nativeRows(GO_SHORTCUTS, platform) },
+        {
+            title: "Go",
+            rows: [
+                ...nativeRows(GO_SHORTCUTS, platform),
+                ...SESSION_SHORTCUTS.map((shortcut) => ({
+                    label: shortcut.label,
+                    chords: [acceleratorKeys(shortcut.accelerator, platform)],
+                })),
+            ],
+        },
         { title: "Help", rows: nativeRows(HELP_SHORTCUTS, platform) },
         ...[...pageRows].map(([title, rows]) => ({ title, rows })),
     ];

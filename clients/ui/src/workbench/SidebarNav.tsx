@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { SavedFilter } from "../../../../packages/arc/src/types.ts";
 
 import { NAVIGATION_COMMANDS } from "../commands/navigation-commands.ts";
+import { acceleratorKeys } from "../commands/keys.ts";
 import { ArcIcon, BellIcon, BlocksIcon, ChevronRightIcon, ComposeIcon, NotesPageIcon, PageIcon, ShelfIcon, SearchIcon, type IconProps } from "../components/Icons.tsx";
 import { libraryPages } from "../pagepane/library.ts";
 import { extensionPages } from "../pagepane/kinds.ts";
@@ -98,6 +99,9 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
                 >
                     <Icon className="nav-icon" />
                     <span className="nav-title">{title}</span>
+                    {page === "home" ? (
+                        <kbd className="nav-shortcut">{acceleratorKeys("CmdOrCtrl+N", window.veraDesktop?.platform ?? "darwin").join("")}</kbd>
+                    ) : null}
                     {page === "work" && waiting > 0 ? (
                         <span className="nav-count" title={`${waiting} waiting for you`}>{waiting}</span>
                     ) : null}

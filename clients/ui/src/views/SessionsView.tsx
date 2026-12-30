@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { createPortal } from "react-dom";
 
 import { useNewChatFolder } from "../composer/newChatFolder.ts";
+import { acceleratorKeys, SESSION_SHORTCUTS } from "../commands/keys.ts";
 
 import {
     SESSION_ROW_COLOR,
@@ -117,6 +118,7 @@ interface RowProps {
     readonly open: boolean;
     readonly childCount: number;
     readonly now: number;
+    readonly shortcutSlot?: number;
     readonly onToggleFold: (id: string) => void;
     readonly onKeyDown: (event: KeyboardEvent<HTMLButtonElement>, id: string) => void;
 }
@@ -137,6 +139,7 @@ function Row({
     open,
     childCount,
     now,
+    shortcutSlot,
     onToggleFold,
     onKeyDown,
 }: RowProps) {
@@ -184,7 +187,7 @@ function Row({
             data-last={last}
             onContextMenu={context}
         >
-            <div className="session-line" onClick={lineClick}>
+            <div className="session-line" data-shortcut-slot={root && shortcutSlot !== undefined ? shortcutSlot : undefined} onClick={lineClick}>
                 {headed ? <span className="session-branch" data-guide="true" aria-hidden="true" /> : null}
                 {guides.map((continues, index) => (
                     <span key={index} className="session-branch" data-continue={continues} aria-hidden="true" />
@@ -239,6 +242,11 @@ function Row({
                 ) : root ? (
                     <span className="session-time">{relativeTime(row.updatedAt, now)}</span>
                 ) : null}
+                {!root || shortcutSlot === undefined ? null : (
+                    <kbd className="session-shortcut" aria-hidden="true">
+                        {acceleratorKeys(`CmdOrCtrl+${shortcutSlot}`, window.veraDesktop?.platform ?? "darwin").join("")}
+                    </kbd>
+                )}
                 <span className="session-more-slot">
                     <button
                         type="button"
@@ -301,13 +309,14 @@ interface SectionProps {
     readonly recent: readonly SavedSessionIcon[];
     readonly reserveColor: boolean;
     readonly now: number;
+    readonly shortcutSlots: ReadonlyMap<string, number>;
     readonly onToggleSection: (key: string) => void;
     readonly onToggleFold: (id: string) => void;
     readonly onKeyDown: (event: KeyboardEvent<HTMLButtonElement>, id: string) => void;
     readonly leading?: ReactNode;
 }
 
-function Section({ section, open, rows, expanded, pins, tags, recent, reserveColor, now, onToggleSection, onToggleFold, onKeyDown, leading }: SectionProps) {
+function Section({ section, open, rows, expanded, pins, tags, recent, reserveColor, now, shortcutSlots, onToggleSection, onToggleFold, onKeyDown, leading }: SectionProps) {
     const { route, navigate } = useRouter();
     const active = route.kind === "workspace" && section.kind === "folder" && route.folder === section.workspace;
     const heading = section.title !== "" && !section.folderRow;
@@ -374,6 +383,7 @@ function Section({ section, open, rows, expanded, pins, tags, recent, reserveCol
                             open={expanded.has(node.row.id)}
                             childCount={node.children.length}
                             now={now}
+                            shortcutSlot={shortcutSlots.get(node.row.id)}
                             onToggleFold={onToggleFold}
                             onKeyDown={onKeyDown}
                         />
@@ -571,10 +581,105 @@ export function SessionsView({ visible }: ViewProps) {
         }
         return snapshot.item();
     } : undefined);
+    const routerRef = useRef(router);
+    routerRef.current = router;
+    useEffect(() => {
+        const isMac = (window.veraDesktop?.platform ?? "darwin") === "darwin";
+        const isPrimaryModifier = (event: globalThis.KeyboardEvent): boolean => (
+            isMac
+                ? event.key === "Meta" || event.code === "MetaLeft" || event.code === "MetaRight"
+                : event.key === "Control" || event.code === "ControlLeft" || event.code === "ControlRight"
+        );
+        const hasPrimaryModifier = (event: { readonly metaKey: boolean; readonly ctrlKey: boolean }): boolean => (
+            isMac ? event.metaKey : event.ctrlKey
+        );
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const hide = (): void => {
+            if (timer !== undefined) {
+                clearTimeout(timer);
+                timer = undefined;
+            }
+            delete document.documentElement.dataset.modHeld;
+        };
+        const hasOnlyPrimaryModifier = (event: globalThis.KeyboardEvent): boolean => (
+            (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
+            && !event.altKey
+            && !event.shiftKey
+        );
+        const onKeyDown = (event: globalThis.KeyboardEvent): void => {
+            if (isPrimaryModifier(event)) {
+                if (event.repeat || timer !== undefined || document.documentElement.dataset.modHeld === "true") return;
+                timer = setTimeout(() => {
+                    timer = undefined;
+                    document.documentElement.dataset.modHeld = "true";
+                }, 150);
+                return;
+            }
+            if (!hasPrimaryModifier(event)) {
+                hide();
+                return;
+            }
+            // Handle Cmd/Ctrl+1..9 in the renderer so Electron's before-input-event never swallows keyUp Meta.
+            if (!event.repeat && hasOnlyPrimaryModifier(event) && /^Digit[1-9]$/.test(event.code)) {
+                const slot = Number(event.code.slice(5));
+                const target = shortcutTargetsRef.current[slot - 1];
+                if (target !== undefined) {
+                    event.preventDefault();
+                    routerRef.current.navigate({ kind: "session", agentId: target.node.row.id, title: target.node.row.name });
+                }
+            }
+        };
+        const onKeyUp = (event: globalThis.KeyboardEvent): void => {
+            if (isPrimaryModifier(event) || !hasPrimaryModifier(event)) hide();
+        };
+        const syncModifier = (event: globalThis.MouseEvent | PointerEvent | WheelEvent): void => {
+            if ((timer !== undefined || document.documentElement.dataset.modHeld === "true") && !hasPrimaryModifier(event)) hide();
+        };
+        const onVisibilityChange = (): void => {
+            if (document.visibilityState !== "visible") hide();
+        };
+        window.addEventListener("keydown", onKeyDown, true);
+        window.addEventListener("keyup", onKeyUp, true);
+        window.addEventListener("pointermove", syncModifier, true);
+        window.addEventListener("mousedown", syncModifier, true);
+        window.addEventListener("blur", hide);
+        document.addEventListener("visibilitychange", onVisibilityChange);
+        return () => {
+            window.removeEventListener("keydown", onKeyDown, true);
+            window.removeEventListener("keyup", onKeyUp, true);
+            window.removeEventListener("pointermove", syncModifier, true);
+            window.removeEventListener("mousedown", syncModifier, true);
+            window.removeEventListener("blur", hide);
+            document.removeEventListener("visibilitychange", onVisibilityChange);
+            hide();
+        };
+    }, []);
+    const shortcutTargetsRef = useRef<readonly VisibleRow[]>([]);
+    useEffect(() => {
+        const disposers: (() => void)[] = [];
+        SESSION_SHORTCUTS.forEach((shortcut, index) => {
+            if (router.commands.has(shortcut.command)) return;
+            disposers.push(router.commands.register({
+                id: shortcut.command,
+                title: shortcut.label,
+                run: () => {
+                    const target = shortcutTargetsRef.current[index];
+                    if (target !== undefined) router.navigate({ kind: "session", agentId: target.node.row.id, title: target.node.row.name });
+                },
+            }));
+        });
+        return () => {
+            for (const dispose of disposers) dispose();
+        };
+    }, [router]);
     if (state.phase !== "attached" || rows === undefined) {
+        shortcutTargetsRef.current = [];
         return <p className="view-empty">{state.phase === "attached" ? "Loading sessions." : "Not connected to the host."}</p>;
     }
-    if (!hasProjectsBridge && rows.length === 0 && projects.projects.length === 0) return <p className="view-empty">No sessions in this home yet.</p>;
+    if (!hasProjectsBridge && rows.length === 0 && projects.projects.length === 0) {
+        shortcutTargetsRef.current = [];
+        return <p className="view-empty">No sessions in this home yet.</p>;
+    }
     const emptyHome = rows.length === 0 && projects.projects.length === 0;
     const now = Date.now();
     const projectView: ProjectsViewProps = {
@@ -654,6 +759,12 @@ export function SessionsView({ visible }: ViewProps) {
             focusRow(here.parentId);
         }
     };
+    const shortcutTargets = visibleFlat.filter((item) => item.root).slice(0, SESSION_SHORTCUTS.length);
+    shortcutTargetsRef.current = shortcutTargets;
+    const shortcutSlots = new Map<string, number>();
+    shortcutTargets.forEach((item, index) => {
+        shortcutSlots.set(item.node.row.id, index + 1);
+    });
     return (
         <div className="sessions-view" ref={listRef} data-stale={state.sessionRowsStale || undefined} data-motion-visible={visible && windowShown && documentShown} data-grouping={grouping}>
             {pinnedEntry === undefined ? (pinnedProjectRows.length === 0 ? null : <PinnedProjectsSection {...projectView} />) : (
@@ -668,6 +779,7 @@ export function SessionsView({ visible }: ViewProps) {
                     recent={tags.recent}
                     reserveColor={reserveColor}
                     now={now}
+                    shortcutSlots={shortcutSlots}
                     onToggleSection={toggleSection}
                     onToggleFold={toggleFold}
                     onKeyDown={onKeyDown}
@@ -696,6 +808,7 @@ export function SessionsView({ visible }: ViewProps) {
                     recent={tags.recent}
                     reserveColor={reserveColor}
                     now={now}
+                    shortcutSlots={shortcutSlots}
                     onToggleSection={toggleSection}
                     onToggleFold={toggleFold}
                     onKeyDown={onKeyDown}
