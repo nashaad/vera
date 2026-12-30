@@ -43,6 +43,7 @@ import {
 } from "../../extensions/mcp/tokens.ts";
 import { PluginManifestError } from "./errors.ts";
 import { withMigratedLegacyRemoval } from "./migrate-remove.ts";
+import { removePagePins } from "./page-pins.ts";
 import {
     mapPluginMcpServers,
     type PluginMcpMapping,
@@ -467,6 +468,7 @@ export function removePlugin(
             return removedPaths;
         });
         rmSync(tombstone, { recursive: true, force: true });
+        forgetPagePins(paths.vera_home, record);
         const signedOut = deleteOwnedMcpTokens(
             paths,
             record,
@@ -485,6 +487,11 @@ export function removePlugin(
             ...(signedOut.length === 0 ? {} : { revocation: revokeSignIns(signedOut) }),
         };
     }, pluginError);
+}
+
+function forgetPagePins(veraHome: string, record: PluginRecord): void {
+    const extensionId = record.components.host_extension;
+    if (extensionId !== null) removePagePins(veraHome, extensionId);
 }
 
 interface SignedOutServer {
@@ -620,6 +627,7 @@ export function removePluginForExtension(
             return removedPaths;
         });
         rmSync(tombstone, { recursive: true, force: true });
+        forgetPagePins(paths.vera_home, record);
         return { record, data_directory: dataDirectory, data_kept: true, data_bytes: dataBytes,
             ...(legacyRemoved.length === 0 ? {} : { legacy_removed: legacyRemoved }) };
     }, pluginError);

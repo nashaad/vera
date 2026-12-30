@@ -912,6 +912,10 @@
     text-overflow: ellipsis;
 }
 
+.library-pin-link {
+    margin-left: calc(var(--vera-space) * 3);
+}
+
 .library-card-meta,
 .library-note {
     color: var(--vera-text-dim);
@@ -946,7 +950,8 @@
 
 .library-card-wrap:hover .library-actions,
 .library-card-wrap:focus-within .library-actions,
-.library-card-wrap[data-starred] .library-actions {
+.library-card-wrap[data-starred] .library-actions,
+.library-card-wrap[data-pinned] .library-actions {
     opacity: 1;
 }
 

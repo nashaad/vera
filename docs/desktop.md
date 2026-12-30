@@ -158,11 +158,14 @@ window.
 - Devices lists the machines this window can reach. Today that is only this
   machine, with the connection state and host build. Picking it shows the host's
   state, its home and the newest sessions on it.
-- A page an extension gives a pane has its own row under the page rows in the
-  sidebar, labelled with the page's label. Pages that set `"place": "library"`
-  (Artifacts and the Whiteboard) are on the Library page instead. The row focuses
-  a matching open tab, or opens a new tab using the page placement rules under
-  Browser. A new Artifacts page lists the artifacts of every session in the
+- A page with a pane that ships with Vera, such as Notes, has its own row under
+  the page rows in the sidebar, labelled with the page's label. A page from an
+  installed plugin is on the Library page and has a row only while you pin it:
+  use the pin button on its Library card, or Pin to sidebar under its Library
+  tab. Unpin it the same way, or right-click its row and pick Unpin from
+  Sidebar. Pages that set `"place": "library"` (Artifacts and the Whiteboard)
+  are on the Library page too. A row focuses a matching open tab, or opens a new
+  tab using the page placement rules under Browser. A new Artifacts page lists the artifacts of every session in the
   home, newest first, in a group for each session, 50 at a time with Show more
   up to 200. The page has Reload and Open in your browser. When the page cannot
   be reached or the host no longer lists it, the page says so.
@@ -354,9 +357,13 @@ window.
 
 The sidebar's top rows are the page rows: New Chat, Search, Work and Plugins.
 New Chat is always there; the others show when their part of the window is shown.
-A page an extension gives a pane adds a row under these, unless the page sets
-`"place": "library"`; those pages are listed as cards on the Library page,
-which has one sidebar row, shown when at least one page has that place. A page
+A page with a pane that ships with Vera adds a row under these, unless it sets
+`"place": "library"`. A page from an installed plugin adds a row only while you
+have it pinned, and a plugin cannot pin its own page. Pins are kept in the Vera
+home and are still there after a restart. Removing the plugin also removes its
+pins; turning it off or updating it keeps them. The Library page lists the pages that
+set `"place": "library"` and the pages with a pane from installed plugins. It has
+one sidebar row, shown when it has at least one page. A page
 opens once per window: opening an address that is already open in either pane
 focuses its tab, including a drawing or note the page switched to after it
 opened. A page lives in one pane. When it has a tab there, a request for another
@@ -377,9 +384,11 @@ item in its page, in the center unless you keep that page elsewhere. The Library
 Show more adds 48 at a time, up to the newest 96. Hover or focus a card for a
 star button and a menu with Delete; Delete asks you to confirm and, if it fails,
 shows a short error on the card. A page that does not list its items shows one
-card that opens the page. A sub-tab with no items says so, and a page that
-could not be read gets a Retry line. The sidebar row shows while at least one
-page has that place. The Library is a full page without a tab, and its sidebar row is marked active while it shows. Opening a page or chat, going to another page or Close Tab leaves it, and Back returns to the previous page and its tab. From an open
+card that opens the page. An installed page with a pane has a pin button on that
+card, and its card is on Recents as well as under its own tab; an installed page
+that lists items has Pin to sidebar beside the Open button under its tab. A sub-tab with no items says so, and a page that
+could not be read gets a Retry line. The sidebar row shows while the Library
+has at least one page. The Library is a full page without a tab, and its sidebar row is marked active while it shows. Opening a page or chat, going to another page or Close Tab leaves it, and Back returns to the previous page and its tab. From an open
 project, the Library also closes the right pane and hides the project's fixed
 tabs and the chat's buttons in the title bar; Back or the project's row brings
 them back. The

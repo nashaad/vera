@@ -17,8 +17,8 @@ import { PaneTiles } from "../../clients/ui/src/workbench/PaneTiles.tsx";
 import { SidebarNav } from "../../clients/ui/src/workbench/SidebarNav.tsx";
 
 const pageServer: ServedPagesAnswer = { ok: true, url: "http://127.0.0.1:8372/", pages: [
-    { extensionId: "vera.crow", pageId: "board", label: "Board", path: "/x/vera.crow/board", pane: true, preferredArea: "rightPane" },
-    { extensionId: "vera.artifacts", pageId: "artifacts", label: "Artifacts", path: "/x/vera.artifacts/artifacts", pane: true, place: "library" },
+    { extensionId: "vera.crow", pageId: "board", label: "Board", path: "/x/vera.crow/board", pane: true, preferredArea: "rightPane", shipped: true },
+    { extensionId: "vera.artifacts", pageId: "artifacts", label: "Artifacts", path: "/x/vera.artifacts/artifacts", pane: true, place: "library", shipped: true },
 ] };
 const kinds = pageKinds(pageServer.pages);
 const unavailable = new Set<string>();
@@ -59,6 +59,7 @@ test("@core a sidebar page follows placement preferences, reuses tabs, and takes
         centerTabs: { max: MAX_TABS, projectMax: 1 },
         loadLayout: async () => undefined,
         saveLayout: () => {},
+        loadPins: async () => ({ sessions: [], projects: [], pages: [] }),
         onEvent: () => () => {},
     } });
     const container = window.document.createElement("div");
@@ -124,8 +125,8 @@ test("@core a sidebar page follows placement preferences, reuses tabs, and takes
 test("@core library pages leave the sidebar list and the Library entry shows only when one exists", async () => {
     const { libraryPages } = await import("../../clients/ui/src/pagepane/library.ts");
     const pages = [
-        { extensionId: "vera.crow", pageId: "board", label: "Board", path: "/x/vera.crow/board", pane: true as const },
-        { extensionId: "vera.artifacts", pageId: "artifacts", label: "Artifacts", path: "/x/vera.artifacts/artifacts", pane: true as const, place: "library" as const },
+        { extensionId: "vera.crow", pageId: "board", label: "Board", path: "/x/vera.crow/board", pane: true as const, shipped: true as const },
+        { extensionId: "vera.artifacts", pageId: "artifacts", label: "Artifacts", path: "/x/vera.artifacts/artifacts", pane: true as const, place: "library" as const, shipped: true as const },
     ];
     expect(libraryPages(pages).map((page) => page.label)).toEqual(["Artifacts"]);
     expect(libraryPages([pages[0]!])).toEqual([]);
