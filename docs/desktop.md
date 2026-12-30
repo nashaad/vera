@@ -398,8 +398,9 @@ too; with no page placed there it says "No pages are in the Library yet."
 The Arc row follows
 when Arc is shown, with the saved task filters under it. Select Arc to open its
 page, which holds Home, Tasks, Projects, Queue and Todos as tabs. From
-another page it goes back to the Arc tab used last. The window tab is named for the tab shown: Arc on
-Home and Queue on Queue. The arrow beside Arc hides or
+another page it goes back to the Arc page shown last, an open task included.
+From an open task it goes to the Arc tab used last. The window tab is named for
+the tab shown: Arc on Home and Queue on Queue. The arrow beside Arc hides or
 shows the saved filters without leaving the current page. They start shown, and
 the desktop remembers the choice per home. If a saved filter is created while
 they are hidden and focus is still in the save form, they are shown and the new
@@ -463,7 +464,9 @@ Plugins, Notes, the Arc lists and an Arc task; these do not count toward the
 center tab limit and do not replace another tab. Close Tab on a full page closes
 it and returns to the most recent center tab that is not a page, or New Chat.
 Closing a center tab never lands on a page. With text typed in Arc's New task
-form, Close Tab asks before it discards the text.
+form, Close Tab asks before it discards the text. When the form is a window over
+the page, so do its close button, Cancel, Escape, a click outside it, and opening
+the command palette or another window, which then stays closed.
 
 Going Back or Forward off a page puts away what was open on it. A menu closes.
 A window, such as New task or a plugin's details, is there again with what you
@@ -634,9 +637,11 @@ Escape, its close button or a click outside it.
 
 One sheet shows at a time. Opening the command palette, a sheet or Background
 tasks replaces the one that is open, and anything typed in it is dropped. A
-confirmation, such as the quit warning, and the Connect a provider dialog open
-on top instead. While one is up the palette and other sheets do not open, and
-Escape closes only the dialog on top.
+New task sheet with typed text is the exception: it asks before it closes, and
+the palette or sheet that was asked for stays closed. A confirmation, such as
+the quit warning, and the Connect a provider dialog open on top instead. While
+one is up the palette and other sheets do not open, and Escape closes only the
+dialog on top.
 
 A confirmation opens with one of its buttons focused, so Enter answers it. That
 button confirms, except in these, where it is `Cancel` or `Keep editing`:
@@ -886,7 +891,9 @@ Nine views ship with the app:
   message wrap, and the chat does not scroll sideways. A session-only Artifacts page shows the session's
   newest artifact and switches among that session's artifacts; with none it
   shows `No artifacts yet. An artifact appears here when an agent writes one
-  with artifact_write.`
+  with artifact_write.` and opens the first one written. An Artifacts page
+  waiting for its first answer shows `Loading...`, and one that cannot load
+  its artifacts shows `Can't load artifacts right now.` and tries again.
 
   Under Folder, a group's heading is the last segment of the folder path, or
   `No folder` when a session has none. Hovering the heading shows the full path.
@@ -2049,7 +2056,8 @@ does not blank while a turn runs. A section you have paged past the first page
 keeps showing that page through these refreshes. Paging changes it as you ask,
 collapsing releases it, and the turn ending returns it to the first page.
 Context changes during a turn are read about once a second, with one more read
-when the turn ends.
+when the turn ends. In the tab, the used total is updated at the same pace as
+the category rows.
 
 Below the Context section, Session lifetime shows the open session's Input
 tokens, Output tokens, Model calls and Compactions, read from its session file.
@@ -2057,7 +2065,8 @@ Input includes cached and cache-write tokens. The counters cover recorded turns
 and compactions, not the current measurement. Include subagents starts off;
 turning it on adds the sessions this one launched, but not forks. Open Usage
 opens the conversation's Usage detail with All selected. The totals are read
-when the tab opens, when a turn ends and when the toggle or session changes. A
+when the tab opens, when a turn ends and when the toggle or session changes.
+The shown totals stay on screen while the same session is read again. A
 session with no calls shows zeros, and a failed read says the totals are
 unavailable. When the Context section is expanded, Compact session stays below
 the lifetime rows and follows the section's collapse behavior.

@@ -31,7 +31,7 @@ test("artifact tab navigation releases the previous DOM and embed", async () => 
         const { mount } = await import(pagePath);
         const root = window.document.createElement("div");
         window.document.body.append(root);
-        stop = mount(root, { api: "http://page-server/api/", page: "http://page-server/artifacts", desktop: { setContextProvider: () => {} } });
+        stop = mount(root, { api: "http://page-server/api/", page: "http://page-server/artifacts", desktop: { setContextProvider: () => {}, recordVisit: () => {} } });
         await new Promise((resolve) => setTimeout(resolve, 20));
         const old = root.querySelector(".artifacts-body");
         const frame = root.querySelector("iframe");
@@ -137,7 +137,7 @@ test("a session-only page opens its newest artifact and replaces the URL", async
         const { mount } = await import(pagePath);
         const root = window.document.createElement("div");
         window.document.body.append(root);
-        stop = mount(root as unknown as HTMLElement, { api: "http://page-server/api/", page: "http://page-server/artifacts", desktop: { setContextProvider: () => {} } });
+        stop = mount(root as unknown as HTMLElement, { api: "http://page-server/api/", page: "http://page-server/artifacts", desktop: { setContextProvider: () => {}, recordVisit: () => {} } });
         await new Promise((resolve) => setTimeout(resolve, 120));
         expect(window.location.search).toBe("?session=s1&artifact=two");
         expect(root.textContent).toContain("Newest body");
@@ -165,7 +165,7 @@ test("a session-only page with no artifacts uses the existing empty text", async
         const { mount } = await import(pagePath);
         const root = window.document.createElement("div");
         window.document.body.append(root);
-        stop = mount(root as unknown as HTMLElement, { api: "http://page-server/api/", page: "http://page-server/artifacts", desktop: { setContextProvider: () => {} } });
+        stop = mount(root as unknown as HTMLElement, { api: "http://page-server/api/", page: "http://page-server/artifacts", desktop: { setContextProvider: () => {}, recordVisit: () => {} } });
         await new Promise((resolve) => setTimeout(resolve, 40));
         expect(root.textContent).toContain("No artifacts yet. An artifact appears here when an agent writes one with artifact_write.");
         expect(window.location.search).toBe("?session=s1");
@@ -175,6 +175,117 @@ test("a session-only page with no artifacts uses the existing empty text", async
         window.happyDOM.abort();
     }
 });
+
+test("a list that cannot load says so, then recovers on the next poll", async () => {
+    for (const fail of [() => new Response("", { status: 500 }), () => { throw new TypeError("Failed to fetch"); }]) {
+        let down = true;
+        await withListPage("http://page-server/artifacts", () => down ? fail() : Response.json({ total: 0, limit: 200, artifacts: [] }), async ({ root, poll }) => {
+            expect(root.textContent).toBe("Can't load artifacts right now.");
+            down = false;
+            await poll();
+            expect(root.textContent).toContain("No artifacts yet.");
+        });
+    }
+});
+
+test("an open list stays on screen when a later request fails", async () => {
+    let down = false;
+    const listing = { total: 1, limit: 200, artifacts: [{ sessionId: "s1", name: "one", title: "One", updatedAt: "2026-01-01T00:00:00.000Z", openComments: 0 }] };
+    await withListPage("http://page-server/artifacts", () => down ? new Response("", { status: 500 }) : Response.json(listing), async ({ root, poll }) => {
+        down = true;
+        await poll();
+        expect(root.querySelectorAll(".artifacts-row")).toHaveLength(1);
+        expect(root.textContent).not.toContain("Can't load");
+    });
+});
+
+test("a session-only page that cannot load says so, then recovers on the next poll", async () => {
+    let down = true;
+    await withListPage("http://page-server/artifacts?session=s1", () => down ? new Response("", { status: 500 }) : Response.json({ total: 0, artifacts: [] }), async ({ root, poll }) => {
+        expect(root.textContent).toBe("Can't load artifacts right now.");
+        down = false;
+        await poll();
+        expect(root.textContent).toContain("No artifacts yet.");
+    });
+});
+
+test("a page still waiting for its first answer says it is loading, and asks once", async () => {
+    for (const url of ["http://page-server/artifacts", "http://page-server/artifacts?session=s1"]) {
+        let asked = 0;
+        await withListPage(url, () => {
+            asked += 1;
+            return new Promise<Response>(() => {});
+        }, async ({ root, poll }) => {
+            expect(root.textContent).toBe("Loading...");
+            if (!url.includes("session=")) return;
+            await poll();
+            expect(asked).toBe(1);
+        });
+    }
+});
+
+test("a session with no artifacts stays on that line through a failure, then opens the first one written", async () => {
+    let reply = () => Response.json({ total: 0, artifacts: [] });
+    let written = false;
+    await withListPage("http://page-server/artifacts?session=s1", () => reply(), async ({ root, window, poll }) => {
+        expect(root.textContent).toContain("No artifacts yet.");
+        reply = () => new Response("", { status: 500 });
+        await poll();
+        expect(root.textContent).toContain("No artifacts yet.");
+        reply = () => {
+            written = true;
+            return Response.json({ total: 1, artifacts: [{ name: "one", title: "One" }], newest: "one",
+                sessionId: "s1", name: "one", title: "One", viewer: "Crow", exists: true, version: "1", blocks: [], comments: [] });
+        };
+        await poll();
+        expect(written).toBe(true);
+        expect(window.location.search).toBe("?session=s1&artifact=one");
+    });
+});
+
+test("an empty list left open shows an artifact once it is written", async () => {
+    let artifacts: unknown[] = [];
+    await withListPage("http://page-server/artifacts", () => Response.json({ total: artifacts.length, limit: 200, artifacts }), async ({ root, poll }) => {
+        expect(root.textContent).toContain("No artifacts yet.");
+        artifacts = [{ sessionId: "s1", name: "one", title: "One", updatedAt: new Date().toISOString(), openComments: 0 }];
+        await poll();
+        expect(root.textContent).toContain("One");
+        expect(root.textContent).not.toContain("No artifacts yet.");
+    });
+});
+
+async function withListPage(address: string, answer: () => Response | Promise<Response>, run: (fixture: { root: HappyHTMLElement; window: Window; poll: () => Promise<void> }) => Promise<void>): Promise<void> {
+    const window = new Window({ url: address });
+    const globals = globalThis as Record<string, unknown>;
+    const previous = new Map<string, unknown>();
+    for (const key of ["window", "document", "Node", "HTMLElement", "HTMLTextAreaElement", "KeyboardEvent", "localStorage", "CSS", "fetch"]) previous.set(key, globals[key]);
+    const originalInterval = globalThis.setInterval;
+    let tick: (() => void) | undefined;
+    let stop: (() => void) | undefined;
+    try {
+        Object.assign(globals, {
+            window, document: window.document, Node: window.Node, HTMLElement: window.HTMLElement,
+            HTMLTextAreaElement: window.HTMLTextAreaElement, KeyboardEvent: window.KeyboardEvent, localStorage: window.localStorage, CSS: window.CSS,
+            fetch: async () => answer(),
+        });
+        globalThis.setInterval = ((handler: () => void) => {
+            tick = handler;
+            return 0 as unknown as ReturnType<typeof setInterval>;
+        }) as unknown as typeof setInterval;
+        const { mount } = await import(pagePath);
+        const root = window.document.createElement("div");
+        window.document.body.append(root);
+        stop = mount(root as unknown as HTMLElement, { api: "http://page-server/api/", page: "http://page-server/artifacts", desktop: { setContextProvider: () => {}, recordVisit: () => {} } });
+        const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
+        await settle();
+        await run({ root, window, poll: async () => { tick?.(); await settle(); } });
+    } finally {
+        globalThis.setInterval = originalInterval;
+        stop?.();
+        for (const [key, value] of previous) globals[key] = value;
+        window.happyDOM.abort();
+    }
+}
 
 interface TabFixtureData {
     version: string;
@@ -226,7 +337,7 @@ async function withTabPage(run: (fixture: TabFixture) => Promise<void>, measure 
         const { mount } = await import(pagePath);
         const root = window.document.createElement("div");
         window.document.body.append(root);
-        stop = mount(root as unknown as HTMLElement, { api: "http://page-server/api/", page: "http://page-server/artifacts", desktop: { setContextProvider: () => {} } });
+        stop = mount(root as unknown as HTMLElement, { api: "http://page-server/api/", page: "http://page-server/artifacts", desktop: { setContextProvider: () => {}, recordVisit: () => {} } });
         globalThis.setInterval = originalInterval;
         await new Promise((resolve) => setTimeout(resolve, 20));
         const poll = async (delay: number): Promise<void> => {

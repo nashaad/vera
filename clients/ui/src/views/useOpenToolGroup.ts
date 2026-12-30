@@ -45,6 +45,8 @@ export function useOpenToolGroup({ summary, page, loadPage, releasePage, refresh
     const [status, setStatus] = useState<OpenGroupStatus>("idle");
     const openRef = useRef<OpenGroup | undefined>(undefined);
     const collected = useRef<ContextPageItem[]>([]);
+    // Rows on screen, so a reload that is still arriving never shortens the list.
+    const shown = useRef(0);
     const waiting = useRef<Waiting | undefined>(undefined);
     // Bumped whenever the open group changes, so a late retry for an old group is dropped.
     const generation = useRef(0);
@@ -57,6 +59,7 @@ export function useOpenToolGroup({ summary, page, loadPage, releasePage, refresh
         openRef.current = undefined;
         waiting.current = undefined;
         collected.current = [];
+        shown.current = 0;
         releasePage("tool-inventory");
         setOpen(undefined);
         setTools([]);
@@ -77,6 +80,7 @@ export function useOpenToolGroup({ summary, page, loadPage, releasePage, refresh
 
     const giveUp = useCallback((): void => {
         collected.current = [];
+        shown.current = 0;
         setTools([]);
         setStatus("unavailable");
     }, []);
@@ -107,8 +111,12 @@ export function useOpenToolGroup({ summary, page, loadPage, releasePage, refresh
             return;
         }
         collected.current = request.first ? [...read.tools] : [...collected.current, ...read.tools];
-        setTools(collected.current);
-        if (!read.ended && next !== undefined) {
+        const more = !read.ended && next !== undefined;
+        if (!more || collected.current.length >= shown.current) {
+            shown.current = collected.current.length;
+            setTools(collected.current);
+        }
+        if (more) {
             waiting.current = { first: false, retried: request.retried, snapshot: request.snapshot };
             loadPage("tool-inventory", next);
             return;

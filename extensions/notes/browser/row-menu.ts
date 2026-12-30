@@ -29,19 +29,10 @@ export function attachRowMenu(target: RowMenuTarget): HTMLButtonElement {
         if (!items.length) return;
         closeRowMenu();
         from.classList.add("notes-menu-open");
-        let marked = true;
-        const unmark = (): void => {
-            if (marked) from.classList.remove("notes-menu-open");
-            marked = false;
-        };
-        const close = showContextMenu(target.container, x, y, items, () => {
-            unmark();
+        const unmark = (): void => from.classList.remove("notes-menu-open");
+        closeOpen = showContextMenu(target.container, x, y, items, () => {
             if (row.isConnected && !row.hidden) row.focus({ preventScroll: true });
-        });
-        closeOpen = (focus?: boolean) => {
-            unmark();
-            close(focus);
-        };
+        }, unmark);
     };
     const openBelow = (from: HTMLElement): void => {
         const box = from.getBoundingClientRect();

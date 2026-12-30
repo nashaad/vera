@@ -79,6 +79,8 @@ const EMBED_SHIM = `<style>:root{color-scheme:light dark}</style><script>(()=>{c
 const STYLE_ID = "artifacts-page-style";
 const MODE_KEY = "artifacts-comment-mode";
 const NO_ARTIFACTS = "No artifacts yet. An artifact appears here when an agent writes one with artifact_write.";
+const CANNOT_LOAD = "Can't load artifacts right now.";
+const LOADING = "Loading...";
 
 const ICON_COMMENT = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M3 2.5h10A1.5 1.5 0 0 1 14.5 4v6a1.5 1.5 0 0 1-1.5 1.5H7.2L4 14v-2.5H3A1.5 1.5 0 0 1 1.5 10V4A1.5 1.5 0 0 1 3 2.5Z"/></svg>`;
 const ICON_CHEVRON = `<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" d="m4 6 4 4 4-4"/></svg>`;
@@ -131,6 +133,9 @@ export function mount(root: HTMLElement, context: Context): () => void {
 
 // A session with no artifact named in the URL opens its newest one, or says it has none.
 class ArtifactSession {
+    private timer: ReturnType<typeof setInterval> | undefined;
+    private asking = false;
+    private answered = false;
     private stopped = false;
 
     constructor(
@@ -141,28 +146,37 @@ class ArtifactSession {
     ) {}
 
     start(): void {
+        this.root.replaceChildren(message(LOADING));
         void this.resolve();
+        this.timer = setInterval(() => {
+            if (!document.hidden) void this.resolve();
+        }, POLL_MS * 3);
     }
 
     stop(): void {
         this.stopped = true;
+        clearInterval(this.timer);
     }
 
+    // Asks until there is an artifact to open, one request at a time.
     private async resolve(): Promise<void> {
+        if (this.asking) return;
+        this.asking = true;
         try {
             const response = await fetch(`${this.context.api}session-tabs?session=${encodeURIComponent(this.session)}&newest=1`);
-            if (!response.ok) return;
+            if (!response.ok) throw new Error(String(response.status));
             const tabs = await response.json() as SessionTabs;
             if (this.stopped) return;
             if (typeof tabs.newest === "string" && tabs.newest.length > 0) {
                 this.replace(tabs.newest);
                 return;
             }
-            const wrap = el("div", "artifacts");
-            wrap.append(el("p", "artifacts-empty", NO_ARTIFACTS));
-            this.root.replaceChildren(wrap);
+            this.answered = true;
+            this.root.replaceChildren(message(NO_ARTIFACTS));
         } catch {
-            // The page stays empty while the page server is unavailable.
+            if (!this.stopped && !this.answered) this.root.replaceChildren(message(CANNOT_LOAD));
+        } finally {
+            this.asking = false;
         }
     }
 }
@@ -176,6 +190,7 @@ class ArtifactList {
     constructor(private readonly root: HTMLElement, private readonly context: Context) {}
 
     start(): void {
+        this.root.replaceChildren(message(LOADING));
         void this.refresh(true);
         this.timer = setInterval(() => void this.refresh(), POLL_MS * 3);
     }
@@ -187,9 +202,16 @@ class ArtifactList {
 
     private async refresh(force = false): Promise<void> {
         if (document.hidden && !force) return;
-        const response = await fetch(`${this.context.api}artifacts?limit=${this.shown}`);
-        if (!response.ok) return;
-        const body = await response.json() as ArtifactListing;
+        let body: ArtifactListing;
+        try {
+            const response = await fetch(`${this.context.api}artifacts?limit=${this.shown}`);
+            if (!response.ok) throw new Error(String(response.status));
+            body = await response.json() as ArtifactListing;
+        } catch {
+            // A list already on screen stays. The next poll asks again either way.
+            if (!this.stopped && this.version === "") this.root.replaceChildren(message(CANNOT_LOAD));
+            return;
+        }
         if (this.stopped) return;
         const version = JSON.stringify(body);
         if (version === this.version) return;
@@ -198,13 +220,12 @@ class ArtifactList {
     }
 
     private render({ artifacts, total, limit }: ArtifactListing): void {
-        this.root.replaceChildren();
-        const wrap = el("div", "artifacts");
         if (artifacts.length === 0) {
-            wrap.append(el("p", "artifacts-empty", NO_ARTIFACTS));
-            this.root.append(wrap);
+            this.root.replaceChildren(message(NO_ARTIFACTS));
             return;
         }
+        this.root.replaceChildren();
+        const wrap = el("div", "artifacts");
         // Sessions in the order of their newest artifact, each with its artifacts newest first.
         const groups = new Map<string, ArtifactSummary[]>();
         for (const artifact of artifacts) groups.set(artifact.sessionId, [...(groups.get(artifact.sessionId) ?? []), artifact]);
@@ -844,6 +865,13 @@ export function embedSource(block: Block): string | undefined {
 
 function blocksKey(blocks: readonly Block[]): string {
     return JSON.stringify(blocks.map((block) => block.text));
+}
+
+// The page when all it has to show is one line.
+function message(text: string): HTMLElement {
+    const wrap = el("div", "artifacts");
+    wrap.append(el("p", "artifacts-empty", text));
+    return wrap;
 }
 
 function el(tag: string, className: string, text?: string): HTMLElement {

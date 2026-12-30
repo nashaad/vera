@@ -98,7 +98,10 @@ export function ContextMenu({ entries, x, y, anchorTop, align = "start", modal =
         window.addEventListener(modal ? "scroll" : "pointerdown", away, true);
         window.addEventListener("blur", onClose);
         window.addEventListener("resize", onClose);
+        // A sheet opened by a shortcut takes the focus, and a modal menu must not stay over it.
+        if (modal) window.addEventListener("focusin", away);
         return () => {
+            window.removeEventListener("focusin", away);
             window.removeEventListener(modal ? "scroll" : "pointerdown", away, true);
             window.removeEventListener("blur", onClose);
             window.removeEventListener("resize", onClose);

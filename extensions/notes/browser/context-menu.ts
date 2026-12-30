@@ -12,6 +12,7 @@ export function showContextMenu(
     y: number,
     items: readonly ContextMenuItem[],
     returnFocus: () => void,
+    onClose?: () => void,
 ): (focus?: boolean) => void {
     const doc = container.ownerDocument;
     const view = doc.defaultView!;
@@ -24,7 +25,9 @@ export function showContextMenu(
         closed = true;
         doc.removeEventListener("pointerdown", outside, true);
         view.removeEventListener("resize", place);
+        view.removeEventListener("blur", leftFrame);
         menu.remove();
+        onClose?.();
         if (focus) returnFocus();
     };
     const outside = (event: Event): void => {
@@ -32,6 +35,8 @@ export function showContextMenu(
         event.preventDefault();
         close();
     };
+    // A press outside the Notes frame only shows here as the window losing focus.
+    const leftFrame = (): void => close(false);
     const place = (): void => {
         const { width, height, margin } = sizeMenu(menu);
         const bounds = menu.getBoundingClientRect();
@@ -86,6 +91,7 @@ export function showContextMenu(
     place();
     doc.addEventListener("pointerdown", outside, true);
     view.addEventListener("resize", place);
+    view.addEventListener("blur", leftFrame);
     buttons[0]?.focus();
     return close;
 }

@@ -230,6 +230,7 @@ export function LibraryPage() {
                             onOpen={() => openItem(item)}
                             onStar={() => void toggleStar(item)}
                             onToggleMenu={() => toggleMenu(item)}
+                            onCloseMenu={() => setMenuFor(undefined)}
                             onDelete={() => askDelete(item)}
                         />
                     );
