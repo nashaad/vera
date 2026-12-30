@@ -627,6 +627,38 @@ svg[data-session-icon="glyph"] {
     margin-right: calc(var(--vera-space) * 2);
 }
 
+.session-shortcut {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    min-width: calc(var(--vera-space) * 8.5);
+    padding: calc(var(--vera-space) * 0.5) calc(var(--vera-space) * 1.5);
+    color: var(--vera-text);
+    font-family: inherit;
+    font-size: calc(var(--vera-font-size) * 11 / 13);
+    font-weight: 500;
+    line-height: 1.3;
+    background: color-mix(in srgb, var(--vera-text) 16%, transparent);
+    border-radius: var(--vera-radius-xl);
+    pointer-events: none;
+}
+
+html[data-mod-held="true"] .session-line[data-shortcut-slot] .session-shortcut {
+    display: inline-flex;
+}
+
+html[data-mod-held="true"] .session-line[data-shortcut-slot] .session-time,
+html[data-mod-held="true"] .session-line[data-shortcut-slot] .session-spinner,
+html[data-mod-held="true"] .session-line[data-shortcut-slot] .session-dot,
+html[data-mod-held="true"] .session-line[data-shortcut-slot] .session-more-slot,
+html[data-mod-held="true"] .session-line[data-shortcut-slot] .session-pin {
+    visibility: hidden;
+}
+
 .session-item {
     position: relative;
 }
