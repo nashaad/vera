@@ -455,7 +455,9 @@ Plugins, Notes, the Arc lists and an Arc task; these do not count toward the
 center tab limit and do not replace another tab. Close Tab on a full page closes
 it and returns to the most recent center tab that is not a page, or New Chat.
 Closing a center tab never lands on a page. With text typed in Arc's New task
-form, Close Tab asks before it discards the text.
+form, Close Tab asks before it discards the text. When the form is a window over
+the page, so do its close button, Cancel, Escape, a click outside it, and opening
+the command palette or another window, which then stays closed.
 
 Going Back or Forward off a page puts away what was open on it. A menu closes.
 A window, such as New task or a plugin's details, is there again with what you
@@ -626,9 +628,11 @@ Escape, its close button or a click outside it.
 
 One sheet shows at a time. Opening the command palette, a sheet or Background
 tasks replaces the one that is open, and anything typed in it is dropped. A
-confirmation, such as the quit warning, and the Connect a provider dialog open
-on top instead. While one is up the palette and other sheets do not open, and
-Escape closes only the dialog on top.
+New task sheet with typed text is the exception: it asks before it closes, and
+the palette or sheet that was asked for stays closed. A confirmation, such as
+the quit warning, and the Connect a provider dialog open on top instead. While
+one is up the palette and other sheets do not open, and Escape closes only the
+dialog on top.
 
 A confirmation opens with one of its buttons focused, so Enter answers it. That
 button confirms, except in these, where it is `Cancel` or `Keep editing`:

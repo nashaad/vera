@@ -12,6 +12,8 @@ export interface SheetLayer {
     readonly escape?: (() => void) | undefined;
     // A prompt keeps the sheets under it open and keeps new ones from opening.
     readonly prompt?: boolean;
+    // Runs before another sheet is opened. Returning true keeps that sheet from opening.
+    readonly beforeReplaced?: (() => boolean) | undefined;
 }
 
 interface Entry {
@@ -23,6 +25,10 @@ const stack: Entry[] = [];
 export function escapeTopSheet(): void {
     const top = stack.at(-1)?.current;
     if (top !== undefined) (top.escape ?? top.close)();
+}
+
+export function replacementStopped(): boolean {
+    return stack.some((entry) => entry.current.beforeReplaced?.() === true);
 }
 
 function onKey(event: KeyboardEvent): void {

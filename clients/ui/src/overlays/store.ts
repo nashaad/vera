@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import type { Overlay } from "../commands/overlay-ids.ts";
 import type { CommandPickItem } from "../protocol/extension-commands.ts";
-import { promptShown } from "./sheetStack.ts";
+import { promptShown, replacementStopped } from "./sheetStack.ts";
 
 export type { Overlay };
 
@@ -30,6 +30,11 @@ function emit(): void {
     for (const listener of listeners) listener();
 }
 
+// A question on screen, or a sheet that has to ask one first, keeps the new sheet from opening.
+function heldBack(): boolean {
+    return promptShown() || replacementStopped();
+}
+
 function set(next: Overlay | undefined): void {
     if (next === open) return;
     open = next;
@@ -43,7 +48,7 @@ function set(next: Overlay | undefined): void {
 
 // One thing is open at a time, so the picker replaces an open overlay and an overlay replaces the picker.
 export function openPicker(request: PickerRequest): void {
-    if (promptShown()) return;
+    if (heldBack()) return;
     generation++;
     open = undefined;
     updateSheet = false;
@@ -58,7 +63,7 @@ export function closePicker(): void {
 }
 
 export function openOverlay(overlay: Overlay): void {
-    if (promptShown()) return;
+    if (heldBack()) return;
     const current = ++generation;
     if (overlay !== "feedback") { set(overlay); return; }
     set(undefined);
@@ -73,7 +78,7 @@ export function openOverlay(overlay: Overlay): void {
 }
 
 export function openUpdateSheet(): void {
-    if (promptShown()) return;
+    if (heldBack()) return;
     generation++;
     open = undefined;
     picker = undefined;
@@ -88,7 +93,7 @@ export function closeUpdateSheet(): void {
 }
 
 export function openConfigFile(): void {
-    if (promptShown()) return;
+    if (heldBack()) return;
     generation++;
     open = undefined;
     picker = undefined;
