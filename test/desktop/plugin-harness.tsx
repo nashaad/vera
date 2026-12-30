@@ -152,6 +152,7 @@ export function bridgeFor(host: Fake) {
             host.calls.push(["setPluginEnabled", name, enabled]);
             return { ok: true };
         },
+        loadPins: async () => ({ sessions: [], projects: [], pages: [] }),
         removePlugin: async (name: string) => {
             host.calls.push(["removePlugin", name]);
             host.installed = host.installed.filter((entry) => entry !== name);

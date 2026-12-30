@@ -1,17 +1,18 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 
 import type { SavedFilter } from "../../../../packages/arc/src/types.ts";
 
-import { NAVIGATION_COMMANDS } from "../commands/navigation-commands.ts";
+import { NAVIGATION_COMMANDS, TOGGLE_PAGE_PIN_COMMAND } from "../commands/navigation-commands.ts";
 import { acceleratorKeys } from "../commands/keys.ts";
 import { ArcIcon, BellIcon, BlocksIcon, ChevronRightIcon, ComposeIcon, NotesPageIcon, PageIcon, ShelfIcon, SearchIcon, type IconProps } from "../components/Icons.tsx";
-import { libraryPages } from "../pagepane/library.ts";
-import { extensionPages } from "../pagepane/kinds.ts";
+import { canPinPage, libraryPages, sidebarPages } from "../pagepane/library.ts";
+import { pageKey } from "../pagepane/library-cards.ts";
 import type { ServedPage } from "../protocol/bridge.ts";
 import { openPageWithRoom } from "../pagepane/open.ts";
 import { NOTES_PAGE_PATH } from "../../../../extensions/notes/desktop-placement.ts";
 import { DISCOVER_PAGE_PATH } from "../../../../extensions/discover/placement.ts";
 import { useDesktopFlags } from "../state/useDesktopFlags.ts";
+import { usePinnedPages } from "../state/usePins.ts";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
 import { useRouter } from "../pages/router.tsx";
 import { isArcListRoute, type PageKind } from "../pages/routes.ts";
@@ -52,6 +53,7 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
     const { connection } = useViewEnvironment();
     const visible = useVisibility();
     const flags = useDesktopFlags();
+    const pinnedPages = usePinnedPages((pageServer?.pages ?? []).some(canPinPage));
     const waiting = waitingCount(connection.sessionRows ?? []);
     // A saved search row is its own active row, so the Arc row steps aside while that row shows.
     const hasLibrary = libraryPages(pageServer?.pages ?? []).length > 0;
@@ -85,6 +87,16 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
         }
     }
 
+    // Only a pinned page's row has a menu; Vera's own rows stay.
+    function openPageMenu(event: MouseEvent, page: ServedPage): void {
+        if (!canPinPage(page)) return;
+        event.preventDefault();
+        workbench.openMenu(
+            [{ kind: "item", label: "Unpin from Sidebar", command: TOGGLE_PAGE_PIN_COMMAND, args: pageKey(page) }],
+            { x: event.clientX, y: event.clientY },
+        );
+    }
+
     return (
         <nav className="sidebar-nav" aria-label="Main navigation">
             {ENTRIES.filter((entry) => entry.flag === undefined || visible[entry.flag]).map(({ page, title, command, Icon }) => (
@@ -107,7 +119,7 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
                     ) : null}
                 </button>
             ))}
-            {extensionPages(pageServer?.pages ?? []).filter((page) => page.place !== "library").filter((page) => page.path !== DISCOVER_PAGE_PATH || flags.discover === "on").map((page) => {
+            {sidebarPages(pageServer?.pages ?? [], pinnedPages).filter((page) => page.path !== DISCOVER_PAGE_PATH || flags.discover === "on").map((page) => {
                 const active = route.kind === "extension" && route.path === page.path;
                 return (
                     <button
@@ -119,6 +131,7 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
                         data-active={active}
                         aria-current={active ? "page" : undefined}
                         onClick={() => openPage(page)}
+                        onContextMenu={(event) => openPageMenu(event, page)}
                     >
                         {page.path === NOTES_PAGE_PATH ? <NotesPageIcon className="nav-icon" /> : <PageIcon className="nav-icon" />}
                         <span className="nav-title">{page.label}</span>

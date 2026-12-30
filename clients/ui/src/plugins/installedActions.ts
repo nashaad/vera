@@ -1,4 +1,5 @@
 import type { DesktopBridge, PluginActionAnswer } from "../protocol/bridge.ts";
+import { reloadPins } from "../state/usePins.ts";
 import { catalogListing } from "./catalog.ts";
 import { isAnySignInOpen, stopSignIn } from "./openSignIns.ts";
 import { doneSentence, reconnectAndReport, reportAbout, type ShowReport } from "./report.ts";
@@ -76,5 +77,9 @@ export async function removeInstalledPlugin(
 ): Promise<void> {
     const done = doneSentence("removed", plugin.name);
     await stopOwnSignIn(bridge, plugin);
-    await changeThenReconnect(bridge, bridge.removePlugin(plugin.id), done, reportAbout(show, plugin.name), changed);
+    const removed = (): void => {
+        reloadPins();
+        changed();
+    };
+    await changeThenReconnect(bridge, bridge.removePlugin(plugin.id), done, reportAbout(show, plugin.name), removed);
 }

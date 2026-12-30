@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { PinStore, pinsPath } from "../../clients/desktop/src/pin-store.ts";
-import { MAX_PINS, NO_PINS, parsePins, togglePin, toggleProjectPin } from "../../clients/ui/src/protocol/pins.ts";
+import { MAX_PINS, NO_PINS, parsePins, togglePagePin, togglePin, toggleProjectPin } from "../../clients/ui/src/protocol/pins.ts";
 
 const homes: string[] = [];
 
@@ -25,9 +25,9 @@ test("@core pins live in the desktop directory of the home and read back from a 
     const store = new PinStore(path);
     expect(store.load()).toBeUndefined();
     expect(existsSync(join(home, "machine"))).toBe(false);
-    expect(store.save({ sessions: ["crow-1", "crow-2"], projects: [] })).toBe(true);
-    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ sessions: ["crow-1", "crow-2"], projects: [] });
-    expect(new PinStore(path).load()).toEqual({ sessions: ["crow-1", "crow-2"], projects: [] });
+    expect(store.save({ sessions: ["crow-1", "crow-2"], projects: [], pages: [] })).toBe(true);
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ sessions: ["crow-1", "crow-2"], projects: [], pages: [] });
+    expect(new PinStore(path).load()).toEqual({ sessions: ["crow-1", "crow-2"], projects: [], pages: [] });
 });
 
 test("@core a damaged pins file is kept aside and a later pin still saves", () => {
@@ -40,7 +40,7 @@ test("@core a damaged pins file is kept aside and a later pin still saves", () =
         expect(store.load()).toBeUndefined();
         expect(readFileSync(`${path}.bad`, "utf8")).toBe(text);
         expect(store.save(togglePin(NO_PINS, "crow-1"))).toBe(true);
-        expect(store.load()).toEqual({ sessions: ["crow-1"], projects: [] });
+        expect(store.load()).toEqual({ sessions: ["crow-1"], projects: [], pages: [] });
     }
 });
 
@@ -58,8 +58,19 @@ test("a pins file from before project pins stays readable", () => {
     const path = pinsPath(home);
     mkdirSync(join(home, "machine", "desktop"), { recursive: true });
     writeFileSync(path, JSON.stringify({ sessions: ["crow-1"] }));
-    expect(new PinStore(path).load()).toEqual({ sessions: ["crow-1"], projects: [] });
+    expect(new PinStore(path).load()).toEqual({ sessions: ["crow-1"], projects: [], pages: [] });
     expect(toggleProjectPin(NO_PINS, "vera").projects).toEqual(["vera"]);
+});
+
+test("@core a pinned page is read back from the file, and unpinning removes it", () => {
+    const home = trialHome();
+    const store = new PinStore(pinsPath(home));
+    const pinned = togglePagePin(togglePin(NO_PINS, "crow-1"), "acme.hoard/loot");
+    expect(store.save(pinned)).toBe(true);
+    expect(new PinStore(pinsPath(home)).load()?.pages).toEqual(["acme.hoard/loot"]);
+    expect(store.save(togglePagePin(pinned, "acme.hoard/loot"))).toBe(true);
+    expect(store.load()).toEqual({ sessions: ["crow-1"], projects: [], pages: [] });
+    expect(parsePins({ sessions: [], projects: [], pages: [42] })).toBeUndefined();
 });
 
 test("pinning appends, unpinning removes, and past the cap the oldest pin goes", () => {
@@ -80,7 +91,7 @@ test("pinning appends, unpinning removes, and past the cap the oldest pin goes",
 });
 
 test("a read drops repeats and keeps only the newest pins", () => {
-    expect(parsePins({ sessions: ["a", "b", "a"], projects: ["p", "p"] })).toEqual({ sessions: ["a", "b"], projects: ["p"] });
+    expect(parsePins({ sessions: ["a", "b", "a"], projects: ["p", "p"] })).toEqual({ sessions: ["a", "b"], projects: ["p"], pages: [] });
     const many = Array.from({ length: MAX_PINS + 5 }, (_, index) => `s${index}`);
     expect(parsePins({ sessions: many })?.sessions).toEqual(many.slice(-MAX_PINS));
     expect(parsePins({ sessions: many })?.projects).toEqual([]);
