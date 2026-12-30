@@ -293,6 +293,19 @@ export function WindowFind({ commands }: { readonly commands: CommandRegistry })
         }
     };
 
+    useEffect(() => {
+        if (!opened) return;
+        const onWindowKeyDown = (event: globalThis.KeyboardEvent): void => {
+            if (event.defaultPrevented || event.key !== "Escape") return;
+            if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], [data-popover]') !== null) return;
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+        };
+        window.addEventListener("keydown", onWindowKeyDown);
+        return () => window.removeEventListener("keydown", onWindowKeyDown);
+    }, [opened]);
+
     if (!opened) return null;
     const bar = (
         <div ref={barRef} className="window-find" role="search" aria-label="Find in window" onKeyDown={onKeyDown}>
