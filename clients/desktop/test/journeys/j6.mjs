@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { until } from "../faux-home.mjs";
-import { send, startChat } from "./chat.mjs";
+import { activeCenter, send, startChat } from "./chat.mjs";
 
 export default async function journey(ctx) {
     let provider;
@@ -34,7 +34,7 @@ export default async function journey(ctx) {
                 else await card.locator(`[data-choice="${choice}"]`).click();
             }
             await ctx.page.getByText(`Crow ${label} complete.`, { exact: true }).waitFor({ timeout: 60_000 });
-            await until(`${label} turn finished`, async () => (await ctx.page.locator(".send-button").getAttribute("data-mode")) === "send", 60_000);
+            await until(`${label} turn finished`, async () => (await activeCenter(ctx.page).locator(".send-button").getAttribute("data-mode")) === "send", 60_000);
             assert.equal(existsSync(path), expectFile, `${label} file state`);
             if (!choice) assert.equal(await card.count(), 0, "Session approval requested again");
         }

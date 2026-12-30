@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { until } from "../faux-home.mjs";
-import { startChat } from "./chat.mjs";
+import { activeCenter, startChat } from "./chat.mjs";
 
 function fixture(ctx, name, collision = false) {
     const folder = join(ctx.root, name);
@@ -69,19 +69,19 @@ export default async function journey(ctx) {
                 const row = ctx.page.locator('.plugin-row[data-name="sail"]').first();
                 await row.locator(".plugin-row-main").click();
                 await ctx.page.locator('[data-overlay="plugin-detail"] [data-plugin-try]').click();
-                const input = ctx.page.locator(".composer-input:visible");
+                const input = activeCenter(ctx.page).locator(".composer-input");
                 await until("skill in composer", async () => (await input.inputValue()) === "/sail");
                 provider.enqueue({ userText: "Prepare the crow.", text: "The crow is ready." });
                 await input.fill("Prepare the crow.");
                 await input.press("Enter");
                 await ctx.page.getByText("The crow is ready.", { exact: true }).waitFor({ timeout: 60_000 });
-                await until("idle composer", async () => (await ctx.page.locator(".send-button:visible").getAttribute("data-mode")) === "send", 60_000);
+                await until("idle composer", async () => (await activeCenter(ctx.page).locator(".send-button").getAttribute("data-mode")) === "send", 60_000);
                 provider.enqueue(
                     { userText: "/sail", toolCalls: [{ id: "read-sail", name: "read", arguments: { path: join(ctx.home, "plugins/crow-pack/skills/sail/SKILL.md"), offset: 1, limit: 100 } }] },
                     { toolCallId: "read-sail", text: "The crow counted the coins." },
                 );
                 await input.fill("/sail");
-                await ctx.page.locator('.send-button[data-mode="send"]:visible').click();
+                await activeCenter(ctx.page).locator('.send-button[data-mode="send"]').click();
                 await ctx.page.getByText("The crow counted the coins.", { exact: true }).waitFor({ timeout: 60_000 });
                 const tool = provider.requests.flatMap((request) => request.messages ?? []).find((message) => message.role === "tool" && message.tool_call_id === "read-sail");
                 assert.ok(JSON.stringify(tool?.content).includes("Count the crow's gold coins"), "Skill instructions did not reach the provider");

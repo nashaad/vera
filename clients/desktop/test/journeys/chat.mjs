@@ -31,9 +31,35 @@ async function prepareChat(ctx, provider, approval, configure) {
     await page.locator('.context-chips .chip-label:text-is("work")').waitFor({ timeout: 30_000 });
 }
 
+// Current builds portal pages into the live-content layer; Library and a tabless New Chat are drawn in main.
+// The older layout draws the active page directly in main and keeps a hidden New Chat beside it.
+const CENTER = [
+    '.app:has(.live-content-layer) .live-content-layer [data-placement="center"]:not([hidden])',
+    '.app:has(.live-content-layer) main[data-page="library"] .library-page',
+    '.app:has(.live-content-layer) main .location-body > .page-scroll .home',
+    '.app:not(:has(.live-content-layer)) main[data-page] > :not(.home-retained)',
+    '.app:not(:has(.live-content-layer)) main[data-page] > .home-retained:not([hidden])',
+].join(", ");
+
+export function activeCenter(page) {
+    return page.locator(CENTER);
+}
+
+export function modelBrowser(page) {
+    return page.locator(".models-sheet, .models-settings-browser");
+}
+
+export async function openModelBrowser(page) {
+    await page.getByRole("button", { name: /^(All models|More models)/ }).click();
+    const browser = modelBrowser(page);
+    await browser.waitFor({ timeout: 10_000 });
+    return browser;
+}
+
 export async function send(page, prompt) {
-    const input = page.locator(".composer-input");
-    await until("idle composer", async () => (await page.locator(".send-button").getAttribute("data-mode")) === "send", 60_000);
+    const center = activeCenter(page);
+    const input = center.locator(".composer-input");
+    await until("idle composer", async () => (await center.locator(".send-button").getAttribute("data-mode")) === "send", 60_000);
     await input.fill(prompt);
     await input.press("Enter");
 }

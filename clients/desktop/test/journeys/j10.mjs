@@ -5,7 +5,7 @@ import { isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { until } from "../faux-home.mjs";
-import { send, startChat } from "./chat.mjs";
+import { activeCenter, send, startChat } from "./chat.mjs";
 
 const run = promisify(execFile);
 const uninstall = fileURLToPath(new URL("../../../../scripts/uninstall.sh", import.meta.url));
@@ -38,7 +38,7 @@ export default async function journey(ctx) {
             provider.enqueue({ userText: prompt, text: reply });
             await send(ctx.page, prompt);
             await ctx.page.getByText(reply, { exact: true }).waitFor({ timeout: 60_000 });
-            await until("turn to finish", async () => await ctx.page.locator(".send-button").getAttribute("data-mode") === "send", 60_000);
+            await until("turn to finish", async () => await activeCenter(ctx.page).locator(".send-button").getAttribute("data-mode") === "send", 60_000);
         });
         if (!chatted) {
             for (const name of ["Stop trial processes", "Validate uninstall paths", "Uninstall", "Verify removal", "Verify backup", "Second uninstall"]) ctx.steps.push({ name, status: "skipped", reason: "The chat did not finish" });

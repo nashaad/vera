@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { configureFauxHome, until } from "../faux-home.mjs";
+import { activeCenter, modelBrowser, openModelBrowser } from "./chat.mjs";
 
 async function visitTabs(ctx, scope, prefix) {
     const page = ctx.page;
@@ -56,6 +57,24 @@ export default async function journey(ctx) {
         await page.waitForSelector('.app[data-sessions]', { timeout: 45_000 });
         await until("host attachment", async () => (await page.locator('.sidebar-foot [data-item="state"]').innerText()).includes("Attached"), 45_000);
         const sidebar = page.locator('nav.sidebar-nav .nav-row[data-page], .sidebar-foot [data-page]');
+        const liveLayout = (await page.locator(".live-content-layer").count()) > 0;
+        const required = liveLayout
+            ? [
+                'nav.sidebar-nav [data-page="home"]',
+                "nav.sidebar-nav [data-extension-page]",
+                'nav.sidebar-nav [data-page="library"]',
+                'nav.sidebar-nav [data-page="arc"]',
+            ]
+            : [
+                'nav.sidebar-nav [data-page="home"]',
+                'nav.sidebar-nav [data-extension-page="/x/vera.artifacts/artifacts"]',
+            ];
+        await until("sidebar pages", async () => {
+            for (const selector of required) {
+                if ((await page.locator(selector).count()) === 0) return false;
+            }
+            return true;
+        }, 45_000);
         const pages = await sidebar.evaluateAll((nodes) => nodes.map((node) => ({
             id: node.getAttribute("data-page"),
             extension: node.getAttribute("data-extension-page"),
@@ -78,35 +97,39 @@ export default async function journey(ctx) {
                 if (entry.id === "help") {
                     await page.locator('[data-location="rightPane"]').waitFor({ timeout: 10_000 });
                 } else {
-                    await page.locator(`main[data-page="${entry.id}"]`).waitFor({ timeout: 10_000 });
+                    const kind = entry.id === "arc" ? "arcHome" : entry.id;
+                    await page.locator(`main[data-page="${kind}"]`).waitFor({ timeout: 10_000 });
+                    await activeCenter(page).waitFor({ timeout: 10_000 });
                 }
                 await ctx.checkWatch();
             });
             if (!opened || entry.id === "help") continue;
-            const main = page.locator("main[data-page]");
+            const body = activeCenter(page);
             if (entry.id === "settings") {
-                const sections = await page.locator(".settings-rail .rail-row").allInnerTexts();
+                const rail = body.locator(".settings-rail");
+                const rows = rail.locator('.rail-row:not([aria-label="Search settings"])');
+                const sections = await rows.evaluateAll((nodes) => nodes.map((node) =>
+                    (node.getAttribute("aria-label") || node.textContent || "").trim()));
                 for (const section of sections) {
-                    await ctx.step(`${label} > ${section.trim()}`, async () => {
-                        const item = page.locator(".settings-rail .rail-row", { hasText: section.trim() }).first();
+                    await ctx.step(`${label} > ${section}`, async () => {
+                        const item = rail.getByRole("button", { name: section, exact: true });
                         await item.click({ timeout: 10_000 });
                         await until("settings section selected", async () => await item.getAttribute("aria-current") === "page", 10_000);
-                        await visitTabs(ctx, main, `${label} > ${section.trim()}`);
+                        await visitTabs(ctx, body, `${label} > ${section}`);
                         await ctx.checkWatch();
                     });
                 }
             }
-            await visitTabs(ctx, main, label);
+            await visitTabs(ctx, body, label);
         }
         const models = await ctx.step("Models", async () => {
-            await page.locator('[data-page="home"]').first().click();
-            const modelPill = page.locator('main[data-page="home"] .model-pill');
+            await page.locator('nav.sidebar-nav [data-page="home"]').click();
+            const modelPill = activeCenter(page).locator(".home-composer .model-pill");
             await until("model pill", async () => /crow/i.test(await modelPill.innerText()));
             await modelPill.click();
-            await page.getByRole("button", { name: /All models/ }).click();
-            await page.locator(".models-sheet").waitFor({ timeout: 10_000 });
+            await openModelBrowser(page);
         });
-        if (models) await visitTabs(ctx, page.locator(".models-sheet"), "Models");
+        if (models) await visitTabs(ctx, modelBrowser(page), "Models");
     } finally {
         provider.closeAllConnections();
         if (provider.listening) await new Promise((resolve, reject) => provider.close((error) => error ? reject(error) : resolve()));
