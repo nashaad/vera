@@ -806,6 +806,8 @@ export interface HistoryPageRequest {
     readonly request_id: string;
     /** Exclusive: return entries before this entry id. */
     readonly before: string;
+    /** Optional entry id to center the returned page around. */
+    readonly around?: string;
 }
 
 export interface HistoryPageResponse {
@@ -2487,13 +2489,16 @@ export function parseAttachedClientMessage(
     if (
         value?.type === "history_page"
         && isRequestId(value.request_id)
-        && typeof value.before === "string"
-        && value.before.length > 0
+        && ((typeof value.before === "string" && value.before.length > 0)
+            || (typeof value.around === "string" && value.around.length > 0))
     ) {
+        const before = typeof value.before === "string" && value.before.length > 0 ? value.before : "";
+        const around = typeof value.around === "string" && value.around.length > 0 ? value.around : undefined;
         return {
             type: "history_page",
             request_id: value.request_id,
-            before: value.before,
+            before,
+            ...(around === undefined ? {} : { around }),
         };
     }
     const command = parseClientCommand(value);

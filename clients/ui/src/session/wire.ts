@@ -497,8 +497,8 @@ export function projectChanged(text: string): ProjectChanged | undefined {
     return change === "title" || change === "description" ? { projectId, change } : undefined;
 }
 
-export function historyPageRequest(requestId: string, before: string): string {
-    return `${JSON.stringify({ type: "history_page", request_id: requestId, before })}\n`;
+export function historyPageRequest(requestId: string, before: string, around?: string): string {
+    return `${JSON.stringify({ type: "history_page", request_id: requestId, before, ...(around === undefined ? {} : { around }) })}\n`;
 }
 
 export interface OverviewRequest {

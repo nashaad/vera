@@ -1322,6 +1322,7 @@ function receiveConnection(
     async function sendHistoryPage(
         requestId: string,
         before: string,
+        around?: string,
     ): Promise<void> {
         const pageAgent = attachedAgent;
         if (pageAgent === undefined) {
@@ -1334,7 +1335,7 @@ function receiveConnection(
         }
         let result: HistoryPageResult | { readonly kind: "unavailable" };
         try {
-            result = await pageAgent.historyPage(before);
+            result = await pageAgent.historyPage(before, around);
         } catch {
             result = { kind: "unavailable" };
         }
@@ -1770,7 +1771,7 @@ function receiveConnection(
                 return;
             }
             pendingHistoryPages += 1;
-            void sendHistoryPage(message.request_id, message.before)
+            void sendHistoryPage(message.request_id, message.before, message.around)
                 .finally(() => {
                     pendingHistoryPages -= 1;
                 });
