@@ -87,7 +87,7 @@ export class WorkerGlobals {
 
     async refreshCatalog(provider: string): Promise<readonly SuggestedModel[] | CatalogRefreshRefusal | undefined> {
         const result = await this.peer.request<readonly SuggestedModel[] | CatalogRefreshRefusal | undefined>("globals.refreshCatalog", [provider]);
-        this.catalog = undefined;
+        this.catalogStamp = undefined;
         await this.ensureCatalog();
         return result;
     }
@@ -97,8 +97,9 @@ export class WorkerGlobals {
             await this.reloadPreferences();
             return;
         }
+        // The old catalog stays listed until the next one arrives. Settings sent in between
+        // would otherwise name no models and no effort levels.
         this.catalogGeneration += 1;
-        this.catalog = undefined;
         this.catalogStamp = undefined;
     }
 

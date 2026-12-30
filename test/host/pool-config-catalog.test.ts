@@ -9,6 +9,8 @@ import * as config from "../../src/config.ts";
 import { createAgentThroughHost } from "../../src/host/agent-start-client.ts";
 import { attachAgent, type AttachedAgentClient } from "../../src/host/attached-client.ts";
 import { InboxAdmissionPolicy } from "../../src/host/inbox-admission.ts";
+import { writeProviderCatalogSnapshot } from "../../src/model/catalog-cache.ts";
+import { createAuthStorage } from "../../src/providers/auth-storage.ts";
 import { ControlPeer } from "../../src/host/pool/control.ts";
 import * as globalServices from "../../src/host/pool/global-services.ts";
 import * as supervisor from "../../src/host/pool/supervisor.ts";
@@ -139,6 +141,42 @@ socketTest("worker settings writes go through the host and catalog replies are c
         }
     }
 }, 90_000);
+
+socketTest("choosing an effort level keeps the model's levels listed", async () => {
+    mkdirSync(join(tmpdir(), "vera-dev"), { recursive: true });
+    const home = await mkdtemp(join(tmpdir(), "vera-dev", "h7cl-"));
+    const initial = {
+        schema_version: 1 as const, provider: "deepseek", model: "deepseek-flash", reasoning_effort: "low",
+        approval_mode: "auto" as const, curated_models_url: "",
+    };
+    await writeFile(join(home, "config.json"), JSON.stringify(initial));
+    createAuthStorage({ path: join(home, "machine", "auth.json") })
+        .setCredential("deepseek", { type: "api_key", key: "fake-key" });
+    writeProviderCatalogSnapshot({
+        schema_version: 2, provider: "deepseek", fetched_at: new Date().toISOString(),
+        models: [{ id: "deepseek-flash", label: "deepseek-flash", levels: [{ id: "low", label: "Low" }, { id: "max", label: "Max" }] }],
+    }, { cacheDir: join(home, "runtime", "cache") });
+    let client: AttachedAgentClient | undefined;
+    let host: ResidentHost | undefined;
+    try {
+        host = await startResidentHost({ home, config: initial, processWorker: true, processWorkerCount: 1, skipStartupDiscovery: true });
+        const session = await createAgentThroughHost(host.server.socketPath, home);
+        client = await attachAgent({ socketPath: session.location!.socket_path, agentId: session.id });
+        expect((await client.receive()).type).toBe("history");
+        const levelIds = (update: Awaited<ReturnType<typeof readSettings>>) => update.settings.availableModels
+            ?.find((model) => model.model === "deepseek-flash")?.levels?.map((level) => level.id);
+        expect(levelIds(await readSettings(client, "before"))).toEqual(["low", "max"]);
+
+        await client.send({ type: "update_model_settings", requestId: "max", patch: { reasoningEffort: "max" } });
+        const chosen = await waitForSettings(client, "max");
+        expect(chosen.settings.reasoningEffort).toBe("max");
+        expect(levelIds(chosen)).toEqual(["low", "max"]);
+    } finally {
+        client?.close();
+        try { await host?.close(); }
+        finally { await rm(home, { recursive: true, force: true }); }
+    }
+}, 60_000);
 
 socketTest("the host migrates configuration before starting a worker", async () => {
     mkdirSync(join(tmpdir(), "vera-dev"), { recursive: true });
