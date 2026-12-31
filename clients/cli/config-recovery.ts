@@ -6,11 +6,26 @@ import {
 } from "../../src/config.ts";
 import { loadEffectiveVeraConfig, safeConfigReason } from "../../src/config/effective.ts";
 import {
+    airlockAfterRemoval,
+    airlockEntryProblem,
+    errorBesideAirlock,
+    isAirlockField,
+} from "../../src/config/airlock-repair.ts";
+import {
+    applyAirlockOff,
     applyConfigSetAside,
     planConfigSetAside,
+    type ConfigSetAsidePlan,
 } from "../../src/config/set-aside.ts";
 import { homeCommandPrefix } from "../../src/host/startup-failure.ts";
 import {
+    AIRLOCK_OFF_QUESTION,
+    AIRLOCK_ON_LINE,
+    airlockFixLines,
+    airlockOffCard,
+    airlockOffDoneCard,
+    MOVING_AIRLOCK_LINES,
+    REMOVING_AIRLOCK_LINES,
     configAdviceCard,
     configDoneCard,
     configQuestionCard,
@@ -25,7 +40,11 @@ export interface ConfigRecoveryIo {
     readonly confirm: (question: string) => Promise<boolean>;
     // A person at a terminal gets cards in place of the plain text and the [y/N] line.
     readonly cards?: CardPresenter;
+    // Told what must still be on screen after the TUI takes the terminal.
+    readonly notice?: (text: string) => void;
 }
+
+const AIRLOCK_OFF_NOTICE = "Airlock is now off: tools run on this computer.";
 
 // Only Vera's own config is set aside: a repo file the error names is the user's to edit.
 export function isDefaultConfigError(error: unknown): error is VeraConfigError {
@@ -45,8 +64,9 @@ export function configFixCommand(error: VeraConfigError): string | undefined {
 export function configFixParts(
     error: VeraConfigError,
 ): { readonly effect: string; readonly command: string } | undefined {
-    if (!isDefaultConfigError(error)) return undefined;
+    if (!isDefaultConfigError(error) || isAirlockField(error.field)) return undefined;
     const plan = planConfigSetAside(error);
+    if (plan !== undefined && movingAffectsAirlock(plan) !== undefined) return undefined;
     return {
         effect: plan?.kind === "entry"
             ? `set aside ${plan.field} and keep the rest (a copy of the file is saved first)`
@@ -84,6 +104,23 @@ export async function recoverConfig(
 ): Promise<ConfigRecoveryOutcome> {
     let current = error;
     for (let step = 0; step < MAX_SET_ASIDE_STEPS; step += 1) {
+        if (isDefaultConfigError(current) && isAirlockField(current.field)) {
+            if (options.assumeYes === true) {
+                // Yes to everything never answers for Airlock; whatever else is wrong is still set aside.
+                const other = errorBesideAirlock(current.path);
+                if (other !== undefined) {
+                    current = other;
+                    continue;
+                }
+                io.write(`${current.message}\n${configAdvice(current)}\n`);
+                return { error: current, reported: true };
+            }
+            if (!await offerAirlockOff(current, io)) return { error: current, reported: true };
+            const next = configFailure(options.validate);
+            if (next === undefined) return { error: undefined, reported: true };
+            current = next;
+            continue;
+        }
         const plan = isDefaultConfigError(current)
             ? planConfigSetAside(current)
             : undefined;
@@ -92,11 +129,17 @@ export async function recoverConfig(
         const field = plan.kind === "entry" ? plan.field : undefined;
         const reason = safeConfigReason(current.reason);
         const safe = new VeraConfigError(current.path, field === undefined ? reason : `${field}: ${reason}`, field, reason);
+        const airlockAfter = movingAffectsAirlock(plan);
+        const airlockLine = airlockAfter === undefined ? undefined : MOVING_AIRLOCK_LINES[airlockAfter];
+        if (airlockAfter !== undefined && options.assumeYes === true) {
+            io.write(`${safe.message}\n${configAdvice(current)}\n`);
+            return { error: current, reported: true };
+        }
         if (cards === undefined) io.write(`${safe.message}\n`);
         const approved = options.assumeYes === true
             || (cards === undefined
-                ? await io.confirm(`${plan.question} [y/N] `)
-                : await cards.ask(configQuestionCard(safe, plan)));
+                ? await io.confirm(`${plan.question}${airlockLine === undefined ? "" : ` ${airlockLine}`} [y/N] `)
+                : await cards.ask(configQuestionCard(safe, plan, airlockLine)));
         if (!approved) {
             if (cards === undefined) io.write(`${configAdvice(current)}\n`);
             else cards.show(configAdviceCard(current, configFixParts(current)));
@@ -105,20 +148,77 @@ export async function recoverConfig(
         const result = applyConfigSetAside(plan);
         if (cards === undefined) io.write(`${result.summary}\n`);
         else cards.show(configDoneCard(current.path, result));
-        try {
-            (options.validate ?? loadOptionalVeraConfig)();
-            return { error: undefined, reported: true };
-        } catch (next) {
-            if (!(next instanceof VeraConfigError)) throw next;
-            current = next;
-        }
+        const next = configFailure(options.validate);
+        if (next === undefined) return { error: undefined, reported: true };
+        current = next;
     }
     return { error: current, reported: false };
 }
 
+function configFailure(validate: (() => unknown) | undefined): VeraConfigError | undefined {
+    try {
+        (validate ?? loadOptionalVeraConfig)();
+        return undefined;
+    } catch (error) {
+        if (error instanceof VeraConfigError) return error;
+        throw error;
+    }
+}
+
+function movingAffectsAirlock(plan: ConfigSetAsidePlan): "on" | "off" | undefined {
+    return plan.kind === "file" ? airlockAfterRemoval(plan.path) : undefined;
+}
+
+// True when the person chose to turn Airlock off and the file now says so.
+async function offerAirlockOff(error: VeraConfigError, io: ConfigRecoveryIo): Promise<boolean> {
+    let approved: boolean;
+    if (io.cards === undefined) {
+        const [blocked, keep] = airlockFixLines(error.field);
+        io.write(`${error.message}\n${blocked}\n${keep} ${AIRLOCK_ON_LINE}\n`);
+        approved = await io.confirm(`${AIRLOCK_OFF_QUESTION} [y/N] `);
+    } else {
+        approved = await io.cards.ask(airlockOffCard(error));
+    }
+    if (!approved) return false;
+    const { backupPath } = applyAirlockOff(error.path);
+    io.notice?.(AIRLOCK_OFF_NOTICE);
+    if (io.cards === undefined) {
+        io.write(`${AIRLOCK_OFF_NOTICE} The file before the change is at ${backupPath}.\n`);
+    } else {
+        io.cards.show(airlockOffDoneCard(error.path, backupPath));
+    }
+    return true;
+}
+
+/**
+ * Before the TUI opens: an unreadable `airlock` entry blocks every tool, so say
+ * so, and ask a person at a terminal whether to turn Airlock off. No `io` means
+ * nobody may answer.
+ */
+export async function settleAirlockBeforeStart(
+    io: ConfigRecoveryIo | undefined,
+    write: (text: string) => void,
+): Promise<void> {
+    const error = airlockEntryProblem(defaultVeraConfigPath());
+    if (error === undefined) return;
+    if (io === undefined) write(`${error.message}\n${configAdvice(error)}\n`);
+    else await offerAirlockOff(error, io);
+}
+
 // What follows the message: where to fix it, and the command for when nobody can answer a prompt.
 export function configAdvice(error: VeraConfigError): string {
+    if (isDefaultConfigError(error) && isAirlockField(error.field)) return airlockAdvice(error);
+    const after = isDefaultConfigError(error) && planConfigSetAside(error)?.kind === "file"
+        ? airlockAfterRemoval(error.path)
+        : undefined;
+    if (after !== undefined) return `Fix ${error.path} and run Vera again. ${REMOVING_AIRLOCK_LINES[after]}`;
     const command = configFixCommand(error);
     return `Fix or remove ${error.path} and run Vera again.`
         + (command === undefined ? "" : `\n${command}`);
+}
+
+function airlockAdvice(error: VeraConfigError): string {
+    const [blocked, keep] = airlockFixLines(error.field);
+    return `${blocked} Edit ${error.path}.\n${keep} ${AIRLOCK_ON_LINE}\n`
+        + `To turn Airlock off and run tools on this computer instead, set "enabled": false there.`;
 }

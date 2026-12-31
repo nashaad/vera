@@ -16,6 +16,7 @@ import { basename, dirname, join } from "node:path";
 import { checkVeraConfigValue, VERA_CONFIG_SCHEMA_VERSION, type VeraConfig } from "../config.ts";
 import { fileReadStamp } from "../store/read-cache.ts";
 import { DEFAULT_REGULAR_FILE_LIMIT_BYTES } from "../store/regular-file.ts";
+import { airlockEntryToKeep } from "./airlock-repair.ts";
 import { loadEffectiveVeraConfig } from "./effective.ts";
 
 export interface SetupConfigSelection {
@@ -36,7 +37,9 @@ export function replaceInvalidConfigForSetup(
         throw new Error("The home config changed during setup. Review it and try again.");
     }
     const original = readOriginal(path, expectedStamp);
+    const airlock = airlockEntryToKeep(path);
     const document = {
+        ...(airlock === undefined ? {} : { airlock }),
         schema_version: VERA_CONFIG_SCHEMA_VERSION,
         provider: selection.provider,
         model: selection.model,

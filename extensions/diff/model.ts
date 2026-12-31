@@ -3,6 +3,7 @@ import { lstat, readFile, readlink, realpath } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { createTwoFilesPatch } from "diff";
+import { hostGit } from "../../src/airlock/host-git.ts";
 import { backgroundWindowsSpawnOptions } from "../../src/windows-background-spawn.ts";
 
 const execute = promisify(execFile);
@@ -33,7 +34,8 @@ export function gitProcessOptions(cwd: string, signal: AbortSignal, platform: No
 }
 
 async function git(cwd: string, args: string[], signal: AbortSignal): Promise<string> {
-    const result = await execute("git", ["--no-optional-locks", "--literal-pathspecs", ...args], gitProcessOptions(cwd, signal));
+    const command = hostGit(cwd, ["--no-optional-locks", "--literal-pathspecs", ...args]);
+    const result = await execute("git", command.args, { ...gitProcessOptions(cwd, signal), env: command.env });
     return result.stdout;
 }
 

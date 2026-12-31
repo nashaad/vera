@@ -1,3 +1,4 @@
+import { resolveHostLoad, type HostLoad } from "../airlock/host-loads.ts";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { veraProfileDirectory } from "../profile-paths.ts";
@@ -34,6 +35,9 @@ export interface RuleDirectories {
     readonly user: string;
     // Absent when there is no repo folder.
     readonly repo?: string;
+    /** Repo rules must resolve inside this folder while Airlock is on. */
+    readonly workspace?: string;
+    readonly airlockOn?: boolean;
 }
 
 export function userRulesDir(): string {
@@ -47,7 +51,7 @@ export function repoRulesDir(workspace: string): string {
 export function ruleDirectories(workspace?: string): RuleDirectories {
     return workspace === undefined
         ? { user: userRulesDir() }
-        : { user: userRulesDir(), repo: repoRulesDir(workspace) };
+        : { user: userRulesDir(), repo: repoRulesDir(workspace), workspace };
 }
 
 export async function loadRules(
@@ -60,7 +64,12 @@ export async function loadRules(
         ["project", directories.repo],
     ] as const) {
         if (directory === undefined) continue;
-        rules.push(...await loadScope(scope, directory, warnings));
+        // The user's own rules may link anywhere but a secret file.
+        const confined = scope === "project" && directories.workspace !== undefined;
+        const resolveRule = (path: string): HostLoad => confined
+            ? resolveHostLoad(path, directories.workspace!, directories.airlockOn)
+            : resolveHostLoad(path, directory, false);
+        rules.push(...await loadScope(scope, directory, warnings, resolveRule));
     }
     return { rules, warnings };
 }
@@ -143,6 +152,7 @@ async function loadScope(
     scope: RuleScope,
     dir: string,
     warnings: RuleWarning[],
+    resolveRule: (path: string) => HostLoad,
 ): Promise<readonly Rule[]> {
     let names: string[];
     try {
@@ -161,7 +171,7 @@ async function loadScope(
         .sort((left, right) => left.localeCompare(right));
     const rules: Rule[] = [];
     for (const name of files) {
-        const rule = await loadRule(scope, dir, name, warnings);
+        const rule = await loadRule(scope, dir, name, warnings, resolveRule);
         if (rule !== undefined) {
             rules.push(rule);
         }
@@ -174,11 +184,17 @@ async function loadRule(
     dir: string,
     name: string,
     warnings: RuleWarning[],
+    resolveRule: (path: string) => HostLoad,
 ): Promise<Rule | undefined> {
     const path = join(dir, name);
+    const allowed = resolveRule(path);
+    if ("refusal" in allowed) {
+        warnings.push({ scope, message: `${displayPathFor(scope, name)} was skipped: ${allowed.refusal}` });
+        return undefined;
+    }
     let text: string;
     try {
-        const details = await stat(path);
+        const details = await stat(allowed.path);
         if (!details.isFile()) {
             return undefined;
         }
@@ -189,7 +205,7 @@ async function loadRule(
             });
             return undefined;
         }
-        const bytes = await readFile(path);
+        const bytes = await readFile(allowed.path);
         text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } catch {
         warnings.push({

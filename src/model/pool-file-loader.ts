@@ -1,7 +1,7 @@
 import { createFileReadCache, createReadCache } from "../store/read-cache.ts";
 
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import {
     EMPTY_POOL_FILE,
@@ -14,6 +14,7 @@ import {
     issueSeverity,
     parsePoolFileText,
 } from "./pool-file.ts";
+import { resolveHostLoad } from "../airlock/host-loads.ts";
 import { veraProfileDirectory } from "../profile-paths.ts";
 import { readRegularFileTextSync } from "../store/regular-file.ts";
 
@@ -84,10 +85,21 @@ export function loadPoolFile(
             : repoPoolFilePath(options.repoRoot));
     const repo = repoPath === undefined
         ? EMPTY_POOL_FILE
-        : readScope(repoPath, "repo", issues);
+        : readRepoScope(repoPath, options.repoRoot, issues);
 
     return mergedPoolCache(JSON.stringify([userPath, repoPath]), [user, repo, JSON.stringify(issues)],
         () => ({ merged: mergePoolFiles(user, repo), user, repo, issues }));
+}
+
+function readRepoScope(path: string, repoRoot: string | undefined, issues: ScopedPoolIssue[]): PoolFile {
+    const allowed = repoRoot === undefined
+        ? resolveHostLoad(path, dirname(path), false)
+        : resolveHostLoad(path, repoRoot);
+    if ("refusal" in allowed) {
+        issues.push({ scope: "repo", path, message: allowed.refusal });
+        return EMPTY_POOL_FILE;
+    }
+    return readScope(allowed.path, "repo", issues);
 }
 
 export function mergePoolFiles(under: PoolFile, over: PoolFile): PoolFile {

@@ -333,6 +333,19 @@ Shell commands can run inside a sandbox that limits what they may write and whic
 A command the sandbox blocks keeps its own output and exit code and ends with the lines it blocked.
 With the sandbox on, a home rule that asks about or denies reads outside the workspace also fences shell commands: they may read only the workspace, the read roots and a short list of system folders, and any other read fails with `Operation not permitted` instead of asking. With the sandbox off or in full access shell reads are not fenced. Manual: `docs/sandbox.md`.
 A folder that has neither `.git` nor `.vera` cannot gain either from a sandboxed command; create them from your terminal or in a full access session.
+Airlock runs commands and file tools inside a Linux virtual machine that sees the workspace and reaches only allowed hosts; run `vera install airlock`, then set `airlock.enabled` to true. Manual: `docs/airlock.md`.
+With Airlock on, a tool that would have to run on your computer is refused. Manual: `docs/airlock.md`.
+With Airlock on, an installed helper that does not match the running Vera runs no tools until `vera install airlock` is run again. Manual: `docs/airlock.md`.
+An `airlock` setting that cannot be read is named in a warning, and Vera runs no tools until it is fixed. Manual: `docs/airlock.md`.
+At a terminal, `vera` asks whether to turn Airlock off when it cannot read the `airlock` setting; `--yes`, `vera -p`, pipes and `vera doctor --config --yes` never change that setting. Manual: `docs/airlock.md`.
+Moving aside a broken `config.json` that installed or mentioned Airlock says what Airlock will be, `--yes` does not accept it, and provider setup keeps Airlock on in the config it saves. Manual: `docs/airlock.md`.
+A Vera home that uses Airlock can be at most 45 characters long on macOS and 49 on Linux. Manual: `docs/airlock.md`.
+Where Airlock is installed, a missing `config.json` is written again with Airlock on, and Vera says so. Manual: `docs/airlock.md`.
+Where Airlock is installed or has been on, a `config.json` that exists but cannot be used also runs no tools until it is fixed. Manual: `docs/airlock.md`.
+Airlock refuses to read or write Vera's saved keys and sign-ins, and does not start in a folder that is inside a Vera home or contains one. Manual: `docs/airlock.md`.
+With Airlock on, Vera does not load a workspace file that links outside the workspace, and the Git commands it runs itself ignore programs named by the repository's configuration and run no content filter, so a Git LFS file can show as modified. Manual: `docs/airlock.md`.
+With Airlock on, Git status, diffs and content search run only for a repository whose Git configuration the machine cannot change, and elsewhere Vera shows a line starting `Diff unavailable:` that says why. Manual: `docs/airlock.md`.
+Airlock keeps the `.git` folder and a Git hooks folder inside the workspace read-only in the machine, or does not start. Manual: `docs/airlock.md`.
 Shell commands that read `.env`, `*.pem` or `id_rsa` by name are refused the way the read tool refuses them. A `git` command that skips hooks, names a program for git to run or works in a repository outside the workspace always asks, and a saved git permission does not cover it, as does a shell command that evaluates a variable with `${X@P}`, `${X@E}` or `${!X}`. Manual: `docs/permission-rules.md`.
 A custom mode rule can name a website by its host, such as github.com or every subdomain of it.
 An unanswered tool approval expires after 60 seconds and the call is refused; headless runs refuse it immediately. Manual: `docs/permission-rules.md`.

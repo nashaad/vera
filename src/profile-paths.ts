@@ -164,6 +164,7 @@ export const HOME_OWNED_ROOT_ENTRIES = [
     "agents",
     "rules",
     "AGENTS.md",
+    "airlock",
 ] as const;
 
 export function installedExtensionIdsIn(veraHome: string): readonly string[] {

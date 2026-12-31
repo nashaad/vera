@@ -254,7 +254,7 @@ func TestLimaSetMountsOnlyWhatIsNamed(t *testing.T) {
 	if err := c.Normalize(); err != nil {
 		t.Fatal(err)
 	}
-	set := limaSet(&c, "/opt/vera/guest", []Lend{{HostPath: "/data/notes", GuestPath: "/lend/notes-1", ReadOnly: true}})
+	set := limaSet(&c, "/opt/vera/guest", []Lend{{HostPath: "/data/notes", GuestPath: "/lend/notes-1", ReadOnly: true}}, nil)
 	var mounts []struct {
 		Location, MountPoint string
 		Writable             bool

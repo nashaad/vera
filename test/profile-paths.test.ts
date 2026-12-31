@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -242,4 +242,11 @@ test("every path helper accepts one selected home", () => {
         if (saved === undefined) process.env.VERA_HOME = process.env.VERA_TEST_HOME!;
         else process.env.VERA_HOME = saved;
     }
+});
+
+test("the Airlock install stays in the home", () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-home-airlock-"));
+    mkdirSync(join(root, "airlock"));
+    expect(unrecognisedHomeEntries(root)).toEqual([]);
+    rmSync(root, { recursive: true, force: true });
 });

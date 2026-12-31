@@ -1,8 +1,9 @@
+import { WHOLE_CONFIG } from "./airlock-guard.ts";
 import { configProblem, expectedValue, isPlainObject } from "./diagnostic.ts";
 
 /**
- * `airlock` in config.json. While `enabled` is true Vera runs no tools, in the
- * VM or on the host: see AIRLOCK_BLOCKED.
+ * `airlock` in config.json: run every tool call inside the Airlock VM. Off
+ * unless the person turns it on, and it needs `vera install airlock`.
  */
 export interface AirlockConfig {
     readonly enabled: boolean;
@@ -24,15 +25,6 @@ export interface AirlockConfig {
     /** PEM files the guest trusts too, for a network that re-signs TLS. */
     readonly ca_cert_files?: readonly string[];
 }
-
-/**
- * Returned for every tool call while Airlock is on, because Airlock does not
- * keep Vera's secret files, such as saved API keys, out of its VM.
- */
-export const AIRLOCK_BLOCKED = "Airlock is still in development, so Vera did not run this tool. "
-    + "No tool works while Airlock is on. "
-    + "In your reply, say that Airlock is still in development and that setting "
-    + "airlock.enabled to false in config.json turns tools back on.";
 
 const AIRLOCK_KEYS = new Set([
     "enabled", "allowed_hosts", "pass_env", "cpus", "memory", "upstream_proxy", "ca_cert_files",
@@ -111,6 +103,16 @@ function stringList(
         out.push(entry);
     }
     return out;
+}
+
+/** Why no tool runs when the `airlock` entry could not be read. */
+export function airlockUnreadableMessage(field: string): string {
+    if (field === WHOLE_CONFIG) {
+        return "No tools run: config.json could not be read and this Vera home uses Airlock, so Vera cannot tell "
+            + "whether tools belong in the VM. Stop and ask the person to fix config.json.";
+    }
+    return `No tools run: the Airlock setting ${field} in config.json could not be read, so Vera cannot tell `
+        + "whether tools belong in the VM. Stop and ask the person to fix it.";
 }
 
 /** Reads the Airlock settings back out of the tool options record. */

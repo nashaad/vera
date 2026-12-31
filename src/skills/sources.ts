@@ -1,3 +1,4 @@
+import { resolveHostLoad } from "../airlock/host-loads.ts";
 import { realpathSync } from "node:fs";
 import { relative, resolve, isAbsolute } from "node:path";
 
@@ -129,7 +130,7 @@ export function readRepoSkillSettings(
     repoRoot: string,
 ): RepoSkillSettings {
     const path = repoVeraConfigPath(repoRoot);
-    const repo = remember(lastRepoLists, path, () => loadRepoList(path));
+    const repo = remember(lastRepoLists, path, () => loadRepoList(path, repoRoot));
     if (repo.state === "loaded") {
         return { disabledSkills: repo.value, warnings: [] };
     }
@@ -147,10 +148,14 @@ function readHomeSettings(): Remembered<VeraConfig | undefined> {
     );
 }
 
-function loadRepoList(path: string): readonly string[] {
+function loadRepoList(path: string, repoRoot: string): readonly string[] {
+    const allowed = resolveHostLoad(path, repoRoot);
+    if ("refusal" in allowed) {
+        throw new VeraConfigError(path, allowed.refusal);
+    }
     let source: string;
     try {
-        source = readRegularFileTextSync(path);
+        source = readRegularFileTextSync(allowed.path);
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
             return [];

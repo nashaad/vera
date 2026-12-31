@@ -1,3 +1,4 @@
+import { hostGit } from "../../src/airlock/host-git.ts";
 import { existsSync, watch } from "node:fs";
 import { join } from "node:path";
 
@@ -36,8 +37,10 @@ function readBranch(workspace: string): string | undefined {
 }
 
 function git(workspace: string, args: readonly string[]): string | undefined {
-    const result = Bun.spawnSync(["git", ...args], {
+    const command = hostGit(workspace, args);
+    const result = Bun.spawnSync(["git", ...command.args], {
         cwd: workspace,
+        env: command.env,
         stdout: "pipe",
         stderr: "ignore",
     });

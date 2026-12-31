@@ -174,3 +174,6 @@ export function validGitPath(path: unknown, platform: string = gitPathPlatform()
     return path.split("/").every((part) => part !== "..");
 }
 
+
+/** Starts every reason for refusing a read because of the Airlock VM. */
+export const DIFF_UNAVAILABLE_PREFIX = "Diff unavailable:";

@@ -37,7 +37,7 @@ func AirlockYAML() []byte { return airlockYAML }
 
 // limaSet is the yq expression that applies one instance's values on top of
 // airlock.yaml, for limactl create --set and limactl edit --set.
-func limaSet(c *Config, guestBin string, lends []Lend) string {
+func limaSet(c *Config, guestBin string, lends []Lend, guards []guard) string {
 	mounts := []map[string]any{
 		{"location": c.Workspace, "mountPoint": GuestWorkspace, "writable": true},
 		{"location": guestBin, "mountPoint": GuestBinDir, "writable": false},
@@ -59,6 +59,7 @@ func limaSet(c *Config, guestBin string, lends []Lend) string {
 		".user.uid = " + js(limaUID(toolUID())),
 		".param.TOOL_UID = " + js(fmt.Sprint(toolUID())),
 		".param.GUEST_BIN = " + js(GuestBinDir+"/"+GuestBinaryName(goArchFor(arch))),
+		".param.GUARDS = " + js(encodeGuards(guards)),
 	}
 	switch c.VMType {
 	case "vz":

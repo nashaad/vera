@@ -1,3 +1,5 @@
+import { DiffUnavailable } from "../../src/airlock/diff-refusal.ts";
+import { hostGit } from "../../src/airlock/host-git.ts";
 import { spawn } from "node:child_process";
 import { lstat, open, readFile, realpath } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
@@ -92,21 +94,25 @@ export async function runGitTask(task: GitTask): Promise<GitTaskReply> {
         }
     } catch (error) {
         if (error instanceof GitRefusal) return { kind: "failure", ok: false, reason: error.message };
+        if (error instanceof DiffUnavailable) return { kind: "failure", ok: false, reason: error.message };
         return { kind: "failure", ok: false, reason: "Could not read the changes." };
     }
+}
+
+function gitSettings(): NodeJS.ProcessEnv {
+    return {
+        GIT_OPTIONAL_LOCKS: "0",
+        GIT_PAGER: "cat",
+        GIT_TERMINAL_PROMPT: "0",
+        LC_ALL: "C",
+        LANG: "C",
+    };
 }
 
 export function gitSpawnOptions(cwd: string, platform: NodeJS.Platform = process.platform) {
     return {
         cwd,
-        env: {
-            ...process.env,
-            GIT_OPTIONAL_LOCKS: "0",
-            GIT_PAGER: "cat",
-            GIT_TERMINAL_PROMPT: "0",
-            LC_ALL: "C",
-            LANG: "C",
-        },
+        env: { ...process.env, ...gitSettings() },
         stdio: ["pipe", "pipe", "pipe"] as ["pipe", "pipe", "pipe"],
         ...backgroundWindowsSpawnOptions(platform),
     };
@@ -119,13 +125,15 @@ async function git(
     limits: { readonly outputBytes?: number; readonly timeoutMs?: number } = {},
 ): Promise<GitOutput> {
     return await new Promise<GitOutput>((resolve, reject) => {
+        const command = hostGit(cwd, args);
+        const options = gitSpawnOptions(cwd);
         const child = spawn("git", [
             "--no-pager",
             "-c", "core.quotepath=off",
             "-c", "core.fsmonitor=false",
             "-c", "color.ui=false",
-            ...args,
-        ], gitSpawnOptions(cwd));
+            ...command.args,
+        ], { ...options, env: { ...command.env, ...gitSettings() } });
         const chunks: Buffer[] = [];
         const errors: string[] = [];
         let size = 0;

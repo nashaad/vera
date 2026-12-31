@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 import { isCompiledRelease } from "../../src/release/runtime-path.ts";
 
 import { renderCliFailure } from "../cli/failure.ts";
-import { loadOrCreateVeraConfig, VeraConfigError } from "../../src/config.ts";
+import { defaultVeraConfigPath, loadOrCreateVeraConfig, VeraConfigError } from "../../src/config.ts";
+import { missingConfigNotice } from "../../src/config/airlock-repair.ts";
 import { loadEffectiveVeraConfig } from "../../src/config/effective.ts";
 import {
     processIsDevelopmentInstance,
@@ -88,6 +89,9 @@ async function startHostEntrypoint(setStopLog: (log: HostLog, removeSignals: () 
     }
     const blocker = hostHomeProblem() ?? hostSocketPathProblem();
     if (blocker !== undefined) failStartup(blocker);
+    // A supervisor's log is the only place this shows when no client started the host.
+    const missingConfig = missingConfigNotice(defaultVeraConfigPath());
+    if (missingConfig !== undefined) process.stderr.write(`${missingConfig}\n`);
     let config;
     try {
         const effective = loadEffectiveVeraConfig();

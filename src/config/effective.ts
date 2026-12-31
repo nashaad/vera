@@ -1,3 +1,4 @@
+import { guardUnusableConfig, noteAirlockUse } from "./airlock-guard.ts";
 import {
     checkVeraConfigValue,
     defaultVeraConfigPath,
@@ -65,7 +66,9 @@ export function safeConfigField(segments: readonly ConfigFieldSegment[], reason 
     return formatConfigField(segments.map((segment, index) => {
         if (typeof segment !== "string") return segment;
         if (index === 1 && dynamicRoots.has(String(segments[0])) && !/^[a-z0-9][a-z0-9_-]*$/.test(segment)) return "<invalid>";
-        if (index === segments.length - 1 && reason === "unknown key") return "<invalid>";
+        // A mistyped Airlock key is named, since no tool runs until the person finds it.
+        const namedKey = segments[0] === "airlock" && /^[A-Za-z_]{1,40}$/.test(segment);
+        if (index === segments.length - 1 && reason === "unknown key" && !namedKey) return "<invalid>";
         return segment.replace(/[\x00-\x1f\x7f]/g, "?").slice(0, 200);
     }));
 }
@@ -163,16 +166,26 @@ export function loadEffectiveVeraConfig(options: LoadVeraConfigOptions = {}): Ef
     } catch (error) {
         return (error as NodeJS.ErrnoException).code === "ENOENT"
             ? undefined
-            : unavailableVeraConfig("unreadable");
+            : guarded(path, unavailableVeraConfig("unreadable"));
     }
     let value: unknown;
     try {
         value = JSON.parse(source);
     } catch {
-        return unavailableVeraConfig("invalid_json");
+        return guarded(path, unavailableVeraConfig("invalid_json"));
     }
     const effective = effectiveVeraConfigValue(path, value);
-    return { ...effective, config: resolveVeraConfig(effective.config, options) };
+    const resolved = { ...effective, config: resolveVeraConfig(effective.config, options) };
+    // These diagnostics mean nothing in the file was used.
+    const wholeFile = effective.diagnostics.some((diagnostic) =>
+        diagnostic.field === "config" || diagnostic.reason === "unsupported_schema");
+    if (wholeFile) return guarded(path, resolved);
+    noteAirlockUse(path, resolved.config);
+    return resolved;
+}
+
+function guarded(path: string, effective: EffectiveVeraConfig): EffectiveVeraConfig {
+    return { ...effective, config: guardUnusableConfig(path, effective.config) };
 }
 
 export function loadOptionalEffectiveVeraConfig(options: LoadVeraConfigOptions = {}): VeraConfig | undefined {
@@ -258,6 +271,7 @@ export function effectiveVeraConfigValue(path: string, value: unknown): Effectiv
     const arrayIndexes = new WeakMap<object, number[]>();
     const restrictions: PermissionRule[] = [];
     let blockCommands = false;
+    let unreadableAirlock: string | undefined;
     const modeRestrictions = new Map<string, { index: number; rule: PermissionRule }[]>();
     const recordInvalid = (segments: readonly ConfigFieldSegment[], value: unknown, reason: string): void => {
         const top = String(segments[0]);
@@ -276,6 +290,8 @@ export function effectiveVeraConfigValue(path: string, value: unknown): Effectiv
                 rules.push({ index: segments[3], rule });
                 modeRestrictions.set(mode, rules);
             }
+        } else if (top === "airlock") {
+            unreadableAirlock ??= field;
         } else if (top === "approval_mode") {
             restrictions.push({ name, when: {}, then: "deny" });
         } else if (top === "sandbox" && invalidSandboxNeedsCommandBlock(root, formatConfigField(segments))) {
@@ -303,6 +319,7 @@ export function effectiveVeraConfigValue(path: string, value: unknown): Effectiv
             }
             const withRestrictions: VeraConfig = {
                 ...config,
+                ...(unreadableAirlock === undefined ? {} : { airlock_unreadable: unreadableAirlock }),
                 ...(blockCommands ? { sandbox: { ...sandboxConfigOf(config), recovery_block_commands: true } } : {}),
                 ...(restrictions.length === 0 ? {} : { permission_rules: [...restrictions, ...config.permission_rules ?? []] }),
                 ...(modeRestrictions.size === 0 ? {} : { permission_modes: permissionModes }),

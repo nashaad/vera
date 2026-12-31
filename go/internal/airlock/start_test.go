@@ -20,6 +20,7 @@ case "$*" in
   *" shell "*"id -un"*) cat > /dev/null; echo vera ;;
   *" shell "*"-u vera "*" probe"*) cat > /dev/null; exit "$(cat "$LIMA_HOME/probe-vera")" ;;
   *" shell "*"-u root "*" probe"*) cat > /dev/null; exit "$(cat "$LIMA_HOME/probe-root")" ;;
+  *" shell "*" findmnt "*) cat > /dev/null; cat "$LIMA_HOME/findmnt" ;;
   "list --json") if [ -e "$LIMA_HOME/created" ]; then echo '{"name":"airlock","status":"Running"}'; fi ;;
   create*) touch "$LIMA_HOME/created" ;;
 esac
@@ -173,5 +174,43 @@ func TestStartRefusesWSL(t *testing.T) {
 	f.cfg.VMType = "wsl2"
 	if _, err := Start(context.Background(), f.cfg, f.opts); !errors.Is(err, errWSL) {
 		t.Fatalf("Start = %v", err)
+	}
+}
+
+func TestAnotherHelperMayNotShareTheVM(t *testing.T) {
+	f := newFakeVM(t)
+	f.cfg.HelperVersion = "old"
+	vm, err := Start(context.Background(), f.cfg, f.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer vm.Close()
+	f.cfg.HelperVersion = "new"
+	if _, err := Start(context.Background(), f.cfg, f.opts); !errors.Is(err, errOtherHelper) {
+		t.Errorf("another helper may not share the VM, got %v", err)
+	}
+}
+
+func TestANewHelperRestartsARunningVM(t *testing.T) {
+	f := newFakeVM(t)
+	starts := func(version string) int {
+		f.cfg.HelperVersion = version
+		vm, err := Start(context.Background(), f.cfg, f.opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		vm.stopProxy()
+		calls, err := os.ReadFile(f.limaFile("calls"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(string(calls), "\nstart --tty=false")
+	}
+	first := starts("old")
+	if again := starts("old"); again != first {
+		t.Errorf("the same helper reuses the running VM, starts went %d to %d", first, again)
+	}
+	if after := starts("new"); after != first+1 {
+		t.Errorf("another helper must restart the VM, starts went %d to %d", first, after)
 	}
 }

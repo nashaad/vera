@@ -16,6 +16,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -32,12 +33,15 @@ type VM struct {
 
 	mu     sync.Mutex
 	lends  []Lend
+	guards []guard // what the VM was last told to protect
 	timer  *time.Timer
 	closed bool
 	ready  bool // running and checked, so commands may use it
 
 	failed     chan struct{}
 	failedOnce sync.Once
+	// booting is the .git entries this boot must mount read-only.
+	booting []gitFolder
 }
 
 // stopTimeout bounds stopping a VM that failed its checks.
@@ -93,7 +97,7 @@ func Start(ctx context.Context, cfg Config, opts StartOptions) (*VM, error) {
 	if vm.lends, err = loadLends(cfg.lendRecord()); err != nil {
 		return nil, err
 	}
-	vm.lends = dropExpired(vm.lends, time.Now())
+	vm.lends = dropSecretLends(&vm.cfg, dropExpired(vm.lends, time.Now()), log)
 
 	if err := vm.startProxy(); err != nil {
 		if errors.Is(err, ErrAlreadyServing) {
@@ -161,6 +165,9 @@ func (vm *VM) Lend(ctx context.Context, path string, opts LendOptions) (Lend, er
 	if err := refuseBroadMount(host, opts.Private); err != nil {
 		return Lend{}, err
 	}
+	if err := vm.cfg.refuseSecretMount(host); err != nil {
+		return Lend{}, err
+	}
 	if host == vm.cfg.Workspace || strings.HasPrefix(host, vm.cfg.Workspace+string(filepath.Separator)) {
 		return Lend{}, fmt.Errorf("airlock: %s is already inside the workspace", host)
 	}
@@ -177,6 +184,10 @@ func (vm *VM) Lend(ctx context.Context, path string, opts LendOptions) (Lend, er
 	vm.mu.Lock()
 	defer vm.mu.Unlock()
 	before := append([]Lend(nil), vm.lends...)
+	// Checked first, so a refused lend leaves the running VM alone.
+	if _, err := hookGuards(vm.cfg.Workspace, append(before, lend)); err != nil {
+		return Lend{}, err
+	}
 	vm.lends = append(vm.lends, lend)
 	if err := vm.applyLocked(ctx); err != nil {
 		vm.lends = before
@@ -290,6 +301,9 @@ func (vm *VM) convergeAndCheck(ctx context.Context) error {
 		err = vm.waitReady(ctx)
 	}
 	if err == nil {
+		err = vm.recordGitFolders()
+	}
+	if err == nil {
 		vm.ready = true
 		return vm.announce()
 	}
@@ -333,15 +347,23 @@ func (vm *VM) scheduleSweep() {
 
 // converge makes the Lima instance match airlock.yaml, the config and the
 // lends. What was applied is recorded, so an unchanged VM is reused warm.
+// A VM another helper version started is restarted.
 // New per-instance values are applied with limactl edit; a changed
 // airlock.yaml (a Vera upgrade) recreates the VM, which holds no user data.
 func (vm *VM) converge(ctx context.Context) error {
-	set := limaSet(&vm.cfg, vm.guestBin, vm.lends)
+	vm.booting = nil
+	guards, err := hookGuards(vm.cfg.Workspace, vm.lends)
+	if err != nil {
+		return err
+	}
+	vm.guards = guards
+	set := limaSet(&vm.cfg, vm.guestBin, vm.lends, guards)
 	sum := sha256.Sum256(airlockYAML)
 	yamlID := hex.EncodeToString(sum[:8])
+	record := set + "\n" + vm.cfg.HelperVersion
 	applied := filepath.Join(vm.cfg.StateDir, vm.cfg.Name+".applied")
 	have, _ := os.ReadFile(applied)
-	haveYAML, haveSet, _ := strings.Cut(string(have), "\n")
+	haveYAML, haveRecord, _ := strings.Cut(string(have), "\n")
 	status, err := vm.status(ctx)
 	if err != nil {
 		return err
@@ -365,7 +387,7 @@ func (vm *VM) converge(ctx context.Context) error {
 		if err := vm.limactl(ctx, "create", "--tty=false", "--name="+vm.cfg.Name, "--set", set, embedded); err != nil {
 			return err
 		}
-	case haveSet != set:
+	case haveRecord != record:
 		if status == "Running" {
 			if err := vm.limactl(ctx, "stop", vm.cfg.Name); err != nil {
 				return err
@@ -377,7 +399,10 @@ func (vm *VM) converge(ctx context.Context) error {
 	case status == "Running":
 		return nil
 	}
-	if err := os.WriteFile(applied, []byte(yamlID+"\n"+set), 0o600); err != nil {
+	if err := vm.expectGitFolders(); err != nil {
+		return err
+	}
+	if err := os.WriteFile(applied, []byte(yamlID+"\n"+record), 0o600); err != nil {
 		return err
 	}
 	timeout := fmt.Sprintf("--timeout=%s", vm.cfg.StartTimeout)
@@ -399,6 +424,29 @@ func (vm *VM) waitReady(ctx context.Context) error {
 	for _, asRoot := range []bool{false, true} {
 		if err := vm.checkEgressBlocked(ctx, asRoot); err != nil {
 			return err
+		}
+	}
+	return vm.checkGuards(ctx)
+}
+
+// checkGuards confirms the provision script mounted each protected folder.
+func (vm *VM) checkGuards(ctx context.Context) error {
+	guards := slices.Clone(vm.guards)
+	for _, folder := range vm.booting {
+		guards = append(guards, guard{GuestPath: folder.guestPath, ReadOnly: true})
+	}
+	for _, g := range guards {
+		var out bytes.Buffer
+		status, err := vm.Exec(ctx, ExecOptions{
+			Argv:   []string{"findmnt", "-rno", "OPTIONS", "--mountpoint", g.GuestPath},
+			Stdout: &out, Stderr: vm.Log, Timeout: time.Minute,
+		})
+		if err != nil {
+			return err
+		}
+		options := strings.Split(strings.TrimSpace(out.String()), ",")
+		if status.ExitCode != 0 || (g.ReadOnly && !slices.Contains(options, "ro")) {
+			return fmt.Errorf("airlock: a Git folder or hooks folder is not protected in the VM: %s", g.GuestPath)
 		}
 	}
 	return nil
