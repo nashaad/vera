@@ -1,3 +1,5 @@
+import type { RegisteredAgentSummary } from "./agent-registry/support.ts";
+
 export interface InteractiveAttachmentLease {
     release(): number;
 }
@@ -5,6 +7,26 @@ export interface InteractiveAttachmentLease {
 export interface StopIfLastDecision {
     readonly remainingClients: number;
     readonly rootsToStop: readonly string[];
+}
+
+export interface AttachmentClientCounts {
+    /** Distinct clients attached to at least one conversation. */
+    readonly connected: number;
+    /** Attached clients per conversation, counting each client once. */
+    readonly bySession: ReadonlyMap<string, number>;
+}
+
+/** Listing rows with the number of clients attached to each live conversation. */
+export function withAttachedClients(
+    agents: readonly RegisteredAgentSummary[],
+    counts: AttachmentClientCounts,
+): RegisteredAgentSummary[] {
+    return agents.map((agent) => {
+        const attached = counts.bySession.get(agent.id) ?? 0;
+        return agent.live && attached > 0
+            ? { ...agent, attached_clients: attached }
+            : agent;
+    });
 }
 
 export class InteractiveAttachmentRegistry {
@@ -30,6 +52,16 @@ export class InteractiveAttachmentRegistry {
                 return this.clientCount([agentId]);
             },
         };
+    }
+
+    counts(): AttachmentClientCounts {
+        const clients = new Set<string>();
+        const bySession = new Map<string, number>();
+        for (const [agentId, attached] of this.agents) {
+            bySession.set(agentId, attached.size);
+            for (const clientId of attached.keys()) clients.add(clientId);
+        }
+        return { connected: clients.size, bySession };
     }
 
     clientCount(
