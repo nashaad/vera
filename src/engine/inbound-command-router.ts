@@ -120,6 +120,9 @@ function authorityWarning(options: ToolApprovalOptions): string {
         ?? options.permissionGrants?.map((grant) => grant.when)
         ?? [];
     const warnings: string[] = [];
+    if (options.copiesSecret === true) {
+        warnings.push("This copies a secret file.");
+    }
     if (predicates.some((predicate) => predicate.verb === "delete")) {
         warnings.push("Deleted files don't go to the Trash.");
     }
@@ -147,6 +150,7 @@ export interface ToolApprovalOptions {
     readonly sourceTask?: string;
     readonly permissionGrants?: readonly PermissionGrantProposal[];
     readonly warningPredicates?: readonly PermissionPredicate[];
+    readonly copiesSecret?: true;
     readonly restrictedChoices?: true;
     readonly review?: {
         readonly decision: "deny";
