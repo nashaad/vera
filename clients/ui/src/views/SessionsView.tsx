@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { openChatSessions } from "../chat/open.ts";
+import { chatTabs } from "../chat/store.ts";
 import { useNewChatFolder } from "../composer/newChatFolder.ts";
 import { acceleratorKeys, SESSION_SHORTCUTS } from "../commands/keys.ts";
 import { registerSidebarSessionCycle, type SidebarSessionCycleTarget } from "./sidebar-session-cycle.ts";
@@ -38,7 +40,7 @@ import { SESSION_TAG_COLORS, type SessionIcon as SavedSessionIcon, type SessionT
 import { canShowMoreSessions, relativeTime, type SessionRow } from "../protocol/sessions.ts";
 import { SessionIcon } from "../session/SessionIcon.tsx";
 import { SessionIconPicker } from "../session/SessionIconPicker.tsx";
-import { ARCHIVED_KEY, buildSidebarTree, withoutFamilies, type SidebarNode, type SidebarSection } from "../protocol/sidebarTree.ts";
+import { ARCHIVED_KEY, CHATS_PER_STEP, buildSidebarTree, limitSidebarChats, withoutFamilies, type SidebarNode, type SidebarSection } from "../protocol/sidebarTree.ts";
 import { takePinFocus, takeProjectPinFocus, toggleProjectPin, toggleSessionPin, usePinnedProjects, usePinnedSessions } from "../state/usePins.ts";
 import { setSessionTagColor, setSessionTagIcon, useSessionTags } from "../state/useSessionTags.ts";
 import { useSidebarGrouping } from "../state/useSidebarGrouping.ts";
@@ -421,6 +423,9 @@ export function SessionsView({ visible }: ViewProps) {
     const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
     const [projectThreadLimits, setProjectThreadLimits] = useState<ReadonlyMap<string, number>>(() => new Map());
     const [createOpen, setCreateOpen] = useState(false);
+    const [chatLimit, setChatLimit] = useState(CHATS_PER_STEP);
+    // Set while a Show more click waits on the host: how many chats were listed at the click.
+    const listedAtClick = useRef<number | undefined>(undefined);
     const listRef = useRef<HTMLDivElement>(null);
     const hadArchived = useRef(false);
     const workbench = useWorkbench();
@@ -572,9 +577,25 @@ export function SessionsView({ visible }: ViewProps) {
             : [...listRef.current.querySelectorAll<HTMLElement>("[data-pin]")].find((element) => element.dataset.pin === id);
         target?.focus();
     }, [pins]);
+    const chatEntries = useSyncExternalStore(chatTabs.subscribe, chatTabs.snapshot);
+    const openIds = openChatSessions(workbench.layout, chatEntries);
+    const sidebarList = (loaded: readonly SessionRow[]) => {
+        const limited = limitSidebarChats(buildSidebarTree(listRows ?? loaded, pins, grouping), chatLimit, openIds, closedSections);
+        const canPage = canShowMoreSessions(state.sessions, loaded.length, state.sessionNextCursor);
+        return { ...limited, canPage, canShowMore: limited.leftOut > 0 || canPage };
+    };
+    // A request that brings no page ends the click that made it.
+    const askForPage = (): void => showMoreSessions(() => { listedAtClick.current = undefined; });
+    // A page can hold nothing the list draws, so ask again until a click has added a chat.
+    useEffect(() => {
+        if (listedAtClick.current === undefined || rows === undefined) return;
+        const { listed, canPage } = sidebarList(rows);
+        if (canPage && listed <= listedAtClick.current) askForPage();
+        else listedAtClick.current = undefined;
+    }, [state.sessionNextCursor]);
     usePaneContextProvider(state.phase === "attached" && rows !== undefined && rows.length > 0 ? () => {
         const snapshot = new PaneSnapshot("Sessions");
-        const tree = buildSidebarTree(listRows ?? rows, pins, grouping);
+        const { tree, canShowMore } = sidebarList(rows);
         for (const section of tree.sections) {
             if (section.title !== "" && !section.folderRow) snapshot.add(`${section.title}\n`);
             const open = section.kind === "pinned" || section.kind === "flat" || section.kind === "folder"
@@ -585,9 +606,7 @@ export function SessionsView({ visible }: ViewProps) {
             }
         }
         if (state.sessionRowsStale) snapshot.add("Session list is stale.\n");
-        if (canShowMoreSessions(state.sessions, rows.length, state.sessionNextCursor)) {
-            snapshot.add(`Showing the latest ${rows.length} of ${state.sessions}.\n`);
-        }
+        if (canShowMore) snapshot.add("More chats are not listed.\n");
         return snapshot.item();
     } : undefined);
     const routerRef = useRef(router);
@@ -720,8 +739,14 @@ export function SessionsView({ visible }: ViewProps) {
         onOpenThread: openThreadRow,
         onTogglePin: toggleProjectPin,
     };
-    const total = state.sessions;
-    const tree = buildSidebarTree(listRows ?? rows, pins, grouping);
+    const { tree, listed, leftOut, nextLimit, canPage, canShowMore } = sidebarList(rows);
+    // Loaded rows are used first; a page is asked for when they cannot fill the step.
+    const showMore = (): void => {
+        setChatLimit(nextLimit);
+        if (!canPage || leftOut >= CHATS_PER_STEP) return;
+        listedAtClick.current = listed;
+        askForPage();
+    };
     const sectionOpen = (section: SidebarSection): boolean => section.kind === "pinned"
         || section.kind === "flat"
         || section.kind === "folder"
@@ -871,11 +896,8 @@ export function SessionsView({ visible }: ViewProps) {
                     onKeyDown={onKeyDown}
                 />
             ))}
-            {canShowMoreSessions(total, rows.length, state.sessionNextCursor) ? (
-                <>
-                    <p className="view-note">Showing the latest {rows.length} of {total}.</p>
-                    <button type="button" className="sessions-show-more" onClick={showMoreSessions}>Show more</button>
-                </>
+            {canShowMore ? (
+                <button type="button" className="sessions-show-more" onClick={showMore}>Show more</button>
             ) : null}
             {createOpen ? createPortal(
                 <NewProjectDialog

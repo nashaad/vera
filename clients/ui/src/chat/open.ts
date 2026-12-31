@@ -2,9 +2,9 @@ import { flushSync } from "react-dom";
 
 import type { ContentAreaId } from "../layout/model.ts";
 import type { LayoutAction } from "../layout/reducer.ts";
-import { canOpenTab, type ResolvedLayout } from "../layout/resolve.ts";
+import { canOpenTab, type ResolvedLayout, type ResolvedTab } from "../layout/resolve.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
-import { chatTabs, type ChatSeed, type SidekickReservation } from "./store.ts";
+import { chatTabs, type ChatEntry, type ChatSeed, type SidekickReservation } from "./store.ts";
 
 export const CHAT_CONTAINER = CORE_CONTAINERS.chat;
 
@@ -42,13 +42,22 @@ export interface ChatTabMatch {
     readonly area: ContentAreaId;
 }
 
-// The first open Chat tab on this session, wherever it sits. A session route tab carries its id in `session`
-// before the tab has a chat entry.
+// A session route tab carries its id in `session` before the tab has a chat entry.
+function tabAgentId(tab: ResolvedTab, entry: ChatEntry | undefined): string | undefined {
+    return tab.container.id === CHAT_CONTAINER ? entry?.agentId ?? tab.session?.agentId : undefined;
+}
+
+// Every session a Chat tab holds, in either pane, shown or not.
+export function openChatSessions(layout: ChatTabHost["layout"], entries: ReadonlyMap<string, ChatEntry>): ReadonlySet<string> {
+    const tabs = [...layout.panes.center.tabs, ...layout.panes.rightPane.tabs];
+    return new Set(tabs.map((tab) => tabAgentId(tab, entries.get(tab.id))).filter((id) => id !== undefined));
+}
+
+// The first open Chat tab on this session, wherever it sits.
 export function findChatTab(host: ChatTabHost, agentId: string): ChatTabMatch | undefined {
     for (const area of ["center", "rightPane"] as const) {
         for (const tab of host.layout.panes[area].tabs) {
-            if (tab.container.id !== CHAT_CONTAINER) continue;
-            if ((chatTabs.get(tab.id)?.agentId ?? tab.session?.agentId) === agentId) return { tab: tab.id, area };
+            if (tabAgentId(tab, chatTabs.get(tab.id)) === agentId) return { tab: tab.id, area };
         }
     }
     return undefined;

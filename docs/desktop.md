@@ -789,10 +789,20 @@ page its limit, a notice opens nothing and shows no dot.
 
 Nine views ship with the app:
 
-- Sessions, in the sidebar, lists the latest 50 sessions of the home, most recent
-  first. When more sessions exist, `Show more` at the end of the list adds 50 older
-  sessions at a time, with no maximum. The note and button disappear when the
-  end of the listing is reached. Background
+- Sessions, in the sidebar, loads the latest 50 sessions of the home, most recent
+  first, and lists the newest 20 chats among them. A session and its subagents
+  count as one chat, and the 20 are shared by all folder groups. A chat that is
+  open, working or waiting on you is listed even when it is not among them. Open
+  means a tab in the center or the right pane holds the chat, shown or not. A tab
+  that another page or chat replaces no longer counts. Pinned chats, projects and
+  Archived are not affected and do not use up the 20. Under Group by Folder,
+  chats under a collapsed Chats heading are not counted, and an expanded one
+  lists at least its newest chat. The other chats are not
+  archived or deleted, and Search still finds them. `Show more` at the end of the
+  list lists 20 more, from loaded sessions first, and loads 50 older sessions
+  when those run short, with no maximum. It disappears when everything is listed.
+  The list returns to 20 after you hide and show the sidebar, move the Sessions
+  view or restart the window. Background
   refreshes update the latest sessions and keep older rows, whose details can be
   stale until reconnect. Reconnecting keeps the rows shown. Restarting the window
   starts with the latest 50 sessions. It opens as one plain list under Group by None.
