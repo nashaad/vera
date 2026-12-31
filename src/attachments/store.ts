@@ -61,7 +61,7 @@ export class AttachmentStore {
             throw new Error("Attachment reference does not match its metadata");
         }
         await requireDirectory(this.path);
-        const data = await readNoFollow(join(this.path, expectedId));
+        const data = await readNoFollow(join(this.path, expectedId), metadata.bytes);
         if (data.byteLength !== metadata.bytes || sha256(data) !== metadata.sha256) {
             throw new Error("Stored attachment does not match its metadata");
         }
@@ -85,7 +85,7 @@ async function writeExclusive(path: string, data: Uint8Array): Promise<void> {
         await link(temporaryPath, path);
     } catch (error) {
         if (!isAlreadyExists(error)) throw error;
-        const existing = await readNoFollow(path);
+        const existing = await readNoFollow(path, data.byteLength);
         if (!sameBytes(existing, data)) {
             throw new Error("Stored attachment conflicts with validated bytes");
         }
@@ -101,9 +101,13 @@ async function requireDirectory(path: string): Promise<void> {
     }
 }
 
-async function readNoFollow(path: string): Promise<Uint8Array> {
+async function readNoFollow(path: string, expectedBytes: number): Promise<Uint8Array> {
     const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
+        // Checked before reading, so a replaced file is never loaded whole.
+        if ((await file.stat()).size !== expectedBytes) {
+            throw new Error("Stored attachment does not match its metadata");
+        }
         return new Uint8Array(await file.readFile());
     } finally {
         await file.close();

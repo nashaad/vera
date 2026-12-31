@@ -29,7 +29,7 @@ import { ownershipStamp, useOwnedSessions } from "../projects/owned.ts";
 import type { ProjectSummary } from "../protocol/projects.ts";
 import { collapseProjects, ensurePinnedProjects, pinnedProjectList, reloadProjectsOnExpand, requestFocusProjectsReload, requestProjectsReload, useLoadedProjects } from "../projects/store.ts";
 import { projectViewState } from "../projects/selection.ts";
-import { newestProjectId, projectCoordinator, projectRowFor, projectSessionIds, PROJECT_THREAD_PAGE, projectThreads } from "../projects/threadRows.ts";
+import { newestProjectId, projectCoordinator, projectCoordinatorIds, projectRowFor, projectSessionIds, PROJECT_THREAD_PAGE, projectThreads } from "../projects/threadRows.ts";
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { usePaneContextProvider } from "../workbench/pane-context.tsx";
@@ -449,26 +449,28 @@ export function SessionsView({ visible }: ViewProps) {
     }
     const pinnedOwned = useMemo(() => projectSessionIds(pinnedProjectRows), [pinnedProjectRows]);
     const rowIds = useMemo(() => (rows ?? []).map((row) => row.id), [rows]);
+    const loadedCoordinators = useMemo(() => projectCoordinatorIds(projects), [projects]);
     // Sessions of projects past the loaded pages, which Show more in Projects reaches.
     const stamp = useMemo(() => ownershipStamp(projects.projects), [projects.projects]);
-    const hostOwned = useOwnedSessions({
-        active: hasProjectsBridge && projects.status === "ready" && !projectsCollapsed,
+    const { owned: hostOwned, coordinators } = useOwnedSessions({
+        active: hasProjectsBridge && projects.status === "ready",
         rowIds,
         known: loadedOwned,
+        knownCoordinators: loadedCoordinators,
         stamp,
     });
     // A session leaves the flat list, with its subagents, only while its project row is drawn:
     // under Projects when it is open, or under Pinned. A session pinned on its own stays under
-    // Pinned, with its subagents, and also shows under its project.
+    // Pinned, with its subagents, and also shows under its project. A coordinator leaves the flat
+    // list whether or not its row is drawn.
     const listRows = useMemo(() => {
         if (rows === undefined) return undefined;
-        const hidden = projectsCollapsed
-            ? pinnedOwned
-            : hostOwned.size === 0 ? loadedOwned : new Set([...loadedOwned, ...hostOwned]);
+        const listed = projectsCollapsed ? [...pinnedOwned] : [...loadedOwned, ...hostOwned];
+        const hidden = new Set([...listed, ...loadedCoordinators, ...coordinators]);
         if (hidden.size === 0) return rows;
         const kept = pins.length === 0 ? hidden : new Set([...hidden].filter((id) => !pins.includes(id)));
         return withoutFamilies(rows, kept);
-    }, [rows, projectsCollapsed, pinnedOwned, loadedOwned, hostOwned, pins]);
+    }, [rows, projectsCollapsed, pinnedOwned, loadedOwned, hostOwned, loadedCoordinators, coordinators, pins]);
     // Closing Projects hides its rows; a pinned project that stays under Pinned keeps its names.
     const visibleExpandedProjects = useMemo(() => {
         if (!projectsCollapsed) return expandedProjects;

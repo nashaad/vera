@@ -28,6 +28,7 @@ import { clearTranscriptNodes, renderState } from "../main/render-state.ts";
 import { rememberOpenPaneGroup } from "../main/sidebar-pane.ts";
 import { submitPrompt } from "../main/submit-prompt.ts";
 import { openCommandPalette, openResumePicker, openSearchOverlay, refreshWorkspaceSidebarRoster } from "../main/workspace-ops.ts";
+import { listAgentPageForTui } from "./session-listing-page.ts";
 import { hasSessionCloseWork, type TuiSessionLeaveDisposition, type TuiSessionLeaveResult } from "../session-lifecycle.ts";
 import { sessionPickerLists, startTuiCreateLeavePicker, startTuiSessionClosePicker, startTuiSessionPicker } from "../settings-picker.ts";
 import { subagentTitle } from "../subagent-title.ts";
@@ -1036,13 +1037,17 @@ export async function performSessionTrash(rt: TuiRuntime, candidate: {
             );
             if (rt.dependencies.listAgents !== undefined) {
                 try {
+                    const page = await listAgentPageForTui(rt);
                     rt.settingsPicker = startTuiSessionPicker(
-                        await rt.dependencies.listAgents(),
+                        page.agents,
                         rt.client.agentId,
                         false,
                         new Date(),
                         false,
                         rt.hostedPanePersistence.groups,
+                        "stop",
+                        false,
+                        page.connectedClients,
                     );
                 } catch {
                     rt.settingsPicker = removeSessionPickerOption(

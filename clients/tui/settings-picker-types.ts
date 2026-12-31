@@ -172,6 +172,8 @@ export interface TuiSettingsPickerOption {
     readonly sessionName?: string;
     readonly sessionWorking?: boolean;
     readonly activity?: string;
+    /** Clients the host says have this conversation open. Absent when none has. */
+    readonly attachedClients?: number;
     readonly workspace?: string;
     readonly sizeBytes?: number;
     readonly updatedAt?: string;

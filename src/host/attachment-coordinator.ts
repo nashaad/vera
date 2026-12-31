@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { InteractiveAttachmentRegistry, type InteractiveAttachmentLease } from "./interactive-attachments.ts";
+import { InteractiveAttachmentRegistry, type AttachmentClientCounts, type InteractiveAttachmentLease } from "./interactive-attachments.ts";
 import type { AttachmentReleasePolicy } from "./protocol.ts";
 import type { CloseAgentOutcome } from "./server.ts";
 
@@ -34,6 +34,10 @@ interface AttachmentCloseRefusal {
 type AttachmentClosePreparation = AttachmentCloseMembers | AttachmentCloseRefusal;
 
 export interface AttachmentCoordinator {
+    /** Absent where attachments are not held locally, as in a session process. */
+    readonly counts?: () => AttachmentClientCounts;
+    /** Called after a client attaches or detaches. Absent wherever counts is. */
+    readonly onCountsChanged?: (listener: () => void) => () => void;
     open(agentId: string, clientId: string): Promise<string>;
     detach(leaseId: string, agentId: string): Promise<readonly string[]>;
     abandon(leaseId: string, agentId: string): Promise<void>;
@@ -46,6 +50,7 @@ export class InteractiveAttachmentCoordinator implements AttachmentCoordinator {
     private readonly registry = new InteractiveAttachmentRegistry();
     private readonly leases = new Map<string, AttachmentLease>();
     private readonly closing = new Set<string>();
+    private readonly countListeners = new Set<() => void>();
     private pending: Promise<void> = Promise.resolve();
 
     constructor(
@@ -54,11 +59,20 @@ export class InteractiveAttachmentCoordinator implements AttachmentCoordinator {
         private readonly treeTimeoutMs = 5_000,
     ) {}
 
+    counts(): AttachmentClientCounts {
+        return this.registry.counts();
+    }
+
+    onCountsChanged(listener: () => void): () => void {
+        this.countListeners.add(listener);
+        return () => { this.countListeners.delete(listener); };
+    }
+
     open(agentId: string, clientId: string): Promise<string> {
         return this.serial(() => {
             if (this.closing.has(agentId)) throw new Error("The conversation is closing.");
             const id = randomUUID();
-            this.leases.set(id, { agentId, clientId, lease: this.registry.open(agentId, clientId) });
+            this.addLease(id, agentId, clientId);
             return id;
         });
     }
@@ -71,7 +85,7 @@ export class InteractiveAttachmentCoordinator implements AttachmentCoordinator {
                 return;
             }
             if (this.closing.has(agentId)) throw new Error("The conversation is closing.");
-            this.leases.set(id, { agentId, clientId, lease: this.registry.open(agentId, clientId) });
+            this.addLease(id, agentId, clientId);
         });
     }
 
@@ -147,9 +161,27 @@ export class InteractiveAttachmentCoordinator implements AttachmentCoordinator {
         }
     }
 
+    private addLease(id: string, agentId: string, clientId: string): void {
+        this.leases.set(id, { agentId, clientId, lease: this.registry.open(agentId, clientId) });
+        this.countsChanged();
+    }
+
     private releaseLease(id: string): void {
-        this.leases.get(id)?.lease.release();
+        const held = this.leases.get(id);
+        if (held === undefined) return;
+        held.lease.release();
         this.leases.delete(id);
+        this.countsChanged();
+    }
+
+    private countsChanged(): void {
+        for (const listener of [...this.countListeners]) {
+            try {
+                listener();
+            } catch {
+                // One client's failure must not stop the others being told.
+            }
+        }
     }
 
     private serial<T>(run: () => T | Promise<T>): Promise<T> {

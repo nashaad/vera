@@ -316,6 +316,12 @@ export function parseOwnedSessions(value: unknown, asked: readonly string[]): re
     return owned;
 }
 
+// An older host sends no `coordinators`.
+export function parseCoordinatorSessions(value: unknown, asked: readonly string[]): readonly string[] | undefined {
+    if (!plain(value)) return undefined;
+    return parseOwnedSessions({ owned: value.coordinators ?? [] }, asked);
+}
+
 export function parseProjectCreate(value: unknown): ProjectCreateResult | undefined {
     if (!plain(value) || !id(value.id)) return undefined;
     return { id: value.id };

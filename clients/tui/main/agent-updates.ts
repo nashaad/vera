@@ -98,6 +98,7 @@ export async function receiveAgentUpdates(rt: TuiRuntime): Promise<void> {
                         draft.submitAfterImageAttachment = false;
                         queueMicrotask(() => resumePendingImageSubmit(rt, draft));
                     }
+                    renderState(rt);
                 } else {
                     draft.submitAfterImageAttachment = false;
                     const [rejected] = draft.pendingImages.splice(imageIndex, 1);

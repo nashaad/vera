@@ -261,7 +261,7 @@ const BlockView = memo(function BlockView({ block, next }: { readonly block: Blo
     switch (block.kind) {
         case "user":
             if (block.brief !== undefined) return <BriefCard block={block} brief={block.brief} />;
-            return <div className="user-bubble-row"><div className="user-bubble" data-find-entry={block.entryId}>{forwardedLabel(block.forwardedFrom)}{block.text}<SentImageCards attachments={block.attachments ?? []} /></div></div>;
+            return <div className="user-bubble-row"><div className="user-bubble" data-find-entry={block.entryId}>{forwardedLabel(block.forwardedFrom)}{block.text}<SentImageCards attachments={block.attachments ?? []} blockKey={block.key} /></div></div>;
         case "thought":
             return <Thought block={block} next={next} />;
         case "text":

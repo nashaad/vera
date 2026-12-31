@@ -342,3 +342,15 @@ test("a window that starts after the first entry compares from its own start", (
         previousEnd: 4,
     })).toBe(0);
 });
+
+test("messages with different images are not equivalent", () => {
+    const entry = (ids: readonly string[]) => ({
+        kind: "user" as const,
+        text: "",
+        attachments: ids.map(() => "Image shot.png"),
+        attachmentIds: ids,
+    });
+    expect(tuiTranscriptEntriesEquivalent(entry(["one"]), entry(["one"]))).toBe(true);
+    expect(tuiTranscriptEntriesEquivalent(entry(["one"]), entry(["two"]))).toBe(false);
+    expect(tuiTranscriptEntriesEquivalent(entry(["one"]), entry([]))).toBe(false);
+});

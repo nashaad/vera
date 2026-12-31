@@ -48,6 +48,7 @@ import { restartLostHost } from "./restart-lost-host.ts";
 import { beginQuitConfirmation, finishQuitConfirmation, quitConfirmIsOpen } from "./quit-confirm.ts";
 import { handleTuiTimelineKey, startTuiTimelinePicker } from "../timeline-picker.ts";
 import { handleWorkTabKey } from "../work-tab.ts";
+import { handleImageViewerKey } from "./image-viewer.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import type { KeyEvent } from "@opentui/core";
 import { randomUUID } from "node:crypto";
@@ -147,6 +148,11 @@ export function applyTranscriptScroll(rt: TuiRuntime, binding: string | undefine
 }
 
 export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
+    if (handleImageViewerKey(rt, key)) {
+        // An Escape that closes the image view does not count toward a double Escape.
+        rt.lastIdleEscapeAt = undefined;
+        return;
+    }
     if (handleRightPanePickerKey(rt, key)) return;
     const inputAt = Date.now();
     if (inputAt - rt.lastInputRecordAt >= 250) {
