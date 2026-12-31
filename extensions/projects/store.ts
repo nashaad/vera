@@ -699,10 +699,11 @@ export class ProjectStore {
     }
 
     /**
-     * The given session ids a project lists, in request order: its threads and its first
-     * coordinator. `within` keeps only projects among that many most recently updated.
+     * Of the given session ids, in request order: `owned` holds the threads and first coordinators
+     * of projects among the `within` most recently updated, and `coordinators` holds every
+     * coordinator of any project.
      */
-    ownedSessions(sessionIds: readonly string[], within?: number): readonly string[] {
+    ownedSessions(sessionIds: readonly string[], within?: number): { readonly owned: readonly string[]; readonly coordinators: readonly string[] } {
         this.refresh();
         let reachable: ReadonlySet<string> | undefined;
         if (within !== undefined && this.projects.size > within) {
@@ -714,20 +715,22 @@ export class ProjectStore {
             reachable = new Set(newest.map((project) => project.summary.id));
         }
         const owned: string[] = [];
+        const coordinators: string[] = [];
         const seen = new Set<string>();
         for (const sessionId of sessionIds) {
             if (seen.has(sessionId)) continue;
             seen.add(sessionId);
             const projectId = this.owners.get(sessionId);
             if (projectId === undefined) continue;
-            if (reachable !== undefined && !reachable.has(projectId)) continue;
             const project = this.projects.get(projectId);
             if (project === undefined) continue;
             const role = project.sessions.find((session) => session.id === sessionId)?.role;
+            if (role === "coordinator") coordinators.push(sessionId);
+            if (reachable !== undefined && !reachable.has(projectId)) continue;
             if (role === "coordinator" && project.sessions.find((session) => session.role === "coordinator")?.id !== sessionId) continue;
             owned.push(sessionId);
         }
-        return owned;
+        return { owned, coordinators };
     }
 
     forProject(projectId: string): ProjectPlanResult {

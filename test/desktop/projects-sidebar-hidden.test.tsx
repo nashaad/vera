@@ -231,14 +231,13 @@ test("an open project shows its icon and name in the center header and icons on 
     });
 });
 
-test("@core collapsing Projects numbers and cycles the coordinator but not its threads", async () => {
+test("@core collapsing Projects releases threads without a number and leaves the coordinator unlisted", async () => {
     await fixture(async (f) => {
         const collapse = f.root.querySelector<HTMLElement>('[aria-label="Collapse Projects"]')!;
         await act(async () => { collapse.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
-        const numbered = (id: string): boolean => f.root.querySelector(`[data-session="${id}"]`)!.closest("[data-shortcut-slot]") !== null;
-        expect(numbered(COORDINATOR)).toBe(true);
-        expect(numbered(THREAD)).toBe(false);
-        // Two steps over a list that holds only the coordinator stay on it.
+        expect(f.root.querySelector(`[data-session="${COORDINATOR}"]`)).toBeNull();
+        expect(f.root.querySelector(`[data-session="${THREAD}"]`)!.closest("[data-shortcut-slot]")).toBeNull();
+        // With no numbered row left, stepping does not open the released thread.
         for (let step = 0; step < 2; step += 1) {
             await act(async () => {
                 f.controller().commands.execute("layout.nextTab");
