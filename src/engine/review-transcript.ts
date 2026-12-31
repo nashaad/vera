@@ -1,4 +1,4 @@
-import type { ModelMessage } from "../model/types.ts";
+import type { ModelMessage, UserMessage } from "../model/types.ts";
 import { realToolCall } from "../tools/on-demand.ts";
 
 export const MAX_MESSAGE_TRANSCRIPT_TOKENS = 10_000;
@@ -10,6 +10,11 @@ export const MAX_MESSAGE_ENTRY_TOKENS = 2_000;
 export const MAX_TOOL_ENTRY_TOKENS = 1_000;
 
 export const RECENT_ENTRY_LIMIT = 40;
+
+const MAX_DELEGATED_WORDS = 6_000;
+const MAX_DELEGATED_MESSAGE = 2_000;
+const LEFT_OUT = "(some of the user's messages are left out)";
+const AGENT_MESSAGE_ROLE = "agent_message (not the user)";
 
 interface TranscriptItem {
     readonly index: number;
@@ -144,15 +149,28 @@ function collectItems(
     messages: readonly ModelMessage[],
 ): readonly TranscriptItem[] {
     const items: TranscriptItem[] = [];
+    let delegatedWords = "";
     for (const message of messages) {
         if (message.role === "user") {
-            if (message.internal === true && message.approvalUserText === undefined) continue;
-            const text = message.internal === true ? message.approvalUserText! : textOf(message.content);
-            if (text.length > 0) {
+            const fromAgent = isWrittenByAgent(message);
+            const words = userWordsIn(message);
+            // Every follow-up to a subagent repeats the same words, so they are listed once.
+            const repeated = fromAgent && words === delegatedWords;
+            if (fromAgent) delegatedWords = words;
+            if (words.length > 0 && !repeated) {
                 items.push({
                     index: items.length + 1,
                     role: "user",
-                    text,
+                    text: words,
+                    kind: "message",
+                });
+            }
+            const written = fromAgent ? textOf(message.content) : "";
+            if (written.length > 0) {
+                items.push({
+                    index: items.length + 1,
+                    role: AGENT_MESSAGE_ROLE,
+                    text: onOneLine(written),
                     kind: "message",
                 });
             }
@@ -176,6 +194,51 @@ function collectItems(
         }
     }
     return items;
+}
+
+function isWrittenByAgent(message: UserMessage): boolean {
+    return message.internal !== true
+        && (message.sourceAgentId !== undefined
+            || message.brief !== undefined
+            || message.approvalUserText !== undefined);
+}
+
+// So an agent's text cannot contain a line that looks like a user turn.
+function onOneLine(text: string): string {
+    return JSON.stringify(text).replace(/[\u0085\u2028\u2029]/g, (separator) =>
+        `\\u${separator.charCodeAt(0).toString(16).padStart(4, "0")}`
+    );
+}
+
+/** What the user said in this message, leaving out anything an agent wrote. */
+export function userWordsIn(message: UserMessage): string {
+    if (message.approvalUserText !== undefined) return message.approvalUserText;
+    return message.internal === true || isWrittenByAgent(message) ? "" : textOf(message.content);
+}
+
+/** The first thing the user said and as many of the latest as fit, for a delegated session's classifier. */
+export function userWordsForDelegate(messages: readonly ModelMessage[]): string {
+    const said = messages
+        .flatMap((message) => message.role === "user" ? [userWordsIn(message)] : [])
+        .filter((words, index, all) => words.length > 0 && words !== all[index - 1])
+        .map((words, index) => shortened(words, index === 0 ? MAX_DELEGATED_WORDS / 2 : MAX_DELEGATED_MESSAGE));
+    const first = said[0];
+    if (first === undefined) return "";
+    const latest: string[] = [];
+    let length = first.length;
+    for (const words of said.slice(1).reverse()) {
+        if (length + words.length > MAX_DELEGATED_WORDS) break;
+        latest.unshift(words);
+        length += words.length;
+    }
+    const leftOut = latest.length < said.length - 1;
+    return [first, ...(leftOut ? [LEFT_OUT] : []), ...latest].join("\n\n");
+}
+
+function shortened(words: string, maxLength: number): string {
+    if (words.length <= maxLength) return words;
+    const half = Math.floor(maxLength / 2);
+    return `${words.slice(0, half)}\n(cut)\n${words.slice(-half)}`;
 }
 
 function textOf(content: ModelMessage["content"]): string {

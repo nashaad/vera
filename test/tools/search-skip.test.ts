@@ -19,10 +19,10 @@ async function fixture(): Promise<{ home: string; skip: string; runtime: ToolRun
     const home = await realpath(await mkdtemp(join(tmpdir(), "pirate-crow-search-")));
     temporary.push(home);
     const skip = join(home, "Library");
-    for (const path of ["Library", ".ssh", ".gnupg", ".Trash", "crew/Library", "crew/.ssh", ".shown", "empty"]) {
+    for (const path of ["Library", ".ssh", ".gnupg", ".Trash", "crew/Library", "crew/.charts", ".shown", "empty"]) {
         await mkdir(join(home, path), { recursive: true });
     }
-    for (const path of ["Library/secret.log", "Library/secret.txt", ".ssh/secret.log", ".gnupg/secret.log", ".Trash/secret.log", "crew/Library/visible.log", "crew/Library/visible.txt", "crew/.ssh/visible.log", ".shown/visible.log", ".top.log", "beak.log"]) {
+    for (const path of ["Library/secret.log", "Library/secret.txt", ".ssh/secret.log", ".gnupg/secret.log", ".Trash/secret.log", "crew/Library/visible.log", "crew/Library/visible.txt", "crew/.charts/visible.log", ".shown/visible.log", ".top.log", "beak.log"]) {
         await writeFile(join(home, path), "pirate crow\n");
     }
     const runtime = new ToolRuntime(home);
@@ -54,7 +54,7 @@ test("@core recursive searches prune platform skips without hiding project names
         await chmod(skip, 0);
         const grep = await runGrep(runtime, { pattern: "pirate crow", path: home, hidden: true, glob: "*.log" });
         expect(grep).toContain("crew/Library/visible.log");
-        expect(grep).toContain("crew/.ssh/visible.log");
+        expect(grep).toContain("crew/.charts/visible.log");
         expect(grep).not.toContain(`${home}/Library/secret.log`);
         expect(grep).not.toContain(`${home}/.ssh/secret.log`);
         expect(grep).not.toContain(`${home}/.gnupg/secret.log`);
@@ -68,7 +68,7 @@ test("@core recursive searches prune platform skips without hiding project names
         }
         const listed = await runList(runtime, { path: home, recursive: true, hidden: true, glob: "*.log" });
         expect(listed).toContain("crew/Library/visible.log");
-        expect(listed).toContain("crew/.ssh/visible.log");
+        expect(listed).toContain("crew/.charts/visible.log");
         expect(listed).not.toContain(`${home}/Library/secret.log`);
         expect(listed).not.toContain(`${home}/.ssh/secret.log`);
         expect(listed).not.toContain(`${home}/.gnupg/secret.log`);
@@ -194,11 +194,11 @@ test("@core configured symlink aliases protect their target below the search roo
         const target = join(home, "crew");
         const grep = await runGrep(runtime, { path: target, pattern: "pirate crow", hidden: true });
         expect(grep).not.toContain("Library/visible.log");
-        expect(grep).toContain(".ssh/visible.log");
+        expect(grep).toContain(".charts/visible.log");
         expect(grep).toContain("Some folders were skipped");
         const list = await runList(runtime, { path: target, recursive: true, hidden: true });
         expect(list).not.toContain("Library");
-        expect(list).toContain(".ssh/visible.log");
+        expect(list).toContain(".charts/visible.log");
     } finally {
         await runtime.close();
     }
@@ -353,9 +353,9 @@ test("ripgrep retains parent ignore behavior when skips apply", async () => {
     try {
         setSearchSkipFolders(runtime, []);
         const full = await runGrep(runtime, { pattern: "pirate crow", path: join(home, "crew"), hidden: true });
-        setSearchSkipFolders(runtime, [join(home, "crew", ".ssh")]);
+        setSearchSkipFolders(runtime, [join(home, "crew", ".charts")]);
         const pruned = await runGrep(runtime, { pattern: "pirate crow", path: join(home, "crew"), hidden: true });
-        const skipped = join(home, "crew", ".ssh");
+        const skipped = join(home, "crew", ".charts");
         const expected = full.split("\n").filter((line) => line !== skipped && !line.startsWith(`${skipped}${sep}`)).join("\n") || "(no matches)";
         expect(pruned.split("\n").slice(0, -1).join("\n")).toBe(expected);
     } finally {
@@ -372,7 +372,7 @@ test("empty and missing skip lists do not add the skipped line", async () => {
         expect(all).not.toContain("Some folders were skipped");
         setSearchSkipFolders(runtime, [join(home, "Library")]);
         const custom = await runGrep(runtime, { pattern: "pirate crow", path: home, hidden: true });
-        expect(custom).toContain(".ssh/secret.log");
+        expect(custom).toContain(".Trash/secret.log");
         expect(custom).not.toContain("Library/secret.log");
         setSearchSkipFolders(runtime, [join(home, "absent")]);
         const missing = await runList(runtime, { path: home, recursive: true });

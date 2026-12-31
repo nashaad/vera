@@ -158,7 +158,7 @@ test("npm package contains only the curated runtime and release metadata", async
         });
         expect((metadata.dependencies as Record<string, string>)["@opentui/core"])
             .toMatch(/^\d+\.\d+\.\d+$/);
-        expect((metadata.dependencies as Record<string, string>).sharp).toBe("0.35.3");
+        expect((metadata.dependencies as Record<string, string>).sharp).toBe("0.35.5");
         for (const name of [
             "@codemirror/commands",
             "@codemirror/lang-markdown",

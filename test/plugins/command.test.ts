@@ -214,6 +214,34 @@ test("vera plugin list and install --dry-run reach the manager and print", async
     }
 });
 
+test("@core a plugin cannot hide a line of its install report", async () => {
+    const { root, home } = temporaryHome();
+    try {
+        const source = pluginSource(root);
+        writeFileSync(join(source, "plugin.json"), JSON.stringify({
+            $schema: AGENT_PLUGIN_SCHEMA,
+            name: "sample-plugin",
+            version: "1.0.0\u001b[8m\rversion: 2\u202e",
+        }));
+        writeHostExtension(source, "sample-plugin");
+        const stdout = outputSink();
+        await runCli(["plugin", "install", source, "--dry-run"], {
+            stdout,
+            stderr: outputSink(),
+            dispatchToHostRelease: async () => undefined,
+            pluginManager: {
+                install: (request: { source: string; dry_run: boolean }) =>
+                    installPlugin(request.source, { home, dry_run: request.dry_run }),
+            },
+        });
+        expect(stdout.text).toContain("version:     1.0.0\\u001b[8m\\u000dversion: 2\\u202e\n");
+        expect(stdout.text).toContain("host:        sample-plugin 1.0.0");
+        expect(stdout.text).not.toMatch(/[\u001b\r\u202e]/u);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
 test("plugin commands show a dash for a missing version", async () => {
     const { root, home } = temporaryHome();
     const signals = spyOn(process, "kill").mockImplementation(() => {

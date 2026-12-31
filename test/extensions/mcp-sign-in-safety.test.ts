@@ -149,8 +149,12 @@ async function refusedWith(query: Record<string, string>): Promise<unknown> {
         store: new TokenStore(temporaryDirectory()),
         timeoutMs: 2_000,
         openUrl: async (url) => {
-            const callback = new URL(new URL(url).searchParams.get("redirect_uri")!);
-            callback.search = new URLSearchParams(query).toString();
+            const authorize = new URL(url);
+            const callback = new URL(authorize.searchParams.get("redirect_uri")!);
+            callback.search = new URLSearchParams({
+                ...query,
+                state: authorize.searchParams.get("state")!,
+            }).toString();
             await realFetch(callback);
         },
     }).catch((error: unknown) => error);

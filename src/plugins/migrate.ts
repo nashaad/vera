@@ -19,6 +19,7 @@ import {
 import { PLUGIN_PACKAGE_LIMITS, pluginStorePaths, type PluginManagerOptions } from "./manager.ts";
 import { loadPluginPackage } from "./manifest.ts";
 import { AGENT_PLUGIN_SCHEMA, MAX_PLUGIN_NAME_CHARACTERS, portablePluginName } from "./naming.ts";
+import { printedLine } from "./printed-line.ts";
 import {
     assertSafePluginStore,
     MAX_PLUGINS,
@@ -215,7 +216,7 @@ export function renderPluginMigration(report: PluginMigrationReport): string {
     if (report.failures.length > 0) lines.push("Legacy stores remain active; fix the reported problems and retry.");
     else if (report.migrated.length > 0) lines.push("Restart the host and desktop to load migrated extensions.");
     else if (report.retained.length > 0) lines.push("Retained extensions stay in the old store and keep loading as before.");
-    return `${lines.join("\n")}\n`;
+    return `${lines.map(printedLine).join("\n")}\n`;
 }
 
 function copyGroup(

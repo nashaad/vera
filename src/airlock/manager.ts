@@ -37,6 +37,32 @@ export function readAirlockInstall(): AirlockInstall | undefined {
     }
 }
 
+/** What the process that runs a VM says about it. Matches Serving in go/internal/airlock/serving.go. */
+interface Serving {
+    readonly ready: boolean;
+    readonly allowed_hosts: readonly string[];
+}
+
+/** Why no command may run in a VM yet, or undefined when it may be used. */
+export function vmProblem(servingPath: string, config: AirlockConfig): string | undefined {
+    let serving: Serving;
+    try {
+        serving = JSON.parse(readFileSync(servingPath, "utf8")) as Serving;
+    } catch {
+        return "the Airlock VM is not ready yet; try again in a moment";
+    }
+    if (serving.ready !== true) return "the Airlock VM is restarting; try again in a moment";
+    if (hostsKey(serving.allowed_hosts) !== hostsKey(config.allowed_hosts)) {
+        return "another Vera process runs this Airlock VM with different allowed hosts. "
+            + "Run a command there to update it, close it, or try again in a moment";
+    }
+    return undefined;
+}
+
+function hostsKey(hosts: readonly string[]): string {
+    return hosts.join("\n");
+}
+
 /** One Lima instance per workspace; sessions in the same folder share it. */
 export function airlockInstanceName(workspace: string): string {
     return `airlock-${createHash("sha256").update(workspace).digest("hex").slice(0, 10)}`;
@@ -64,7 +90,8 @@ class AirlockInstance {
     private starting: Promise<void> | undefined;
     private nextId = 1;
     private readonly pending = new Map<number, (reply: ServeReply) => void>();
-    private allowedKey = "";
+    /** The list the proxy enforces; undefined when it is not known. */
+    private allowedKey: string | undefined;
     private leaseTimer: ReturnType<typeof setInterval> | undefined;
     /** Another Vera process owns this VM's proxy; this one only runs tools. */
     private shared = false;
@@ -72,6 +99,7 @@ class AirlockInstance {
     /** The config serve and exec read; written before serve starts. */
     readonly configPath: string;
     private readonly proxySocket: string;
+    private readonly servingPath: string;
     /** Hosts the proxy refused, newest last, for the person to review. */
     readonly refused: Array<{ host: string; port: number; at: number }> = [];
 
@@ -83,6 +111,7 @@ class AirlockInstance {
         this.name = airlockInstanceName(workspace);
         this.configPath = join(stateDir, `${this.name}.config.json`);
         this.proxySocket = join(stateDir, "run", `${this.name}.proxy.sock`);
+        this.servingPath = join(stateDir, "run", `${this.name}.serving.json`);
     }
 
     lends(): readonly AirlockLend[] {
@@ -124,20 +153,49 @@ class AirlockInstance {
 
     async ready(config: AirlockConfig): Promise<void> {
         this.holdLease();
+        // A call that arrives while the VM starts waits for the same check.
+        if (this.starting !== undefined) await this.starting;
         if (this.child !== undefined && this.child.exitCode === null) {
             await this.syncAllowed(config);
+            this.assertUsable(config);
             return;
         }
         if (this.shared) {
             // Another Vera process serves this VM; use it while its proxy answers.
-            try {
-                const health = await fetch("http://airlock.health/", { unix: this.proxySocket, signal: AbortSignal.timeout(2000) } as RequestInit);
-                if (health.ok) return;
-            } catch {}
+            if (await this.proxyAnswers()) {
+                this.assertUsable(config);
+                return;
+            }
             this.shared = false;
         }
         this.starting ??= this.start(config).finally(() => { this.starting = undefined; });
-        await this.starting;
+        try {
+            await this.starting;
+        } catch (error) {
+            this.dropLease();
+            throw error;
+        }
+        this.assertUsable(config);
+    }
+
+    /**
+     * Throws while the VM may not be used. Letting go of the lease lets a VM
+     * whose owner has exited stop, so the next call can start it afresh.
+     */
+    private assertUsable(config: AirlockConfig): void {
+        const problem = vmProblem(this.servingPath, config);
+        if (problem === undefined) return;
+        if (this.child === undefined) this.dropLease();
+        throw new Error(problem);
+    }
+
+    private async proxyAnswers(): Promise<boolean> {
+        try {
+            const health = await fetch("http://airlock.health/", { unix: this.proxySocket, signal: AbortSignal.timeout(2000) } as RequestInit);
+            return health.ok;
+        } catch {
+            return false;
+        }
     }
 
     private async start(config: AirlockConfig): Promise<void> {
@@ -156,7 +214,7 @@ class AirlockInstance {
                 extra_ca_certs: config.ca_cert_files.map((file) => readFileSync(file, "utf8")),
             }),
         }, null, 2), { mode: 0o600 });
-        this.allowedKey = config.allowed_hosts.join("\n");
+        this.allowedKey = hostsKey(config.allowed_hosts);
         const child = Bun.spawn(
             [this.install.binary, "serve", "--config", configPath, "--guest-bin", this.install.guest_bin],
             {
@@ -249,10 +307,14 @@ class AirlockInstance {
     }
 
     private async syncAllowed(config: AirlockConfig): Promise<void> {
-        const key = config.allowed_hosts.join("\n");
+        const key = hostsKey(config.allowed_hosts);
         if (key === this.allowedKey) return;
         const reply = await this.send({ op: "allow", hosts: config.allowed_hosts });
-        if (reply.ok === true) this.allowedKey = key;
+        if (reply.ok !== true) {
+            this.allowedKey = undefined; // the proxy now allows nothing
+            throw new Error(`Airlock could not apply allowed_hosts: ${reply.error ?? "unknown error"}`);
+        }
+        this.allowedKey = key;
     }
 
     /** Lends a host folder; the VM restarts, ending running commands. */

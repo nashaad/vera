@@ -1,5 +1,7 @@
-import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
+
+import { readRegularFileTextSync } from "../store/regular-file.ts";
 
 export type WorkspaceScope = "workspace" | "outside_workspace";
 
@@ -25,7 +27,8 @@ interface Checkout {
     readonly repository: string;
 }
 
-const GIT_FILE_BYTES_LIMIT = 4_096;
+// Git refuses a longer `.git` file too.
+const GIT_FILE_BYTES_LIMIT = 1024 * 1024;
 
 export function workspaceScope(path: string, workspace: string): WorkspaceScope {
     return placeInWorkspace(path, workspace).scope;
@@ -251,7 +254,7 @@ function commonDirectory(gitDirectory: string): string {
 }
 
 function readSmallFile(path: string): string {
-    return readFileSync(path, "utf8").slice(0, GIT_FILE_BYTES_LIMIT);
+    return readRegularFileTextSync(path, GIT_FILE_BYTES_LIMIT);
 }
 
 function realPath(path: string): string {

@@ -201,6 +201,7 @@ export interface UnsentPrompt {
     readonly attachmentIds?: readonly string[];
     readonly forwarded?: ForwardedPrompt;
     readonly sourceAgentId?: string;
+    readonly approvalUserText?: string;
     readonly brief?: ThreadBrief;
 }
 
@@ -1816,6 +1817,9 @@ export class SessionStore {
                 ...(snapshot.sourceAgentId === undefined
                     ? {}
                     : { sourceAgentId: snapshot.sourceAgentId }),
+                ...(snapshot.approvalUserText === undefined
+                    ? {}
+                    : { approvalUserText: snapshot.approvalUserText }),
                 ...(snapshot.brief === undefined ? {} : { brief: { ...snapshot.brief } }),
             };
             if (this.projection.knownQueuedPromptIds.has(entry.id)) {
@@ -1860,11 +1864,12 @@ export class SessionStore {
                 && (this.projection.indexedLive && headId !== null
                     ? this.recordIndex.leavesTurnOpen(this.recordIndex.messageRecord(headId)!)
                     : turnOpenAtTail(head === undefined ? [] : [head], this.projection.harnessMessageEntries));
-            const queuedPrompts = this.queuedPrompts().map(({ content, attachmentIds, forwarded, sourceAgentId, brief }) => ({
+            const queuedPrompts = this.queuedPrompts().map(({ content, attachmentIds, forwarded, sourceAgentId, approvalUserText, brief }) => ({
                 content,
                 ...(attachmentIds === undefined ? {} : { attachmentIds }),
                 ...(forwarded === undefined ? {} : { forwarded: { ...forwarded } }),
                 ...(sourceAgentId === undefined ? {} : { sourceAgentId }),
+                ...(approvalUserText === undefined ? {} : { approvalUserText }),
                 ...(brief === undefined ? {} : { brief: { ...brief } }),
             }));
             if (!turnOpen && queuedPrompts.length === 0) return false;
@@ -1946,6 +1951,9 @@ export class SessionStore {
                         ...(message.sourceAgentId === undefined
                             ? {}
                             : { sourceAgentId: message.sourceAgentId }),
+                        ...(message.approvalUserText === undefined
+                            ? {}
+                            : { approvalUserText: message.approvalUserText }),
                         ...(message.brief === undefined
                             ? {}
                             : { brief: { ...message.brief } }),
@@ -5162,6 +5170,7 @@ function isUnsentPrompt(value: unknown): value is UnsentPrompt {
         && (value.sourceAgentId === undefined
             || (typeof value.sourceAgentId === "string"
                 && value.sourceAgentId.length > 0))
+        && (value.approvalUserText === undefined || typeof value.approvalUserText === "string")
         && !(value.content.length === 0
             && value.forwarded !== undefined
             && Array.isArray(value.attachmentIds)

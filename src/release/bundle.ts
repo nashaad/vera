@@ -77,7 +77,12 @@ export async function bundleRelease(releaseRoot: string, sourceRoot: string, ent
         target: "bun",
         splitting: true,
         minify: { identifiers: true, syntax: false, whitespace: false },
-        compile: { outfile: join(releaseRoot, RELEASE_EXECUTABLE_NAME) },
+        compile: {
+            outfile: join(releaseRoot, RELEASE_EXECUTABLE_NAME),
+            // Bun would read these from the folder Vera is started in, and a bunfig.toml can run code.
+            autoloadDotenv: false,
+            autoloadBunfig: false,
+        },
         external: ["@img/sharp-*/sharp.node"],
         plugins: [{
             name: "opentui-release-path",

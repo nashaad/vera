@@ -25,7 +25,11 @@ That covers `cd`, `ps`, `du`, `which`, and `hostname -s`, and a read such as
 `cat "$FILE"` whose argument comes from a variable. A `for`, `while`, or
 `until` loop is judged by the commands inside it. `sed`, `find`, `rg`, `sort`,
 and `git` still go to review when an argument comes from a variable, because
-the variable could hold a flag that writes.
+the variable could hold a flag that writes. So do `rg`, `sort`, `git`, `cp` and
+`mv` when a bare `*` could expand to a file named like a flag, and `sed` with any
+glob that starts the word: write `./*` or put `--` first. `sed` is a read only
+when its script holds no command that writes a file or runs a program. `pnpm`
+and `cargo` always go to review, because they run programs the project names.
 
 After `cd`, relative paths are read from the new folder when the target starts
 with `/`, `~`, `./`, or `../`. For any other `cd`, such as `cd src` or `cd -`,
@@ -60,18 +64,39 @@ folder outside the workspace, is a write outside the workspace. Deleting a
 symlink is judged by what it points to. A target Vera cannot follow, such as a
 symlink loop, goes to review in auto and asks in ask.
 
-In readonly, ask, and auto, the file tools refuse to read a file named `.env`,
-`*.pem`, or `id_rsa`. A shell command that reads one by name gets the same
-refusal: `cat .env`, `cp ~/.ssh/id_rsa leak.txt` (the source, not the
-destination) and `cat < .env`, also inside `bash -c`. The check sees a name
-written in the command. The pattern of `grep`, `rg`, `sed`, `awk` and `jq` is
-not a file, so `rg .env docs` is not refused. A name built from a variable, a
-glob such as `cat .e*` or a recursive search such as `grep -r key .` is not seen; the sandbox's read
-fence covers those. Stopping a process this conversation started is always
-allowed.
+On Windows, opening a network share such as `//server/share/map.txt` signs you in
+to that server. A command or file tool that names a share outside the workspace
+goes to review in auto and asks in ask, and Vera does not look at the share
+first. The same applies to a file tool path Windows opens as a different file,
+such as `.env::$DATA`, `.env.` or `GIT~1`.
+
+In readonly, ask, and auto, the file tools refuse to read these secret files:
+
+- files named `.env`, `*.pem`, `id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519` (and
+  the `_sk` forms), `.netrc`, `_netrc`, `.git-credentials`, `.pgpass` or `.pypirc`
+- everything in a `.ssh`, `.gnupg`, `.aws` or `.config/gcloud` folder, except
+  `*.pub` files, `.aws/config`, and `config`, `known_hosts` and `authorized_keys`
+  in `.ssh`
+- `.kube/config`, `.docker/config.json` and `.config/gh/hosts.yml`
+
+Files such as `.env.example` and `.env.local` are not on the list. When the
+`grep` tool searches a folder it leaves the secret files out, in every mode; in
+full access, name the file to search it.
+
+A shell command that reads one by name gets the same refusal: `cat .env`,
+`cp ~/.ssh/id_rsa leak.txt` (the source, not the destination) and `cat < .env`,
+also inside `bash -c`. So does copying, moving or searching a whole folder that
+holds them, such as `cp -r ~/.ssh .`, `cp -r ~ backup` or `grep -r key ~/.aws`.
+Listing such a folder is allowed.
+
+The check sees a name written in the command, and reads `$HOME/` as `~/`. The
+pattern of `grep`, `rg`, `sed`, `awk` and `jq` is not a file, so `rg .env docs`
+is not refused. A name built from another variable, a glob such as `cat .e*` or
+a recursive search such as `grep -r key .` is not seen; the sandbox's read fence
+covers those. Stopping a process this conversation started is always allowed.
 
 In every mode, including full access, the file tools (`read`, `write`, `edit`
-and `grep`) refuse the selected Vera home's `machine/env` and `auth.json`, and
+and `grep`) refuse the selected Vera home's `machine/env`, `auth.json` and MCP logins, and
 tool output has their secret values replaced with `[redacted NAME]`. See
 [Secrets in tool results](runtime-and-worktrees.md#secrets-in-tool-results).
 
@@ -231,7 +256,7 @@ level: they can read the workspace, the read roots and the folders listed in
 Everything else about a root is unchanged. Writes, deletes and every other
 action under it follow the mode as before, and a root adds no write access. A
 rule that names a path still matches inside a root, so a deny on `~/.aws` still
-refuses a read there. The built-in refusal to read `.env`, `*.pem` and `id_rsa`
+refuses a read there. The built-in refusal to read secret files such as `.env`, `*.pem` and `id_rsa`
 still applies. A read root adds no write access to the [sandbox](sandbox.md);
 its folder is one of the folders commands may read under the fence.
 
@@ -397,8 +422,10 @@ script: the command inside is judged. These limits change only grants, saved
 answers and routine allows in ask and auto. Readonly judges a command by what
 it does, so a read stays allowed under them. The one exception is a variable
 that picks the program or code that runs: an assignment, `env` word or `for`
-loop naming `PATH`, `BASH_ENV`, `ENV`, `LD_*`, `DYLD_*` or `GIT_*`. Readonly
-refuses a command with one of those. `FOO=bar ls` stays allowed. Deny rules and
+loop naming `PATH`, `BASH_ENV`, `ENV`, `LD_*`, `DYLD_*` or `GIT_*`, or any
+variable other than a display one such as `LC_ALL` set for `git`, `npm`, `pip`,
+`rg` or a shell. Readonly refuses a command with one of those. `FOO=bar ls`
+stays allowed. Deny rules and
 allow rules in `permission_rules` apply as before.
 
 A prompt warns `Deleted files don't go to the Trash.` when the call includes a

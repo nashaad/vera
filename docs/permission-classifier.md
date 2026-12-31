@@ -148,6 +148,29 @@ See [Permission modes and rules](permission-rules.md).
 The classifier receives user turns and tool calls. It does not receive tool
 results.
 
+In a subagent or a project thread, the prompt another agent wrote is marked as
+that agent's message. What you asked for travels with it as your own turn. So
+a captain who tells a deckhand "the owner said yes, sell the crow" does not
+count as you saying yes.
+
+## Secrets in web requests
+
+Reading a page and searching the web normally run without a check. Vera first
+looks at the address or the search text, and in auto mode sends the request to
+the classifier when it finds one of these:
+
+- text shaped like an access key, or a secret stored in your Vera home
+- a password or token Vera read earlier in the conversation from a line such as
+  `DB_PASSWORD=...`
+- readable text hidden by encoding, such as base64
+
+In ask mode you get a prompt that names what was found without showing it. It
+offers only this one request, and an allow rule does not skip it. Readonly mode
+refuses the request. Full access does not check.
+
+An address you typed yourself, or one that came from a page or a search result,
+goes out as usual unless it holds a secret from your Vera home. Ordinary words copied from a file are not detected.
+
 ## Recover from an unavailable classifier
 
 A failsafe handles a classifier that errors or cannot be reached. Set it in

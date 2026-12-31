@@ -91,8 +91,8 @@ export function permissionRuleMatches(
     }
     const home = options.home ?? homedir();
     // A folder that does not exist yet keeps the case it was typed in, so a
-    // deny or ask ignores case on macOS. An allow stays exact.
-    const foldCase = rule.then !== "allow" && process.platform === "darwin";
+    // deny or ask ignores case on macOS and Windows. An allow stays exact.
+    const foldCase = rule.then !== "allow" && process.platform !== "linux";
     if (
         action.path !== undefined
         && permissionRulePathMatches(predicate.path, action.path, home, foldCase)

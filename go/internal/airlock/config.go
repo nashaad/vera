@@ -59,6 +59,11 @@ type Config struct {
 	ExtraCACerts []string `json:"extra_ca_certs,omitempty"`
 }
 
+// WSL gives all its distributions one network, so Airlock's block on outbound
+// traffic would also cut off the user's others. It can start Windows programs
+// too, which no firewall in the guest stops.
+var errWSL = errors.New("airlock: Airlock does not run on Windows yet, because WSL cannot isolate its network")
+
 var instanceName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
 
 // envKey allows conventional variable names only, so nothing odd reaches a
@@ -195,6 +200,7 @@ var PrivateHomeEntries = []string{
 func (c *Config) limaHome() string    { return filepath.Join(c.StateDir, "lima") }
 func (c *Config) runDir() string      { return filepath.Join(c.StateDir, "run") }
 func (c *Config) ProxySocket() string { return filepath.Join(c.runDir(), c.Name+".proxy.sock") }
+func (c *Config) servingFile() string { return filepath.Join(c.runDir(), c.Name+".serving.json") }
 func (c *Config) LeaseDir() string    { return filepath.Join(c.runDir(), c.Name+".leases") }
 func (c *Config) lendRecord() string  { return filepath.Join(c.StateDir, c.Name+".lends.json") }
 func (c *Config) instanceDir() string { return filepath.Join(c.limaHome(), c.Name) }

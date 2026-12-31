@@ -205,7 +205,8 @@ export function pathBasenameMatchesGlob(glob: string, path: string | undefined):
         return false;
     }
     const pattern = glob.split("*").map(escapeRegExpLiteral).join(".*");
-    return new RegExp(`^${pattern}$`).test(basename(path));
+    // macOS and Windows open `.ENV` for `.env`.
+    return new RegExp(`^${pattern}$`, process.platform === "linux" ? "" : "i").test(basename(path));
 }
 
 function escapeRegExpLiteral(segment: string): string {

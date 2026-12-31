@@ -331,3 +331,22 @@ test("@core the stored session record holds the redacted result", async () => {
         expect(JSON.stringify(sent)).not.toContain(value);
     }
 });
+
+test("@core MCP logins are refused by the file tools and redacted elsewhere", async () => {
+    const folder = join(home, "machine", "extension-data", "vera.mcp");
+    const tokens = join(folder, "tokens.json");
+    await mkdir(folder, { recursive: true });
+    await writeFile(tokens, JSON.stringify({
+        harbor: {
+            accessToken: "fake-mcp-access-0123",
+            refreshToken: "fake-mcp-refresh-0123",
+            tokenEndpoint: "https://harbor.example/token",
+        },
+    }));
+
+    expect(textOf(await run("read", { path: tokens }))).toStartWith("Refused: ");
+    expect(textOf(await run("grep", { path: root, pattern: "fake-mcp", output_mode: "content" })))
+        .not.toContain("tokens.json");
+    expect(redactSecrets("fake-mcp-access-0123 fake-mcp-refresh-0123 https://harbor.example/token"))
+        .toBe("[redacted harbor.accessToken] [redacted harbor.refreshToken] https://harbor.example/token");
+});

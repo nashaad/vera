@@ -178,6 +178,8 @@ import {
     type HostBoundary,
 } from "./host-boundary.ts";
 import { createSubagentEffectApplier } from "./subagent.ts";
+import { findOutgoingSecret, withOutgoingSecretCheck } from "./outgoing-secrets.ts";
+import { userWordsForDelegate } from "./review-transcript.ts";
 import {
     bashTargetPaths,
     type DecideToolPermissionOptions,
@@ -659,6 +661,7 @@ export async function runHeadlessLoop(
             ...(prompt.attachmentIds === undefined ? {} : { attachmentIds: prompt.attachmentIds }),
             ...(prompt.forwarded === undefined ? {} : { forwarded: { ...prompt.forwarded } }),
             ...(prompt.sourceAgentId === undefined ? {} : { sourceAgentId: prompt.sourceAgentId }),
+            ...(prompt.approvalUserText === undefined ? {} : { approvalUserText: prompt.approvalUserText }),
             ...(prompt.brief === undefined ? {} : { brief: { ...prompt.brief } }),
         }),
         removeQueuedPrompt: (id) => store.removeQueuedPrompt(id),
@@ -1273,6 +1276,9 @@ export async function runTurn(
                         ...(prompt.sourceAgentId === undefined
                             ? {}
                             : { sourceAgentId: prompt.sourceAgentId }),
+                        ...(prompt.approvalUserText === undefined
+                            ? {}
+                            : { approvalUserText: prompt.approvalUserText }),
                         ...(prompt.brief === undefined
                             ? {}
                             : { brief: { ...prompt.brief } }),
@@ -2333,6 +2339,9 @@ export async function runTurn(
                         ...(prompt.sourceAgentId === undefined
                             ? {}
                             : { sourceAgentId: prompt.sourceAgentId }),
+                        ...(prompt.approvalUserText === undefined
+                            ? {}
+                            : { approvalUserText: prompt.approvalUserText }),
                         ...(prompt.brief === undefined
                             ? {}
                             : { brief: { ...prompt.brief } }),
@@ -3312,7 +3321,7 @@ async function executePreparedTool(
             state.readPermissionGrants?.() ?? [],
             permissionOptions,
         );
-        const permission = state.clampPermissionMode === undefined
+        const modePermission = state.clampPermissionMode === undefined
             ? ownPermission
             : stricterToolPermission(
                 ownPermission,
@@ -3324,6 +3333,12 @@ async function executePreparedTool(
                     { ...permissionOptions, permissionPreferences: [] },
                 ),
             );
+        const permission = withOutgoingSecretCheck(
+            modePermission,
+            [approvalMode, state.clampPermissionMode ?? approvalMode]
+                .flatMap((name) => inspectPermissions(name, state.permissionModes)?.selected ?? []),
+            () => findOutgoingSecret(permissionContext.toolCall.input, state.messages),
+        );
         const scratchNote = scratchAlternativeNote(
             permission,
             state.scratchDir,
@@ -3377,9 +3392,7 @@ async function executePreparedTool(
                             workspace: state.toolRuntime.workspace,
                             reason: permission.reason,
                             pathFacts,
-                            transcript: state.readReviewTranscript === undefined
-                                ? state.messages
-                                : await state.readReviewTranscript(),
+                            transcript: await reviewTranscriptMessages(state),
                         },
                         signal,
                     );
@@ -3615,6 +3628,9 @@ async function executePreparedTool(
                 ...(state.unavailableTools === undefined
                     ? {}
                     : { unavailableTools: [...state.unavailableTools] }),
+                ...(execution.kind === "effect" && STARTS_DELEGATED_WORK.has(execution.effect.type)
+                    ? { userWords: userWordsForDelegate(await reviewTranscriptMessages(state)) }
+                    : {}),
             },
         );
     for (const substitution of applied.output.substitutions ?? []) {
@@ -4021,6 +4037,18 @@ function sameHookToolResult(
     right: Pick<HookToolResult, "content" | "isError">,
 ): boolean {
     return JSON.stringify(left) === JSON.stringify(right);
+}
+
+const STARTS_DELEGATED_WORK: ReadonlySet<ToolEffect["type"]> = new Set([
+    "spawn_subagent",
+    "spawn_async_subagent",
+    "message_subagent",
+]);
+
+async function reviewTranscriptMessages(state: RunTurnState): Promise<readonly ModelMessage[]> {
+    return state.readReviewTranscript === undefined
+        ? state.messages
+        : await state.readReviewTranscript();
 }
 
 async function applyToolExecution(

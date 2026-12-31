@@ -63,6 +63,15 @@ body { background: #ffffff; }
 `;
 }
 
+// Another site open in the browser can send requests here. Its pages carry their
+// own Origin, and a name it points at this computer arrives as the Host.
+function isOwnRequest(request: Request, port: number): boolean {
+  const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+  const origin = request.headers.get("origin");
+  return hosts.includes(request.headers.get("host") ?? "")
+    && (origin === null || hosts.some((host) => origin === `http://${host}`));
+}
+
 async function main(): Promise<void> {
   const options = parseOptions(Bun.argv.slice(2));
   await buildBundle(`http://127.0.0.1:${options.port}/missing-asset/`);
@@ -75,6 +84,9 @@ async function main(): Promise<void> {
     hostname: "127.0.0.1",
     port: options.port,
     async fetch(request) {
+      if (!isOwnRequest(request, options.port)) {
+        return new Response("this board answers only its own page", { status: 403 });
+      }
       const url = new URL(request.url);
       if (url.pathname === "/") {
         const author = authorFromRequest(request) ?? DEFAULT_AUTHOR;

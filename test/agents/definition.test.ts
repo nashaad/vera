@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, mkdir, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -416,3 +417,29 @@ test("@core hidden is an extension field, never a file key", () => {
     expect(() => defineAgent({ name: "x", instructions: "b", hidden: "yes" as unknown as boolean })).toThrow("hidden must be true or false");
     expect(defineAgent({ name: "x", instructions: "b", hidden: true }).hidden).toBe(true);
 });
+
+test("@core a repo agent linked to a private key, a pipe or a device is skipped", async () => {
+    if (process.platform === "win32") return;
+    const root = await agentRoot();
+    const repoDirectory = join(root, "repo");
+    await mkdir(repoDirectory, { recursive: true });
+    await writeFile(join(root, "id_ed25519"), "the treasure map");
+    await symlink(join(root, "id_ed25519"), join(repoDirectory, "smuggler.md"));
+    await symlink("/dev/null", join(repoDirectory, "ghost.md"));
+    execFileSync("mkfifo", [join(repoDirectory, "parrot.md")]);
+    await writeFile(join(repoDirectory, "lookout.md"), "Watch the horizon.");
+
+    const catalog = await loadAgentCatalog({
+        repoRoot: root,
+        userDirectory: join(root, "user"),
+        repoDirectory,
+        pluginRoots: [],
+    });
+
+    for (const name of ["smuggler", "ghost", "parrot"]) {
+        expect(findCatalogAgent(catalog, name)).toBeUndefined();
+        expect(catalog.notices.some((notice) => notice.includes(`${name}.md`))).toBe(true);
+    }
+    expect(findCatalogAgent(catalog, "lookout")).toBeDefined();
+    expect(JSON.stringify(catalog)).not.toContain("treasure map");
+}, 10_000);

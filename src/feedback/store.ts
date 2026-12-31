@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, openSync, closeSync, fstatSync, readSync, opendirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { constants, mkdirSync, mkdtempSync, openSync, closeSync, fstatSync, readSync, opendirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { arch, platform } from "node:os";
 import { validateImageBytes, IMAGE_ATTACHMENT_LIMITS } from "../attachments/image.ts";
@@ -44,7 +44,8 @@ export async function saveFeedback(home: string, input: FeedbackInput, write: ty
     }
     const images: { bytes: Buffer; extension: string }[] = [];
     for (const path of paths) {
-        const fd = openSync(path, "r");
+        // O_NONBLOCK keeps a named pipe from holding the open until something writes to it.
+        const fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
         let bytes: Buffer;
         try {
             const info = fstatSync(fd);

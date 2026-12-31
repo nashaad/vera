@@ -88,7 +88,8 @@ test("@core invalid search config reports defaults only when folders are skipped
     const root = mkdtempSync(join(tmpdir(), "crow-invalid-session-"));
     const home = join(root, "home");
     const veraHome = join(root, "vera-home");
-    const privateFolder = join(home, ".ssh");
+    const skippedByDefault = { darwin: "Library", win32: "AppData" } as Partial<Record<string, string>>;
+    const privateFolder = join(home, skippedByDefault[process.platform] ?? ".mozilla");
     const configPath = join(veraHome, "config.json");
     const oldHome = process.env.HOME;
     const oldVeraHome = process.env.VERA_HOME;

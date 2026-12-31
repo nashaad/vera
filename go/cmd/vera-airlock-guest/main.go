@@ -4,6 +4,7 @@
 //
 //	vera-airlock-guest shim --id ID -- PROGRAM ARGS...   (as the tool user, header on stdin)
 //	vera-airlock-guest relay --listen 127.0.0.1:3128 --socket PATH   (as root)
+//	vera-airlock-guest probe   (as any user; fails unless outbound traffic is blocked)
 package main
 
 import (
@@ -33,6 +34,11 @@ func main() {
 		_ = fs.String("id", "", "names the command, so the host can stop it")
 		_ = fs.Parse(os.Args[2:])
 		os.Exit(guest.Shim(fs.Args()))
+	case "probe":
+		if err := guest.ProbeEgress(); err != nil {
+			fmt.Fprintln(os.Stderr, "vera-airlock-guest:", err)
+			os.Exit(1)
+		}
 	case "version":
 		fmt.Println(version)
 	default:
@@ -41,7 +47,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: vera-airlock-guest shim|relay|version [flags]")
+	fmt.Fprintln(os.Stderr, "usage: vera-airlock-guest shim|relay|probe|version [flags]")
 	os.Exit(2)
 }
 

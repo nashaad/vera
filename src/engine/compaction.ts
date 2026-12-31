@@ -159,6 +159,9 @@ export function promptWords(message: UserMessage): UserMessage | undefined {
         ...(message.sourceAgentId === undefined
             ? {}
             : { sourceAgentId: message.sourceAgentId }),
+        ...(message.approvalUserText === undefined
+            ? {}
+            : { approvalUserText: message.approvalUserText }),
         ...(message.brief === undefined
             ? {}
             : { brief: { ...message.brief } }),

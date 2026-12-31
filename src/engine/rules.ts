@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { veraProfileDirectory } from "../profile-paths.ts";
 import { repoRulesDirectory } from "../repo-paths.ts";
@@ -186,6 +186,14 @@ async function loadRule(
             warnings.push({
                 scope,
                 message: `${displayPathFor(scope, name)} is larger than 128 KB, so it was skipped`,
+            });
+            return undefined;
+        }
+        const { isSecretFile } = await import("./secret-files.ts");
+        if (isSecretFile(await realpath(path))) {
+            warnings.push({
+                scope,
+                message: `${displayPathFor(scope, name)} links to a file that holds secrets, so it was skipped`,
             });
             return undefined;
         }

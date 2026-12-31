@@ -94,7 +94,14 @@ export interface ParsedBashScript {
     readonly substitutions: readonly string[];
     // A `${X@P}`, `${X@E}` or `${!X}` appears somewhere: the shell reads the
     // variable's contents as a prompt string, escape string or variable name.
+    // Also true for arithmetic over text the script supplies, because bash runs
+    // a `$(...)` found in an array subscript there, however it was quoted.
     readonly evaluatesVariables: boolean;
+    // A loop or a `${X:=word}` gives a variable text other than a number.
+    readonly suppliesText: boolean;
+    // The grammar could not read part of the script, so what bash runs may
+    // differ from the statements here.
+    readonly malformed: boolean;
 }
 
 const REDIRECT_OPERATORS = new Set<string>([
@@ -157,6 +164,8 @@ export function parseBashScript(source: string): ParsedBashScript {
             assignments: [],
             declares: false,
             evaluatesVariables: false,
+            suppliesText: false,
+            malformed: false,
         };
     }
 
@@ -166,12 +175,15 @@ export function parseBashScript(source: string): ParsedBashScript {
         collectCommands(statement, commands);
     }
     const substitutions = collectSubstitutions(root);
+    const supplied = suppliedVariables(root);
 
     return {
         statements,
         commands,
         substitutions,
-        evaluatesVariables: findEvaluatingExpansion(root),
+        evaluatesVariables: findEvaluatingExpansion(root) || findEvaluatingArithmetic(root, supplied),
+        suppliesText: supplied.size > 0,
+        malformed: root.hasError || misreadsScript(root),
         ...collectShellState(root),
     };
 }
@@ -330,6 +342,12 @@ function literalWord(node: SyntaxNode): string | undefined {
     if (node.type === "raw_string") {
         return node.text.slice(1, -1);
     }
+    if (node.type === "ansi_c_string" && !node.text.includes("\\")) {
+        return node.text.slice(2, -1);
+    }
+    if (node.type === "concatenation") {
+        return literalConcatenation(node);
+    }
     if (node.type !== "string") {
         return undefined;
     }
@@ -342,6 +360,23 @@ function literalWord(node: SyntaxNode): string | undefined {
     }
     // Inside double quotes a backslash escapes only these.
     return text.replace(/\\([$`"\\\n])/g, (_, next: string) => next === "\n" ? "" : next);
+}
+
+// `".e"nv` is one literal word. A brace may be a list the shell expands.
+function literalConcatenation(node: SyntaxNode): string | undefined {
+    let text = "";
+    let end = 0;
+    for (const child of childrenOf(node)) {
+        const value = child.type === "word" && /[{}]/.test(child.text)
+            ? undefined
+            : literalWord(child);
+        if (value === undefined || child.startIndex - node.startIndex !== end) {
+            return undefined;
+        }
+        text += value;
+        end = child.endIndex - node.startIndex;
+    }
+    return end === node.text.length ? text : undefined;
 }
 
 function convertRedirectedStatement(node: SyntaxNode): BashStatement {
@@ -518,16 +553,93 @@ function collectSubstitutions(root: SyntaxNode): string[] {
             node.type === "command_substitution"
             || node.type === "process_substitution"
         ) {
-            const inner = node.namedChild(0);
-            if (inner !== null) {
-                substitutions.push(inner.text);
-            }
+            substitutions.push(...substitutionBodies(node));
         } else if (node.type === "expansion" || isExpandingHeredoc(node)) {
             // The grammar leaves backticks here as plain text.
-            substitutions.push(...backtickBodies(node.text));
+            substitutions.push(
+                ...backtickBodies(node.text).flatMap((body) => unescapedBackticks(body, true)),
+            );
         }
     });
     return substitutions;
+}
+
+// Everything between the delimiters: a substitution can hold several statements.
+function substitutionBodies(node: SyntaxNode): readonly string[] {
+    const open = node.child(0)?.text ?? "";
+    const close = node.child(node.childCount - 1)?.text ?? "";
+    const text = node.text;
+    const body = text.slice(open.length, close === ")" || close === "`" ? -close.length : undefined);
+    if (body.trim().length === 0) {
+        return [];
+    }
+    return open === "`" ? unescapedBackticks(body, isQuoted(node)) : [body];
+}
+
+// Bash drops one backslash before `, $ and \ inside backticks, and before " too
+// when they sit in double quotes. Where that is unclear, both readings count.
+function unescapedBackticks(body: string, quoted: boolean): readonly string[] {
+    const plain = body.replace(/\\([$`\\])/g, "$1");
+    return quoted ? [...new Set([plain, body.replace(/\\([$`\\"])/g, "$1")])] : [plain];
+}
+
+function isQuoted(node: SyntaxNode): boolean {
+    for (let parent = node.parent; parent !== null; parent = parent.parent) {
+        if (parent.type === "string" || parent.type === "heredoc_body") return true;
+    }
+    return false;
+}
+
+const NUMERIC_LOOP_WORD = /^(?:-?\d+|\{-?\d+\.\.-?\d+(?:\.\.-?\d+)?\}|\$\(seq(?: -?\d+)+\))$/;
+// `${X:=word}` and `${X=word}` set X.
+const ASSIGNING_EXPANSION = /^\$\{([A-Za-z_]\w*):?=/;
+// `${X:offset}`; a `-`, `=`, `?` or `+` after the colon is another operator.
+const OFFSET_EXPANSION = /^\$\{[^:}]+:(?![-=?+])/;
+const ARITHMETIC_TEXT = /\$\(\(|\$\[|\$\{[^}]*[[:]/;
+
+function suppliedVariables(root: SyntaxNode): ReadonlySet<string> {
+    const supplied = new Set<string>();
+    walk(root, (node) => {
+        if (node.type === "for_statement") {
+            const values = fieldChildrenOf(node, "value");
+            if (values.length === 0 || values.some(({ text }) => !NUMERIC_LOOP_WORD.test(text))) {
+                supplied.add(node.childForFieldName("variable")?.text ?? "");
+            }
+        } else if (node.type === "expansion") {
+            const assigned = ASSIGNING_EXPANSION.exec(node.text)?.[1];
+            if (assigned !== undefined) supplied.add(assigned);
+        }
+    });
+    return supplied;
+}
+
+// Arithmetic evaluates a variable's text again, and a subscript in that text may
+// hold a command. Values from the environment are trusted; ones the script
+// supplies, positional parameters and command output are not.
+function findEvaluatingArithmetic(root: SyntaxNode, supplied: ReadonlySet<string>): boolean {
+    const contexts: string[] = [];
+    const reparsed: string[] = [];
+    walk(root, (node) => {
+        if (node.type === "arithmetic_expansion") {
+            contexts.push(node.text.replace(/^\$(?:\(\(|\[)/, ""));
+        } else if (node.type === "subscript") {
+            contexts.push(node.text.slice(node.text.indexOf("[") + 1));
+        } else if (node.type === "expansion") {
+            const offset = OFFSET_EXPANSION.exec(node.text)?.[0];
+            if (offset !== undefined) contexts.push(node.text.slice(offset.length));
+            reparsed.push(...backtickBodies(node.text));
+        } else if (isExpandingHeredoc(node)) {
+            reparsed.push(...backtickBodies(node.text));
+            contexts.push(...[...node.text.matchAll(/\$\(\((.*?)\)\)/gs)].map((match) => match[1]!));
+        }
+    });
+    if (supplied.size > 0 && reparsed.some((text) => ARITHMETIC_TEXT.test(text))) {
+        return true;
+    }
+    return contexts.some((text) =>
+        /['"`\\]|\$[\d@*({]/.test(text.replace(/\$\{#?[A-Za-z_]\w*\}/g, (match) => match.replace(/[${}#]/g, " ")))
+        || (text.match(/[A-Za-z_]\w*/g) ?? []).some((name) => supplied.has(name))
+    );
 }
 
 // `@P` expands the value as a prompt string, which runs a command
@@ -592,4 +704,101 @@ function walk(node: SyntaxNode, visit: (node: SyntaxNode) => void): void {
     for (const child of namedChildrenOf(node)) {
         walk(child, visit);
     }
+}
+
+// Places where the grammar reports no error but reads the text unlike bash, so
+// a command could run without appearing in the parsed script.
+function misreadsScript(root: SyntaxNode): boolean {
+    const source = (from: number, to?: number) =>
+        root.text.slice(from - root.startIndex, to === undefined ? undefined : to - root.startIndex);
+    let found = false;
+    walk(root, (node) => {
+        found ||= SINGLE_LINE_NODES.has(node.type) && hidesLineBreak(node)
+            || node.type === "for_statement" && hidesLineBreak(node, "value")
+            || node.type === "heredoc_redirect" && misreadsHeredoc(node, source(node.startIndex));
+    });
+    return found || hidesSubstitution(root);
+}
+
+const SINGLE_LINE_NODES = new Set(["command", "file_redirect", "herestring_redirect"]);
+
+// The grammar takes a line that starts with a backslash as more words of the
+// command before it.
+function hidesLineBreak(node: SyntaxNode, field?: string): boolean {
+    const children = field === undefined ? childrenOf(node) : fieldChildrenOf(node, field);
+    let end: number | undefined;
+    for (const child of children) {
+        const gap = end === undefined
+            ? ""
+            : node.text.slice(end - node.startIndex, child.startIndex - node.startIndex);
+        if (!/^(?:[ \t\r]|\\\r?\n)*$/.test(gap) || /^\s*\n/.test(child.text)) {
+            return true;
+        }
+        end = child.endIndex;
+    }
+    return false;
+}
+
+// True unless the body ends where bash ends it: at the first line that is the
+// delimiter alone. `text` runs from the operator to the end of the script.
+function misreadsHeredoc(node: SyntaxNode, text: string): boolean {
+    const parts = namedChildrenOf(node);
+    const start = parts.find((child) => child.type === "heredoc_start");
+    const close = parts.find((child) => child.type === "heredoc_end");
+    if (start === undefined || close === undefined) {
+        return true;
+    }
+    const unquoted = start.text.replace(/'[^']*'|"[^"]*"|\\./g, "");
+    const [opening = "", ...lines] = text.split("\n");
+    // Several here-documents on one line take their bodies in turn.
+    if (/[;&|()<>\s]/.test(unquoted) || /<</.test(opening.slice(2).replaceAll("<<<", ""))) {
+        return true;
+    }
+    const delimiter = start.text.replace(/['"\\]/g, "");
+    const end = lines.findIndex((line) =>
+        (text.startsWith("<<-") ? line.replace(/^\t+/, "") : line) === delimiter
+    );
+    const parsedEnd = text.slice(0, close.endIndex - node.startIndex).split("\n").length - 2;
+    return end === -1 || end !== parsedEnd;
+}
+
+const PARSED_SPANS = new Set(["command_substitution", "process_substitution", "arithmetic_expansion", "comment"]);
+
+// True when the text still opens a substitution once every one the grammar
+// found, and every quote that makes one literal, is blanked out.
+function hidesSubstitution(root: SyntaxNode): boolean {
+    const text = root.text.split("");
+    const blank = (node: SyntaxNode) => {
+        text.fill(" ", node.startIndex - root.startIndex, node.endIndex - root.startIndex);
+    };
+    const visit = (node: SyntaxNode, inExpansion: boolean) => {
+        const literal = node.type === "raw_string" || node.type === "ansi_c_string";
+        if (
+            PARSED_SPANS.has(node.type)
+            // Inside `"${x:-'...'}"` a single quote quotes nothing.
+            || (literal && !inExpansion)
+            || (node.type === "heredoc_body" && !isExpandingHeredoc(node))
+            || node.type === "heredoc_start"
+        ) {
+            blank(node);
+            return;
+        }
+        if (node.type === "expansion") {
+            // Backticks here are collected from the text; see collectSubstitutions.
+            const own = node.text;
+            for (const { index, 0: { length } } of own.matchAll(/\\[\s\S]|`(?:\\[\s\S]|[^`\\])*`/g)) {
+                text.fill(" ", node.startIndex - root.startIndex + index, node.startIndex - root.startIndex + index + length);
+            }
+        }
+        for (const child of namedChildrenOf(node)) {
+            visit(child, inExpansion || node.type === "expansion");
+        }
+        if (node.type === "expansion") {
+            const rest = text.slice(node.startIndex - root.startIndex, node.endIndex - root.startIndex).join("");
+            if (/[<>]\(/.test(rest)) hidden = true;
+        }
+    };
+    let hidden = false;
+    visit(root, false);
+    return hidden || /\$\(/.test(text.join("").replace(/\\[\s\S]/g, "  "));
 }

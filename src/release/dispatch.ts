@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { accessSync, constants } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { selectedVeraHome } from "../profile-paths.ts";
 import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
@@ -20,6 +20,7 @@ import {
     runningInstallPrefix,
 } from "./layout.ts";
 import { thisProcessBuildId } from "./stamp.ts";
+import { windowsReleaseSpawnSpec } from "./wrappers.ts";
 
 import { RetainedReleaseMissingError } from "./dispatch-error.ts";
 
@@ -150,7 +151,8 @@ async function execRetainedClient(
     env: NodeJS.ProcessEnv,
 ): Promise<number> {
     if (process.platform === "win32") {
-        return await waitForClient(spawn(clientPath, [join(clientPath, "..", "clients", "cli", "main.ts"), ...argv], {
+        const client = windowsReleaseSpawnSpec(dirname(clientPath), "cli", argv);
+        return await waitForClient(spawn(client.executable, client.args, {
             stdio: "inherit",
             env,
             ...backgroundWindowsSpawnOptions(),

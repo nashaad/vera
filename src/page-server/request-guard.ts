@@ -7,6 +7,8 @@ export const PAGE_SERVER_HOSTNAMES: readonly string[] = [
     "[::1]",
 ];
 
+const FRAME_DESTINATIONS: ReadonlySet<string> = new Set(["iframe", "frame", "embed", "object", "fencedframe"]);
+
 const SAFE_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
 
 export function refuseForeignRequest(
@@ -20,6 +22,11 @@ export function refuseForeignRequest(
             { status: 421 },
         );
     }
+    if (isFramedByAnotherSite(request)) {
+        return new Response("This server's pages cannot be shown inside another site.\n", {
+            status: 403,
+        });
+    }
     if (SAFE_METHODS.has(request.method)) {
         return undefined;
     }
@@ -30,6 +37,15 @@ export function refuseForeignRequest(
         });
     }
     return undefined;
+}
+
+// A site that shows a page in a hidden frame can get the user to click in it.
+// The desktop shows these pages in frames of its own, so Electron is let through.
+function isFramedByAnotherSite(request: Request): boolean {
+    const site = request.headers.get("sec-fetch-site");
+    if (site !== "cross-site" && site !== "same-site") return false;
+    if (/\bElectron\//.test(request.headers.get("user-agent") ?? "")) return false;
+    return FRAME_DESTINATIONS.has(request.headers.get("sec-fetch-dest") ?? "");
 }
 
 function isPageServerHost(host: string): boolean {

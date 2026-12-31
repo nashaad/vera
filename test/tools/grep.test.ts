@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -66,6 +66,33 @@ test("grep treats an empty path as the workspace", async () => {
         if (result.kind === "output") {
             expect(result.output).toContain("workspace-file.txt");
         }
+    } finally {
+        await rm(workspace, { recursive: true, force: true });
+    }
+});
+
+test("a folder search leaves out secret files; naming one searches it", async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "vera-grep-"));
+    try {
+        for (const name of [".env", "crow.pem", "id_rsa", "map.txt"]) {
+            await writeFile(join(workspace, name), "treasure\n");
+        }
+        for (const folder of [".ssh", ".aws"]) {
+            await mkdir(join(workspace, folder));
+            await writeFile(join(workspace, folder, "crow_key"), "treasure\n");
+        }
+        const search = (input: Readonly<Record<string, unknown>>) => grepTool.execute(
+            { pattern: "treasure", hidden: true, output_mode: "content", ...input },
+            new ToolRuntime(workspace),
+            new AbortController().signal,
+        );
+
+        const folder = await search({ path: "." });
+        expect(folder).toMatchObject({ output: expect.stringMatching(/^[^\n]*map\.txt:1:treasure$/) });
+        for (const glob of [".env", "*.pem", "id_*"]) {
+            expect(await search({ path: ".", glob })).toMatchObject({ output: "(no matches)" });
+        }
+        expect(await search({ path: "crow.pem" })).toMatchObject({ output: "1:treasure" });
     } finally {
         await rm(workspace, { recursive: true, force: true });
     }

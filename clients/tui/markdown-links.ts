@@ -12,6 +12,7 @@ import { Lexer } from "marked";
 import { fileURLToPath } from "node:url";
 
 import { isSupportedLink } from "../shared/link-policy.ts";
+import { linkToOpen } from "./runnable-file.ts";
 import { spawnUrl } from "../../src/url-opener.ts";
 import { TUI_MARKDOWN_REFERENCE_LIMIT, TUI_MARKDOWN_SCAN_LIMIT } from "./right-pane-documents.ts";
 
@@ -121,7 +122,7 @@ export function activateTuiLink(
 export function openTuiLink(url: string): void {
     if (!isSupportedTuiLink(url)) return;
 
-    spawnUrl(url);
+    spawnUrl(linkToOpen(url));
 }
 
 export function installTuiMarkdownLinkHandlers(

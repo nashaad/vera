@@ -290,7 +290,7 @@ async function gitCheck(
         ? timeout
         : AbortSignal.any([parentSignal, timeout]);
     try {
-        const child = Bun.spawn(["git", "-C", path, "--literal-pathspecs", ...args], {
+        const child = Bun.spawn(["git", "-C", path, "-c", "core.fsmonitor=false", "--literal-pathspecs", ...args], {
             ...backgroundWindowsSpawnOptions(),
             stdout: "ignore",
             stderr: "pipe",

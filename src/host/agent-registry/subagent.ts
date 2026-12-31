@@ -763,7 +763,7 @@ export async function spawnAsyncSubagent(reg: AgentRegistry, parentStore: Sessio
                 throw new Error(`Async subagent ${child.id} was not registered`);
             }
             try {
-                child.sendPrompt(effect.description);
+                child.sendPrompt(effect.description, false, undefined, undefined, undefined, context.userWords ?? "");
             } catch (error) {
                 child.close();
                 throw error;
@@ -843,7 +843,7 @@ export async function localMessageSubagent(reg: AgentRegistry, parentId: string,
             || (child.resumeAsyncQueueOnMessage === true
                 && child.agent.status === "idle" && child.agent.hasPendingTurn());
         try {
-            child.agent.sendPrompt(effect.message, releaseHeld);
+            child.agent.sendPrompt(effect.message, releaseHeld, undefined, undefined, undefined, effect.userWords ?? "");
         } catch (error) {
             if (error instanceof SessionBlockedError) {
                 return {

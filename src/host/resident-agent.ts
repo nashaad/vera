@@ -532,6 +532,7 @@ export class ResidentAgent {
         forwarded?: ForwardedPrompt,
         sourceAgentId?: string,
         brief?: ThreadBrief,
+        approvalUserText?: string,
     ): void {
         if (this.isClosed || this.terminalFailure !== undefined) {
             throw new ResidentAgentClosedError();
@@ -560,6 +561,7 @@ export class ResidentAgent {
                         ? {}
                         : { forwarded: { ...forwarded } }),
                     ...(sourceAgentId === undefined ? {} : { sourceAgentId }),
+                    ...(approvalUserText === undefined ? {} : { approvalUserText }),
                     ...(brief === undefined ? {} : { brief: { ...brief } }),
                     byProgram: true,
                 },
