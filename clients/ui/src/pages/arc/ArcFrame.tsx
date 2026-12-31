@@ -11,7 +11,7 @@ import { ArcNewTaskForm } from "./NewTaskForm.tsx";
 import { ArcRecordSheet } from "./ArcRecordSheet.tsx";
 import type { ArcTaskCreateSource } from "./create-source.ts";
 
-export type ArcTabId = "Home" | "Tasks" | "Projects" | "Queue" | "Todos";
+export type ArcTabId = "Home" | "Tasks" | "Epics" | "Projects" | "Queue" | "Todos";
 
 export interface ArcTab {
     readonly id: ArcTabId;
@@ -21,6 +21,7 @@ export interface ArcTab {
 export const ARC_TABS: readonly ArcTab[] = [
     { id: "Home", route: { kind: "arcHome" } },
     { id: "Tasks", route: { kind: "arcTasks" } },
+    { id: "Epics", route: { kind: "arcProjects", epics: true } },
     { id: "Projects", route: { kind: "arcProjects" } },
     { id: "Queue", route: { kind: "arcTasks", queue: true } },
     { id: "Todos", route: { kind: "arcTodos" } },
@@ -47,7 +48,7 @@ export interface ArcFrameProps {
 export function currentTabId(route: ArcListRoute): ArcTabId {
     if (route.kind === "arcHome") return "Home";
     if (route.kind === "arcTasks") return route.queue === true ? "Queue" : "Tasks";
-    if (route.kind === "arcProjects") return "Projects";
+    if (route.kind === "arcProjects") return route.epics === true ? "Epics" : "Projects";
     return "Todos";
 }
 
@@ -59,31 +60,35 @@ export function frameTier(width: number | undefined): FrameTier {
     return width > 356 ? "narrow" : "tiny";
 }
 
-const PAGE_COLUMN = 768;
+const PAGE_COLUMN = 1200;
 const PAGE_PADDING = 64;
 const PAGE_SCROLLBAR = 10;
 const PANE_PADDING = 32;
 
-// A full page draws the frame in the heading's 192-space column with 8-space padding and a 2.5-space scrollbar gutter.
+// A full page draws the frame in a 300-space column with 8-space padding and a 2.5-space scrollbar gutter.
 // The 4 spaces a side put that column back on the pane-width basis the thresholds below use.
 export function fullPageWidth(width: number): number {
     const column = Math.max(0, Math.min(width - PAGE_PADDING - PAGE_SCROLLBAR, PAGE_COLUMN));
     return column + PANE_PADDING;
 }
 
-// Narrowest pane width, in px, at which each part of the tab row still fits.
+// A part of the tab row leaves it at these pane widths, in px, and below. Each fits one pixel above its number
+// with the widest button and More label.
 export const ROW_WIDTHS = {
-    switchInRow: 716,
-    largeTabs: 591,
-    textButton: 512,
-    todosInRow: 414,
-    queueInRow: 356,
+    switchInRow: 756,
+    largeTabs: 638,
+    textButton: 560,
+    todosInRow: 466,
+    queueInRow: 418,
+    projectsInRow: 358,
 } as const;
 
 // Tabs that move into More, by how wide the pane is.
 export function tabsInMore(width: number | undefined): readonly ArcTabId[] {
     if (width === undefined || width > ROW_WIDTHS.todosInRow) return [];
-    return width > ROW_WIDTHS.queueInRow ? ["Todos"] : ["Todos", "Queue"];
+    if (width > ROW_WIDTHS.queueInRow) return ["Todos"];
+    if (width > ROW_WIDTHS.projectsInRow) return ["Todos", "Queue"];
+    return ["Todos", "Queue", "Projects"];
 }
 
 export interface RowLayout {

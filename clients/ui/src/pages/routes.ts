@@ -78,6 +78,8 @@ export interface ArcProjectsRoute {
     readonly kind: "arcProjects";
     readonly project?: number;
     readonly epic?: number;
+    // The Epics tab, or an epic opened from it. Without it the route is the Projects tab or a project opened from it.
+    readonly epics?: true;
 }
 
 export interface ArcTaskRoute {
@@ -168,7 +170,7 @@ export function sameTask(left: string, right: string): boolean {
 }
 
 export function sameRoute(left: Route, right: Route): boolean {
-    if (left.kind === "arcProjects") return right.kind === "arcProjects" && left.project === right.project && left.epic === right.epic;
+    if (left.kind === "arcProjects") return right.kind === "arcProjects" && left.project === right.project && left.epic === right.epic && left.epics === right.epics;
     if (left.kind === "arcTasks") return right.kind === "arcTasks" && left.recent === right.recent && left.savedFilterId === right.savedFilterId && left.queue === right.queue
         && JSON.stringify(left.criteria) === JSON.stringify(right.criteria) && left.scope?.project === right.scope?.project && left.scope?.epic === right.scope?.epic;
     if (left.kind === "arcTask") return right.kind === "arcTask" && sameTask(left.taskId, right.taskId);
@@ -235,6 +237,7 @@ export function routeTitle(route: Route, liveSession?: { readonly agentId: strin
     if (route.kind === "workspace") return folderName(route.folder);
     if (route.kind === "extension") return route.title;
     if (route.kind === "arcTasks" && route.queue === true) return "Queue";
+    if (route.kind === "arcProjects" && route.epics === true) return "Arc epics";
     if (route.kind === "plugin") return catalogListing(route.id)?.name ?? "Plugin";
     return PAGE_TITLES[route.kind];
 }

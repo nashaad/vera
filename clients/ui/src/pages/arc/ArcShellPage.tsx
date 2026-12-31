@@ -166,7 +166,7 @@ function ArcRoutes({ route, sources, openRow, onOpenTask, onOpenTasks, homeSetti
         }
         return <TasksView key={`${route.recent ?? "default"}/${route.scope?.project ?? ""}/${route.scope?.epic ?? ""}/${JSON.stringify(route.criteria ?? null)}`} scope={route.scope} criteria={route.criteria} onOpenTask={openRow} source={sources.savedFilters} arc={sources.arc} />;
     }
-    if (route.kind === "arcProjects" && catalog && sources.arc) return <CatalogPage key={`${route.project ?? ""}/${route.epic ?? ""}`} route={route} source={sources.arc} openTask={openRow} />;
+    if (route.kind === "arcProjects" && catalog && sources.arc) return <CatalogPage key={`${route.epics ? "epics" : ""}/${route.project ?? ""}/${route.epic ?? ""}`} route={route} source={sources.arc} openTask={openRow} />;
     if (route.kind === "arcProjects") return <Projects source={sources.arc} />;
     if (route.kind === "arcTodos") return <Todos source={sources.todos} />;
     if (route.kind === "arcTask") {
@@ -207,19 +207,33 @@ function ArcView({ openFromHome, savedFocus, ...page }: ArcViewProps) {
     </TaskViewNavigationContext.Provider>;
 }
 
-type ArcPageKey = ArcTabId | "Filtered tasks";
+type ArcPageKey = ArcTabId | "Filtered tasks" | "Epic from Epics" | "Project" | "Epic from project";
 
-// A filtered task list is apart from the plain one, so opening it leaves the plain one as it was.
+// A filtered task list, a project and an epic are each apart from the list they open from,
+// so opening one leaves that list as it was.
 function pageKey(route: ArcListRoute): ArcPageKey {
     const tab = currentTabId(route);
     if (route.kind === "arcTasks" && (route.savedFilterId !== undefined || route.criteria !== undefined || route.scope !== undefined)) return "Filtered tasks";
+    if (route.kind === "arcProjects" && route.epic !== undefined) return route.epics ? "Epic from Epics" : "Epic from project";
+    if (route.kind === "arcProjects" && route.project !== undefined) return "Project";
     return tab;
 }
+
+// Coming back to a page drops the ones opened from it, so opening them again reads them fresh.
+const pagesBelow: Partial<Record<ArcPageKey, readonly ArcPageKey[]>> = {
+    Epics: ["Epic from Epics"],
+    Projects: ["Project", "Epic from project"],
+    Project: ["Epic from project"],
+};
 
 // Every Arc page visited here stays mounted, so its filters and scroll position survive a visit to another tab.
 function useKeptRoutes(route: ArcListRoute | undefined): readonly (readonly [ArcPageKey, ArcListRoute])[] {
     const kept = useRef(new Map<ArcPageKey, ArcListRoute>());
-    if (route !== undefined) kept.current.set(pageKey(route), route);
+    if (route !== undefined) {
+        const page = pageKey(route);
+        for (const below of pagesBelow[page] ?? []) kept.current.delete(below);
+        kept.current.set(page, route);
+    }
     return [...kept.current];
 }
 
@@ -296,7 +310,7 @@ export function ArcShellPage({ route, onOpenTask, onOpenTasks, taskPreview, task
         on: homeSettings.settings.openInRightPane,
         toggle: () => homeSettings.update({ ...homeSettings.settings, openInRightPane: !homeSettings.settings.openInRightPane }),
     } : undefined;
-    const label = route.kind === "arcHome" ? "Home" : route.kind === "arcTasks" ? "Tasks" : route.kind === "arcProjects" ? "Projects"
+    const label = route.kind === "arcHome" ? "Home" : route.kind === "arcTasks" ? "Tasks" : route.kind === "arcProjects" ? (route.epics === true ? "Epics" : "Projects")
         : route.kind === "arcTodos" ? "Todos" : "Task";
     const listRoute = isArcListRoute(route) ? route : undefined;
     const pending = route.kind === "arcTask" ? "Task data is not loaded."

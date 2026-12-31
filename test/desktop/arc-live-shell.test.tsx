@@ -314,7 +314,7 @@ test("project and epic task links open scoped lists and All tasks clears the sco
     expect(visible()).toEqual([harbor.id, coast.id, crew.id].sort());
 });
 
-test("the project and epic pages name the Arc projects list in their breadcrumb and back button", async () => {
+test("the project and epic pages name the path they came from in their breadcrumb and back button", async () => {
     const ctx = await setup();
     const port = ctx.store.createProject({ name: "Port" });
     const survey = ctx.store.createEpic({ project: port.key, name: "Survey" });
@@ -324,13 +324,16 @@ test("the project and epic pages name the Arc projects list in their breadcrumb 
         </CatalogNavigation.Provider>);
         await ctx.settle();
     };
-    const crumb = () => Array.from(ctx.container.querySelectorAll('nav[aria-label="Breadcrumb"] button')).map((item) => item.textContent);
+    const crumb = () => Array.from(ctx.container.querySelectorAll('nav[aria-label="Breadcrumb"]')).at(-1)!.querySelectorAll("button").values().map((item) => item.textContent).toArray();
     await show({ kind: "arcProjects", project: port.key });
     expect(crumb()).toEqual(["Arc projects"]);
     await show({ kind: "arcProjects", project: port.key, epic: survey.key });
     expect(crumb()).toEqual(["Arc projects", "Port"]);
     const back = ctx.container.querySelector(".arc-back-projects");
-    expect(back?.textContent).toBe("Back to Arc projects");
+    expect(back?.textContent).toBe("Back to Port");
+    await show({ kind: "arcProjects", project: port.key, epic: survey.key, epics: true });
+    expect(crumb()).toEqual(["Arc epics"]);
+    expect(ctx.container.querySelectorAll(".arc-back-projects").item(ctx.container.querySelectorAll(".arc-back-projects").length - 1).textContent).toBe("Back to Epics");
 });
 
 test("@core desktop tasks assign, filter and clear full session IDs", async () => {
@@ -1883,4 +1886,256 @@ test("@core desktop All tasks returns focus to New task when the sheet is cancel
     expect(ctx.container.querySelector(".arc-create-form")).not.toBeNull();
     await act(async () => { button("Cancel").focus(); button("Cancel").click(); });
     expect(ctx.window.document.activeElement).toBe(newTask);
+});
+
+async function showCatalog(ctx: Awaited<ReturnType<typeof setup>>, route: Route, navigate: (next: Route) => void = () => {}) {
+    await ctx.renderNodes(<CatalogNavigation.Provider value={navigate}>
+        <ArcSourcesProvider sources={{ arc: ctx.source }}><ArcShellPage route={route} onOpenTask={() => {}} /></ArcSourcesProvider>
+    </CatalogNavigation.Provider>);
+    await ctx.settle();
+}
+
+async function typeInto(ctx: Awaited<ReturnType<typeof setup>>, input: HTMLInputElement, value: string) {
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(ctx.window.HTMLInputElement.prototype, "value")?.set?.call(input, value);
+        input.dispatchEvent(new ctx.window.Event("input", { bubbles: true }) as unknown as Event);
+    });
+    await act(async () => { await new Promise((done) => setTimeout(done, 220)); });
+    await ctx.settle();
+}
+
+function epicNames(container: HTMLElement): string[] {
+    return Array.from(shownPage(container).querySelectorAll("[data-arc-epic]")).map((row) => row.textContent ?? "");
+}
+
+test("the Epics tab searches epics by name and by project name, and clearing restores them", async () => {
+    const ctx = await setup();
+    const port = ctx.store.createProject({ name: "Port" });
+    const harbor = ctx.store.createProject({ name: "Harbor" });
+    ctx.store.createEpic({ project: port.key, name: "Survey" });
+    ctx.store.createEpic({ project: harbor.key, name: "Dock repairs" });
+    await showCatalog(ctx, { kind: "arcProjects", epics: true });
+    const search = shownPage(ctx.container).querySelector<HTMLInputElement>('input[aria-label="Search epics"]')!;
+    expect(search).not.toBeNull();
+    await typeInto(ctx, search, "port");
+    expect(epicNames(ctx.container).map((name) => name.includes("Survey"))).toEqual([true]);
+    await typeInto(ctx, search, "nothing like this");
+    expect(shownPage(ctx.container).querySelector(".arc-catalog-empty h3")?.textContent).toBe("No matching epics");
+    const clear = Array.from(shownPage(ctx.container).querySelectorAll("button")).find((button) => button.textContent === "Clear search")!;
+    await act(async () => { clear.click(); });
+    await act(async () => { await new Promise((done) => setTimeout(done, 220)); });
+    await ctx.settle();
+    expect(epicNames(ctx.container)).toHaveLength(2);
+});
+
+test("the Epics tab puts Show archived in the Display menu, next to the search", async () => {
+    const ctx = await setup();
+    const port = ctx.store.createProject({ name: "Port" });
+    const old = ctx.store.createEpic({ project: port.key, name: "Old survey" });
+    ctx.store.createEpic({ project: port.key, name: "New survey" });
+    await ctx.source.archiveEpic(old.key);
+    await showCatalog(ctx, { kind: "arcProjects", epics: true });
+    const search = shownPage(ctx.container).querySelector<HTMLInputElement>('input[aria-label="Search epics"]')!;
+    await typeInto(ctx, search, "survey");
+    expect(epicNames(ctx.container).map((name) => name.includes("New survey"))).toEqual([true]);
+    expect(shownPage(ctx.container).querySelector('.arc-work-toolbar > label:not(.search-field)')).toBeNull();
+    const archived = shownPage(ctx.container).querySelector<HTMLInputElement>('.arc-filter-menu input[type="checkbox"]')!;
+    await act(async () => { archived.click(); });
+    await act(async () => { await new Promise((done) => setTimeout(done, 220)); });
+    await ctx.settle();
+    expect(epicNames(ctx.container)).toHaveLength(2);
+});
+
+test("the Epics tab remembers its Order by choice and shows Created", async () => {
+    const ctx = await setup();
+    const port = ctx.store.createProject({ name: "Port" });
+    ctx.store.createEpic({ project: port.key, name: "Survey" });
+    await showCatalog(ctx, { kind: "arcProjects", epics: true });
+    expect(shownPage(ctx.container).querySelector('th[data-field="Created"]')).not.toBeNull();
+    const order = shownPage(ctx.container).querySelector<HTMLSelectElement>('.arc-filter-menu select')!;
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(ctx.window.HTMLSelectElement.prototype, "value")?.set?.call(order, "newest");
+        order.dispatchEvent(new ctx.window.Event("change", { bubbles: true }) as unknown as Event);
+    });
+    await ctx.settle();
+    expect(JSON.parse(ctx.window.localStorage.getItem("vera.arc.catalog.epics.display") ?? "{}").order).toBe("newest");
+});
+
+test("a project's page lists its archived epics when Show archived is on", async () => {
+    const ctx = await setup();
+    const port = ctx.store.createProject({ name: "Port" });
+    ctx.store.createEpic({ project: port.key, name: "Survey" });
+    ctx.store.archiveEpic(ctx.store.createEpic({ project: port.key, name: "Dredging" }).key);
+    await showCatalog(ctx, { kind: "arcProjects", project: port.key });
+    expect(shownPage(ctx.container).textContent).not.toContain("Dredging");
+    const archived = [...shownPage(ctx.container).querySelectorAll("label")].find((label) => label.textContent?.includes("Show archived"))!;
+    await act(async () => { archived.querySelector("input")!.click(); });
+    await ctx.settle();
+    expect(shownPage(ctx.container).textContent).toContain("Dredging");
+});
+
+test("the Epics tab's first fetch already uses the remembered order", async () => {
+    const ctx = await setup();
+    const port = ctx.store.createProject({ name: "Port" });
+    ctx.store.createEpic({ project: port.key, name: "Survey" });
+    ctx.window.localStorage.setItem("vera.arc.catalog.epics.display", JSON.stringify({ order: "newest" }));
+    const seen: unknown[] = [];
+    const listEpics = ctx.source.listEpics;
+    ctx.source.listEpics = (page, signal) => { seen.push(page.order); return listEpics(page, signal); };
+    await showCatalog(ctx, { kind: "arcProjects", epics: true });
+    await ctx.settle();
+    expect(seen[0]).toBe("newest");
+});
+
+test("the Projects tab's first fetch already uses the remembered order", async () => {
+    const ctx = await setup();
+    ctx.store.createProject({ name: "Port" });
+    ctx.window.localStorage.setItem("vera.arc.catalog.display", JSON.stringify({ order: "oldest" }));
+    const seen: unknown[] = [];
+    const listProjects = ctx.source.listProjects;
+    ctx.source.listProjects = (query, signal) => { seen.push(query.order); return listProjects(query, signal); };
+    await showCatalog(ctx, { kind: "arcProjects" });
+    await ctx.settle();
+    expect(seen[0]).toBe("oldest");
+});
+
+test("a Projects list saved before the Created column shows it once, and a later hide sticks", async () => {
+    const ctx = await setup();
+    ctx.store.createProject({ name: "Port" });
+    ctx.window.localStorage.setItem("vera.arc.catalog.display", JSON.stringify({ order: "name", layout: "list", columns: ["Status", "Epics", "Target", "Stored on"] }));
+    await showCatalog(ctx, { kind: "arcProjects" });
+    await ctx.settle();
+    expect(shownPage(ctx.container).querySelector('th[data-field="Created"]')).not.toBeNull();
+    const createdPill = () => [...ctx.container.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Properties"] button')].find((button) => button.textContent?.includes("Created"))!;
+    await act(async () => { createdPill().click(); });
+    await ctx.settle();
+    expect(JSON.parse(ctx.window.localStorage.getItem("vera.arc.catalog.display") ?? "{}").version).toBe(2);
+    expect(shownPage(ctx.container).querySelector('th[data-field="Created"]')).toBeNull();
+    expect(createdPill().getAttribute("aria-pressed")).toBe("false");
+    await showCatalog(ctx, { kind: "arcProjects" });
+    await ctx.settle();
+    expect(shownPage(ctx.container).querySelector('th[data-field="Created"]')).toBeNull();
+});
+
+test("the Epics tab says No epics yet when there are none and leaves the Projects list out", async () => {
+    const ctx = await setup();
+    await showCatalog(ctx, { kind: "arcProjects", epics: true });
+    expect(shownPage(ctx.container).querySelector(".arc-catalog-empty h3")?.textContent).toBe("No epics yet");
+});
+
+test("an epic opened from the Epics tab carries the Epics route so Back returns there", async () => {
+    const ctx = await setup();
+    const port = ctx.store.createProject({ name: "Port" });
+    const survey = ctx.store.createEpic({ project: port.key, name: "Survey" });
+    const visits: unknown[] = [];
+    await ctx.renderNodes(<CatalogNavigation.Provider value={(route) => visits.push(route)}>
+        <ArcSourcesProvider sources={{ arc: ctx.source }}><ArcShellPage route={{ kind: "arcProjects", epics: true }} onOpenTask={() => {}} /></ArcSourcesProvider>
+    </CatalogNavigation.Provider>);
+    await ctx.settle();
+    const row = shownPage(ctx.container).querySelector<HTMLElement>(`[data-arc-epic="${survey.key}"]`)!;
+    await act(async () => { row.querySelector("button")?.click(); });
+    expect(visits).toEqual([{ kind: "arcProjects", project: port.key, epic: survey.key, epics: true }]);
+});
+
+test("a new epic needs a project to be picked before it is created", async () => {
+    const ctx = await setup();
+    ctx.store.createProject({ name: "Port" });
+    await showCatalog(ctx, { kind: "arcProjects", epics: true });
+    const open = Array.from(ctx.container.querySelectorAll("button")).find((button) => button.textContent?.includes("New epic"))!;
+    await act(async () => { open.click(); });
+    await ctx.settle();
+    const name = ctx.container.querySelector<HTMLInputElement>('input[placeholder="Epic name"]')!;
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(ctx.window.HTMLInputElement.prototype, "value")?.set?.call(name, "Survey");
+        name.dispatchEvent(new ctx.window.Event("input", { bubbles: true }) as unknown as Event);
+    });
+    const create = Array.from(ctx.container.querySelectorAll("button")).find((button) => button.textContent === "Create epic")!;
+    await act(async () => { create.click(); });
+    await ctx.settle();
+    expect(ctx.container.querySelector('[role="alert"]')?.textContent).toBe("Choose a project for this epic.");
+});
+
+// Lets the catalog move itself between its lists and records, as the window does.
+function CatalogShell({ initial }: { readonly initial: Route }) {
+    const [route, setRoute] = useState<Route>(initial);
+    return <CatalogNavigation.Provider value={setRoute}>
+        <ArcShellPage route={route} visit={setRoute} onOpenTask={() => {}} />
+    </CatalogNavigation.Provider>;
+}
+
+async function browseCatalog(ctx: Awaited<ReturnType<typeof setup>>, initial: Route) {
+    await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}><CatalogShell initial={initial} /></ArcSourcesProvider>);
+    await ctx.settle();
+}
+
+function shownElement<T extends HTMLElement>(ctx: Awaited<ReturnType<typeof setup>>, selector: string): T {
+    return shownPage(ctx.container).querySelector<T>(selector)!;
+}
+
+function shownButton(ctx: Awaited<ReturnType<typeof setup>>, label: string): HTMLButtonElement {
+    return Array.from(ctx.container.querySelectorAll<HTMLButtonElement>("button"))
+        .find((button) => !button.closest("[hidden]") && button.textContent?.trim() === label)!;
+}
+
+// A click in happy-dom does not move focus, so focus first as a real click does.
+async function press(ctx: Awaited<ReturnType<typeof setup>>, button: HTMLElement) {
+    await act(async () => { button.focus(); button.click(); });
+    await ctx.settle();
+}
+
+test("Back to Epics keeps the search, Show archived and focus on the opened row", async () => {
+    const ctx = await setup();
+    const port = ctx.store.createProject({ name: "Port" });
+    const survey = ctx.store.createEpic({ project: port.key, name: "Survey" });
+    ctx.store.createEpic({ project: port.key, name: "Dredging" });
+    await browseCatalog(ctx, { kind: "arcProjects", epics: true });
+    await press(ctx, shownElement(ctx, '.arc-filter-menu input[type="checkbox"]'));
+    await typeInto(ctx, shownElement(ctx, 'input[aria-label="Search epics"]'), "surv");
+    await press(ctx, shownElement(ctx, `[data-arc-epic="${survey.key}"] button`));
+    await press(ctx, shownButton(ctx, "Back to Epics"));
+    expect(shownElement<HTMLInputElement>(ctx, 'input[aria-label="Search epics"]').value).toBe("surv");
+    expect(shownElement<HTMLInputElement>(ctx, '.arc-filter-menu input[type="checkbox"]').checked).toBe(true);
+    expect(epicNames(ctx.container)).toHaveLength(1);
+    expect(ctx.window.document.activeElement?.closest("[data-arc-epic]")?.getAttribute("data-arc-epic")).toBe(String(survey.key));
+});
+
+test("returning from a project page keeps the Projects search and focus on the opened project", async () => {
+    const ctx = await setup();
+    const port = ctx.store.createProject({ name: "Port" });
+    ctx.store.createProject({ name: "Harbor" });
+    await browseCatalog(ctx, { kind: "arcProjects" });
+    await typeInto(ctx, shownElement(ctx, 'input[aria-label="Search projects"]'), "port");
+    await press(ctx, shownElement(ctx, `[data-arc-project="${port.key}"] button`));
+    await press(ctx, shownButton(ctx, "Arc projects"));
+    expect(shownElement<HTMLInputElement>(ctx, 'input[aria-label="Search projects"]').value).toBe("port");
+    expect(ctx.window.document.activeElement?.closest("[data-arc-project]")?.getAttribute("data-arc-project")).toBe(String(port.key));
+});
+
+test("closing New epic and clearing a search put focus back", async () => {
+    const ctx = await setup();
+    ctx.store.createProject({ name: "Port" });
+    await browseCatalog(ctx, { kind: "arcProjects", epics: true });
+    const newEpic = shownButton(ctx, "New epic");
+    await press(ctx, newEpic);
+    await press(ctx, shownButton(ctx, "Cancel"));
+    expect(ctx.window.document.activeElement).toBe(newEpic);
+    const search = shownElement<HTMLInputElement>(ctx, 'input[aria-label="Search epics"]');
+    await typeInto(ctx, search, "nothing like this");
+    await press(ctx, shownButton(ctx, "Clear search"));
+    expect(ctx.window.document.activeElement).toBe(search);
+});
+
+test("saving and archiving an epic keep focus on its buttons", async () => {
+    const ctx = await setup();
+    const port = ctx.store.createProject({ name: "Port" });
+    const survey = ctx.store.createEpic({ project: port.key, name: "Survey" });
+    await browseCatalog(ctx, { kind: "arcProjects", project: port.key, epic: survey.key });
+    const edit = shownButton(ctx, "Edit epic");
+    await press(ctx, edit);
+    await press(ctx, shownButton(ctx, "Save"));
+    expect(ctx.window.document.activeElement).toBe(edit);
+    await press(ctx, shownButton(ctx, "Archive"));
+    expect(ctx.window.document.activeElement).toBe(shownButton(ctx, "Unarchive"));
+    await press(ctx, shownButton(ctx, "Unarchive"));
+    expect(ctx.window.document.activeElement).toBe(shownButton(ctx, "Archive"));
 });
