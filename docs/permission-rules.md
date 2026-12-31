@@ -30,6 +30,11 @@ the variable could hold a flag that writes. So do `rg`, `sort`, `git`, `cp` and
 glob that starts the word: write `./*` or put `--` first. `sed` is a read only
 when its script holds no command that writes a file or runs a program. `pnpm`
 and `cargo` always go to review, because they run programs the project names.
+`npm ls -r` is a read.
+
+These checks catch mistakes. A command can be written in ways they do not see.
+Protection against hostile code comes from isolation, such as the
+[sandbox](sandbox.md), which limits what a command may write and reach.
 
 After `cd`, relative paths are read from the new folder when the target starts
 with `/`, `~`, `./`, or `../`. For any other `cd`, such as `cd src` or `cd -`,
@@ -79,6 +84,9 @@ In readonly, ask, and auto, the file tools refuse to read these secret files:
   in `.ssh`
 - `.kube/config`, `.docker/config.json` and `.config/gh/hosts.yml`
 
+A link is judged by the file it leads to as well as by its own name, so
+`read notes.txt` is refused when `notes.txt` links to `~/.ssh/id_rsa`.
+
 Files such as `.env.example` and `.env.local` are not on the list. When the
 `grep` tool searches a folder it leaves the secret files out, in every mode; in
 full access, name the file to search it.
@@ -91,9 +99,22 @@ Listing such a folder is allowed.
 
 The check sees a name written in the command, and reads `$HOME/` as `~/`. The
 pattern of `grep`, `rg`, `sed`, `awk` and `jq` is not a file, so `rg .env docs`
-is not refused. A name built from another variable, a glob such as `cat .e*` or
-a recursive search such as `grep -r key .` is not seen; the sandbox's read fence
-covers those. Stopping a process this conversation started is always allowed.
+is not refused. A name built from another variable, a glob such as `cat .e*`, a
+link that a glob matches, a link inside a searched folder, a link read after a
+plain `cd docs`, or a secret file that a search such as `grep -r key .` comes
+across is not seen. The sandbox's read fence does not cover these inside the
+workspace: it only limits reads outside it. Stopping a process this conversation
+started is always allowed.
+
+Copying a `.env` file within the project asks you in ask and auto, in place of
+the refusal, and the prompt says that a secret file is being copied. Both ends
+must be in the workspace or another worktree of the same repository, the copy
+must keep the name `.env`, and neither end may be a link to somewhere else. The
+whole command must be one `cp`, with no flags other than `-f`, `-i`, `-n`, `-p`
+and `-v`, optionally after `mkdir` commands, with or without `-p`, joined by
+`&&` or a new line. A command with anything else in it, such as another command,
+an assignment, a redirect, a pipe or a substitution, is refused. The prompt
+offers no answer to remember. Readonly refuses the copy.
 
 In every mode, including full access, the file tools (`read`, `write`, `edit`
 and `grep`) refuse the selected Vera home's `machine/env`, `auth.json` and MCP logins, and
@@ -405,7 +426,9 @@ The same holds for these:
   a lowercase letter, such as `for f in a b`, is not a change. Only `COLUMNS`, `CI`, `FORCE_COLOR`, `LANG`, `LINES`, `NODE_ENV`,
   `NO_COLOR`, `RUST_BACKTRACE`, `TERM`, `TZ` and any `LC_*` name, set to a
   literal value before a command or after `env`, are accepted. Other names,
-  such as `FOO` or `PATH`, are not.
+  such as `FOO` or `PATH`, are not. `PAGER` and `GIT_PAGER` set to `cat` or to
+  nothing, and `DEBUG` set to nothing, `0`, `1`, `true` or `false`, are accepted
+  the same way.
 
 Backslashes are removed before flags and paths are checked. Backticks inside
 `${...}` and in a here-document with an unquoted delimiter are read as
@@ -424,7 +447,8 @@ it does, so a read stays allowed under them. The one exception is a variable
 that picks the program or code that runs: an assignment, `env` word or `for`
 loop naming `PATH`, `BASH_ENV`, `ENV`, `LD_*`, `DYLD_*` or `GIT_*`, or any
 variable other than a display one such as `LC_ALL` set for `git`, `npm`, `pip`,
-`rg` or a shell. Readonly refuses a command with one of those. `FOO=bar ls`
+`rg` or a shell. Readonly refuses a command with one of those. The `PAGER`,
+`GIT_PAGER` and `DEBUG` settings accepted above are not refused. `FOO=bar ls`
 stays allowed. Deny rules and
 allow rules in `permission_rules` apply as before.
 
