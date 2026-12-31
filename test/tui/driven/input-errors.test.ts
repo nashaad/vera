@@ -71,6 +71,10 @@ test("a submit whose handler throws shows the error in the transcript and logs i
         await session.waitForVisiblePane("Submit failed: the crow dropped the log");
         expect(events.filter((event) => event.type === "input_handler_failed"))
             .toMatchObject([{ source: "submit", error: { message: "the crow dropped the log" } }]);
+        const failure = events.find((event) => event.type === "input_handler_failed");
+        const { stack } = failure?.error as { stack?: string };
+        expect(stack).toContain("input-errors.test.ts");
+        expect(stack).not.toContain("the crow dropped the log");
     } finally { await session.close(); }
 }, 15_000);
 
