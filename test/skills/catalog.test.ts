@@ -114,6 +114,7 @@ test("bundled skills include guidance and explicit authoring", async () => {
         "create-agent",
         "create-skill",
         "vera-help",
+        "verify-ui",
     ]);
     const arc = findSkill(catalog, "arc");
     expect(arc?.scope).toBe("system");
@@ -221,6 +222,7 @@ test("a lone star disables every skill including bundled ones", async () => {
         "create-agent",
         "create-skill",
         "vera-help",
+        "verify-ui",
     ]);
 });
 
@@ -249,6 +251,7 @@ test("a repo's disabled_skills adds to the home list and covers every source", a
         "create-agent",
         "create-skill",
         "plunder",
+        "verify-ui",
     ]);
     expect(catalog.disabledSkills.map((skill) => skill.metadata.name)).toEqual([
         "deploy",
