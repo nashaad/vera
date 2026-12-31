@@ -1,4 +1,4 @@
-import { serializeError } from "../flight-recorder.ts";
+import { serializeErrorWithStack } from "../flight-recorder.ts";
 import { appendTuiError } from "../state.ts";
 import { renderState } from "./render-state.ts";
 import type { TuiRuntime } from "./runtime.ts";
@@ -29,12 +29,12 @@ export function guardInput<Args extends readonly unknown[]>(
 }
 
 export function reportInputFailure(rt: TuiRuntime, source: TuiInputSource, error: unknown): void {
-    const serialized = serializeError(error);
+    const serialized = serializeErrorWithStack(error);
     rt.flightRecorder?.record({ type: "input_handler_failed", source, error: serialized });
     try {
         rt.state = appendTuiError(rt.state, `${SOURCE_LABELS[source]} failed: ${serialized.message}`);
         renderState(rt);
     } catch (reportError) {
-        rt.flightRecorder?.record({ type: "input_failure_unreported", source, error: serializeError(reportError) });
+        rt.flightRecorder?.record({ type: "input_failure_unreported", source, error: serializeErrorWithStack(reportError) });
     }
 }
