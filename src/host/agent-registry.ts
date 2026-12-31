@@ -76,7 +76,11 @@ import { turnFinishedPayload } from "./agent-registry/turn-finished.ts";
 import { nameSessionOnFirstTurn } from "./titles/name-session.ts";
 import { changedSessionUpdate } from "./agent-registry/session-updated.ts";
 import type { InboxAdmissionCandidate, InboxAdmissionDecision } from "./inbox-delivery.ts";
-import { ImageAttachmentService, sessionAttachmentName } from "../attachments/service.ts";
+import {
+    ImageAttachmentService,
+    sessionAttachmentName,
+    readSessionImage,
+} from "../attachments/service.ts";
 import { type SkillCommandCatalog, type SkillInvocationDecision } from "../skills/commands.ts";
 import { skillFileRefusal } from "../skills/file-check.ts";
 import { startWorker, type WorkerHandle, type WorkerOutcome } from "./worker/handle.ts";
@@ -1106,6 +1110,7 @@ export class AgentRegistry {
             }),
             attachImage: (path, signal, sourcePath) =>
                 imageAttachments.attachFile(path, signal, sourcePath),
+            readImage: (attachmentId) => readSessionImage(store, attachmentId),
             onRunStateChanged: () => this.notifyRosterChanged(),
             deliveryAgentName: (deliveryId) => store.pendingDeliveries().find((delivery) => delivery.id === deliveryId)?.agentName,
             turnStartRefusal: () => this.blockRefusalFor(store.header.id) ?? this.options.turnStartRefusal?.(store.header.id)

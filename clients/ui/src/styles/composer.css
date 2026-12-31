@@ -181,6 +181,19 @@
     color: var(--vera-text-muted);
 }
 
+.chip-file[data-thumbnail="true"] {
+    height: calc(var(--vera-space) * 10);
+    padding-left: calc(var(--vera-space) * 1);
+}
+
+.chip-file .image-thumb img {
+    display: block;
+    width: calc(var(--vera-space) * 8);
+    height: calc(var(--vera-space) * 8);
+    object-fit: cover;
+    border-radius: var(--vera-radius);
+}
+
 .chip-file[data-attaching="true"] {
     color: var(--vera-text-disabled);
 }

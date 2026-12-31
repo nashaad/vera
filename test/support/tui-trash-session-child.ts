@@ -16,6 +16,8 @@ export interface TuiTrashSessionScenario {
 export function createTuiTrashSessionScenario(options: {
     readonly home: string;
     readonly trashBusy?: boolean;
+    /** The host's client total, before and after the trash. */
+    readonly connectedClients?: { readonly before: number; readonly after: number };
 }): TuiTrashSessionScenario {
     let trashed = "";
     let listCalls = 0;
@@ -39,16 +41,26 @@ export function createTuiTrashSessionScenario(options: {
         close(): void {},
     };
 
+    const listAgents = async () => {
+        listCalls += 1;
+        if (listCalls > 1) {
+            await Bun.sleep(300);
+        }
+        return [...sessions];
+    };
+    const counts = options.connectedClients;
+
     return {
         dependencies: {
             client,
-            listAgents: async () => {
-                listCalls += 1;
-                if (listCalls > 1) {
-                    await Bun.sleep(300);
-                }
-                return [...sessions];
-            },
+            listAgents,
+            ...(counts === undefined ? {} : {
+                listAgentsPage: async () => {
+                    const agents = await listAgents();
+                    const connectedClients = trashed === "" ? counts.before : counts.after;
+                    return { agents, connectedClients };
+                },
+            }),
             trashSession: async (sessionId) => {
                 if (options.trashBusy === true) {
                     return { status: "rejected", reason: "busy" };

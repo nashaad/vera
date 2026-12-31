@@ -36,7 +36,7 @@ import { ImageChips } from "./ImageChips.tsx";
 import { PageCaptureChip } from "./PageCaptureChip.tsx";
 import { PaneContextChips } from "./PaneContextChips.tsx";
 import { appendPaneContexts, usePaneOffers, type PaneTextContext } from "./usePaneOffers.ts";
-import { IMAGE_LIMIT, imageLabel, imageState, readyAttachments } from "./images.ts";
+import { attachedId, IMAGE_LIMIT, imageLabel, imageState, readyAttachments } from "./images.ts";
 import { appendPageCaptureText, subscribePageCaptures, type PageCapture } from "./page-captures.ts";
 import { freshRequestId, sendPrompt, type SentPrompt } from "./requests.ts";
 import { NO_ANSWER } from "./slash/run.ts";
@@ -609,6 +609,7 @@ export function SessionComposer({ bridge, agentId, contentId, pane = "main", pri
         label: imageLabel(image),
         name: image.name,
         attaching: imageState(image, watch.images).kind === "attaching",
+        image: { path: image.path, attachmentId: attachedId(image, watch.images) },
     })), ...fileChips];
 
     return (

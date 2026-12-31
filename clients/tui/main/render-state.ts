@@ -21,6 +21,8 @@ import { tuiTranscriptReusablePrefix, tuiTranscriptReusableTail } from "../trans
 import { transcriptEntryHasId } from "../transcript-entry-id.ts";
 import { workTabViewState } from "../work-tab.ts";
 import { workspaceSidebarViewState } from "../workspace-sidebar.ts";
+import { closeImageViewerIfSessionChanged, raiseImageViewer } from "./image-viewer.ts";
+import { syncComposerImages } from "./images.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import { StyledText, fg, type BoxRenderable, type MarkdownRenderable, type TextRenderable } from "@opentui/core";
 
@@ -33,6 +35,8 @@ export function renderState(rt: TuiRuntime): void {
     const configurationRequired = uiRequest !== undefined
         && isConfigurationRequiredUiRequestUpdate(uiRequest);
     rt.experimentalTuiHost.render();
+    closeImageViewerIfSessionChanged(rt);
+    syncComposerImages(rt);
 
     rt.placeholder.visible = rt.state.entries.length === 0
         && !isHomeClient(rt.client);
@@ -354,6 +358,7 @@ export function renderState(rt: TuiRuntime): void {
         || rt.secretPromptView.box.visible
         || rt.experimentalTuiHost.hasModal();
     rt.overlayScrim.visible = overlayVisible;
+    if (overlayVisible) raiseImageViewer(rt);
     const requestUsesRail = sessionRequestVisible
         && rt.workspaceSidebarView.surface.visible;
     const requestRailColumns = requestUsesRail

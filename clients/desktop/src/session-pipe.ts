@@ -3,6 +3,7 @@ import { isAbsolute } from "node:path";
 
 import {
     HOST_CAPABILITY_AGENT_HISTORY_PAGING,
+    HOST_CAPABILITY_AGENT_IMAGE_READ,
     HOST_CAPABILITY_AGENT_OVERVIEW,
     HOST_CAPABILITY_AGENT_REASONING_PROGRESS,
     HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED,
@@ -20,6 +21,7 @@ import { describeFailure } from "./host-pipe.ts";
 
 const MAX_REDIRECTS = 1;
 const CLOSED_BY_HOST = "The host closed this session.";
+const FRAME_TOO_LARGE = "The host sent a frame larger than this client accepts.";
 const MOVED_TWICE = "The host moved this session more than once.";
 const DETACH_LINE = `${JSON.stringify({ type: "detach" })}\n`;
 
@@ -121,14 +123,23 @@ export class SessionPipe {
             finished: false,
         };
         this.watchState = state;
-        let buffered = "";
+        // The chunks of the line that has not ended yet.
+        let parts: string[] = [];
+        let held = 0;
         let firstLine = true;
         socket.once("connect", () => {
             state.connected = true;
             socket.write(attachLine(agentId, this.hidesReasoning(), this.pane));
         });
         socket.on("data", (chunk: string) => {
-            buffered += chunk;
+            parts.push(chunk);
+            held += chunk.length;
+            // Joined only once a line ends, so an image reply is not searched again for every chunk of it.
+            if (!chunk.includes("\n")) {
+                if (held > MAX_FRAME_BYTES) this.finish(state, FRAME_TOO_LARGE);
+                return;
+            }
+            let buffered = parts.join("");
             for (;;) {
                 const newline = buffered.indexOf("\n");
                 if (newline === -1) break;
@@ -145,9 +156,9 @@ export class SessionPipe {
                 }
                 if (this.isCurrent(state)) this.emit({ type: "session_frame", pane: this.pane, agentId, text: line });
             }
-            if (buffered.length > MAX_FRAME_BYTES) {
-                this.finish(state, "The host sent a frame larger than this client accepts.");
-            }
+            parts = [buffered];
+            held = buffered.length;
+            if (held > MAX_FRAME_BYTES) this.finish(state, FRAME_TOO_LARGE);
         });
         socket.once("error", (error: NodeJS.ErrnoException) => this.finish(state, describeFailure(error)));
         socket.once("close", () => this.finish(state, CLOSED_BY_HOST));
@@ -181,6 +192,7 @@ export class SessionPipe {
 export function attachLine(agentId: string, hidesReasoning: boolean, pane: SessionPane = "main"): string {
     const capabilities = [
         HOST_CAPABILITY_AGENT_HISTORY_PAGING,
+        HOST_CAPABILITY_AGENT_IMAGE_READ,
         HOST_CAPABILITY_AGENT_OVERVIEW,
         HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED,
         HOST_CAPABILITY_SESSION_TITLE,

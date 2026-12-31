@@ -334,6 +334,34 @@ test("session trash rejection keeps the picker usable", async () => {
     }
 }, 15_000);
 
+test("the picker keeps the connected client count after trashing a conversation", async () => {
+    const home = mkdtempSync(join(tmpdir(), "vera-tui-trash-counts-"));
+    const scenario = createTuiTrashSessionScenario({ home, connectedClients: { before: 3, after: 2 } });
+    const session = await startTuiTestSession({
+        home,
+        width: 100,
+        height: 30,
+        dependencies: () => scenario.dependencies,
+    });
+
+    try {
+        await session.waitForVisiblePane("Start a conversation");
+        session.sendText("/resume");
+        session.sendKey("Enter");
+        await session.waitForVisiblePane("3 clients connected");
+        session.sendKey("DC");
+        await session.waitForVisiblePane("Move conversation to Trash?");
+        session.sendText("1");
+        await session.waitForVisiblePane("2 clients connected");
+        session.sendKey("Escape");
+        session.sendKey("C-c");
+        session.sendKey("C-c");
+        await session.waitForSessionExit();
+    } finally {
+        await session.close();
+    }
+}, 15_000);
+
 test("resume picker headings are plain text so the accent only marks the cursor", async () => {
     const home = mkdtempSync(join(tmpdir(), "vera-tui-resume-heading-"));
     const scenario = createTuiResumeScenario({ home });

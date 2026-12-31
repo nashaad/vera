@@ -29,6 +29,7 @@ import type { StopWaitEvent } from "../stop-when-idle.ts";
 import type { PendingWorkerRecord, RecoverableWorker, WorkerRecord, WorkerRecordScan } from "./worker-record.ts";
 import { occupiedWorkerSockets, socketOccupied, verifiedWorkerHello, type WorkerSocket } from "./worker-sockets.ts";
 import { requestHostIdentity } from "../protocol.ts";
+import { withAttachedClients } from "../interactive-attachments.ts";
 import { recoverPoolCrashedTurns } from "./crash-scan.ts";
 import type { CrashSessionPath } from "./worker-crash-scan.ts";
 import type { RestartLedger } from "./restart-ledger.ts";
@@ -356,11 +357,18 @@ export function prepareProcessWorker(options: ProcessWorkerOptions, dependencies
             onChange();
         });
     };
-    const stopSnapshots = routed.snapshots.onChanged(() => {
-        const value = { summaries: routed.snapshots.list(), workIndex: routed.snapshots.workIndex() };
+    const publishSnapshot = (): void => {
+        const summaries = withAttachedClients(routed.snapshots.list(), routed.attachments.counts());
+        const value = { summaries, workIndex: routed.snapshots.workIndex() };
         for (const summary of value.summaries) knownSessions.add(summary.id);
         ControlPeer.broadcastEvent(slots.flatMap((slot) => slot.peer === undefined ? [] : [slot.peer]), "snapshot", value);
-    });
+    };
+    const stopSnapshotChanges = routed.snapshots.onChanged(publishSnapshot);
+    const stopCountChanges = routed.attachments.onCountsChanged(publishSnapshot);
+    const stopSnapshots = (): void => {
+        stopSnapshotChanges();
+        stopCountChanges();
+    };
     const childOptions = processWorkerStartOptions(
         options.hostOptions,
         options.sessionOptions,

@@ -65,7 +65,15 @@ export async function loadTuiImagePreview(
     maxColumns: number,
     maxRows: number,
 ): Promise<TuiImagePreview> {
-    const bytes = await readTuiImageBytes(path);
+    return renderTuiImagePreview(renderer, await readTuiImageBytes(path), maxColumns, maxRows);
+}
+
+export async function renderTuiImagePreview(
+    renderer: CliRenderer,
+    bytes: Buffer,
+    maxColumns: number,
+    maxRows: number,
+): Promise<TuiImagePreview> {
     let metadata;
     try {
         metadata = await inspectImageMetadataWithSharp(bytes);

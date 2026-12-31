@@ -5,6 +5,7 @@ import type {
 import {
     IMAGE_ATTACHMENT_LIMITS,
     validateImageBytes,
+    type ImageMediaType,
     type ImageValidationLimits,
     type InspectImageBytes,
 } from "./image.ts";
@@ -168,6 +169,36 @@ export async function readSessionImageContent(
         mediaType: attachment.mediaType,
         data: await new AttachmentStore(session.path).readImage(attachment),
     };
+}
+
+export type ImageReadFailureReason =
+    | "not_found"
+    | "missing_file"
+    | "too_large"
+    | "unavailable";
+
+export type ImageReadResult =
+    | { readonly kind: "image"; readonly mediaType: ImageMediaType; readonly data: Uint8Array }
+    | { readonly kind: ImageReadFailureReason };
+
+// For clients that draw an image. Every failure is a result, never a throw.
+export async function readSessionImage(
+    session: SessionStore,
+    attachmentId: string,
+    maxBytes: number = IMAGE_ATTACHMENT_LIMITS.maxBytes,
+): Promise<ImageReadResult> {
+    try {
+        const attachment = session.attachmentRecords().find(
+            (candidate) => candidate.id === attachmentId,
+        );
+        if (attachment === undefined) return { kind: "not_found" };
+        if (attachment.bytes > maxBytes) return { kind: "too_large" };
+        const data = await new AttachmentStore(session.path).readImage(attachment);
+        return { kind: "image", mediaType: attachment.mediaType, data };
+    } catch (error) {
+        const missing = error instanceof Error && "code" in error && error.code === "ENOENT";
+        return { kind: missing ? "missing_file" : "unavailable" };
+    }
 }
 
 export const OMITTED_IMAGE_TEXT =

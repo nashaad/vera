@@ -3101,6 +3101,7 @@ test("TUI history and live prompts show attached images", () => {
         kind: "user",
         text: "compare",
         attachments: ["attached image", "attached image"],
+        attachmentIds: ["one.png", "two.png"],
     }]);
 
     state = applyAgentUpdate(state, {
@@ -3113,6 +3114,7 @@ test("TUI history and live prompts show attached images", () => {
         kind: "user",
         text: "new image",
         attachments: ["attached image"],
+        attachmentIds: ["three.png"],
     });
 });
 
@@ -3130,6 +3132,7 @@ test("a named attachment is shown by its file name", () => {
         kind: "user",
         text: "look",
         attachments: ["Screenshot at 11.08.54 AM.png", "attached image"],
+        attachmentIds: ["named-id", "unnamed-id"],
     });
 });
 
@@ -3144,6 +3147,7 @@ test("an image sent with no prose still carries its file name", () => {
         kind: "user",
         text: "",
         attachments: ["diagram.png"],
+        attachmentIds: ["named-id"],
     });
 });
 
