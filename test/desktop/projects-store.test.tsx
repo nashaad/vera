@@ -5,16 +5,15 @@ import { act } from "react";
 import type { ProjectListCursor, ProjectRequestName, ProjectsResult, ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
 import {
     canShowMoreProjects,
-    collapseProjects,
     ensurePinnedProjects,
     loadProjects,
     pinnedProjectList,
     PROJECT_EVENT_RELOAD_MS,
     PROJECT_RELOAD_DEBOUNCE_MS,
     reloadProjects,
-    reloadProjectsOnExpand,
     refreshPinnedProject,
     requestProjectSessionReload,
+    releaseExtraProjectPages,
     requestProjectsReload,
     resetProjects,
     showMoreProjects,
@@ -279,7 +278,7 @@ test("a reset during a read drops the answer", async () => {
     expect(view.state().projects).toEqual([]);
 });
 
-test("collapsing drops appended pages but keeps pinned summaries", async () => {
+test("releasing extra pages drops appended pages but keeps pinned summaries", async () => {
     const cursor: ProjectListCursor = { updated_at: 1, id: "project-1" };
     const firstPage = Array.from({ length: 50 }, (_, index) => summary(index + 1));
     const bridge: Bridge = async (name, payload) => {
@@ -295,7 +294,7 @@ test("collapsing drops appended pages but keeps pinned summaries", async () => {
     expect(view.state().pagesLoaded).toBe(2);
     expect(view.state().pinnedProjects.get("project-55")?.title).toBe("Project 55");
 
-    await act(async () => collapseProjects());
+    await act(async () => releaseExtraProjectPages(undefined));
     expect(view.state().status).toBe("ready");
     expect(view.state().projects).toHaveLength(50);
     expect(view.state().projects.some((project) => project.id === "project-51")).toBe(false);
@@ -306,7 +305,25 @@ test("collapsing drops appended pages but keeps pinned summaries", async () => {
         .toEqual(["project-55"]);
 });
 
-test("collapsing during Show more drops the late page", async () => {
+test("releasing extra pages keeps the open project and a pinned one from a later page by id", async () => {
+    const cursor: ProjectListCursor = { updated_at: 1, id: "project-1" };
+    const firstPage = Array.from({ length: 50 }, (_, index) => summary(index + 1));
+    const later = [summary(51), summary(52), summary(53)];
+    const bridge: Bridge = async (_name, payload) => payload.cursor === undefined
+        ? page(firstPage, 53, cursor)
+        : page(later, 53, null);
+    const view = await withMount(bridge);
+    await act(async () => showMoreProjects());
+    await flush();
+    await act(async () => ensurePinnedProjects(["project-52"]));
+    await flush();
+
+    await act(async () => releaseExtraProjectPages("project-51"));
+    expect(view.state().projects).toHaveLength(50);
+    expect([...view.state().pinnedProjects.keys()].sort()).toEqual(["project-51", "project-52"]);
+});
+
+test("releasing extra pages during Show more drops the late page", async () => {
     const cursor: ProjectListCursor = { updated_at: 1, id: "project-1" };
     let answer: ((value: ProjectsResult<unknown>) => void) | undefined;
     const bridge: Bridge = async (_name, payload) => {
@@ -317,7 +334,7 @@ test("collapsing during Show more drops the late page", async () => {
     await act(async () => showMoreProjects());
     expect(view.state().loadingMore).toBe(true);
 
-    await act(async () => collapseProjects());
+    await act(async () => releaseExtraProjectPages(undefined));
     expect(view.state().pagesLoaded).toBe(1);
     await act(async () => {
         answer?.(page([summary(51)], 51, null));
@@ -506,80 +523,33 @@ test("a reload requested during a reload runs once after it", async () => {
     expect(view.state().status).toBe("ready");
 });
 
-test("a collapse during reload clears the guard, then the next reload and Show more run", async () => {
+test("releasing extra pages during a reload drops the late answer and reloads the first page", async () => {
     const cursor: ProjectListCursor = { updated_at: 1, id: "project-1" };
     const pending: Array<(value: ProjectsResult<unknown>) => void> = [];
     let lists = 0;
     const bridge: Bridge = async (_name, payload) => {
         lists += 1;
-        if (lists === 1) return page([summary(1)], 3, cursor);
-        if (lists === 2) return new Promise((resolve) => { pending.push(resolve); });
-        if (payload.cursor !== undefined) return page([summary(3)], 3, null);
-        return page([summary(1), summary(2)], 3, cursor);
+        if (lists === 3) return new Promise((resolve) => { pending.push(resolve); });
+        if (payload.cursor !== undefined) return page([summary(2)], 2, null);
+        return page([summary(1)], 2, cursor);
     };
     const view = await withMount(bridge);
-    expect(view.state().status).toBe("ready");
+    await act(async () => showMoreProjects());
+    await flush();
+    expect(view.state().pagesLoaded).toBe(2);
 
     await act(async () => reloadProjects());
     await flush();
     expect(pending).toHaveLength(1);
-
-    await act(async () => collapseProjects());
+    await act(async () => releaseExtraProjectPages(undefined));
+    await flush(10);
     await act(async () => {
-        pending[0]!(page([summary(1)], 3, cursor));
+        pending[0]!(page([summary(9)], 2, null));
         await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    await act(async () => reloadProjectsOnExpand());
-    await flush(10);
-    expect(lists).toBe(3);
-
-    await act(async () => showMoreProjects());
-    await flush(10);
-    expect(lists).toBe(4);
-    expect(view.state().pagesLoaded).toBe(2);
-    expect(view.state().projects.map((project) => project.id)).toEqual(["project-1", "project-2", "project-3"]);
-});
-
-test("a collapse that cancels a reload reloads when the group opens again", async () => {
-    let lists = 0;
-    const bridge: Bridge = async () => {
-        lists += 1;
-        return page([summary(1)], 1, null);
-    };
-    const view = await withMount(bridge);
-    expect(lists).toBe(1);
-
-    requestProjectsReload();
-    await act(async () => collapseProjects());
-    await act(async () => reloadProjectsOnExpand());
-    await flush(10);
-    expect(lists).toBe(2);
     expect(view.state().pagesLoaded).toBe(1);
-});
-
-test("a collapse cancels a pending project-session reload and reloads when the group opens again", async () => {
-    let calls = 0;
-    const bridge: Bridge = async () => {
-        calls += 1;
-        return page([summary(1)], 1, null);
-    };
-    const view = await withMount(bridge);
-    expect(calls).toBe(1);
-
-    jest.useFakeTimers();
-    try {
-        requestProjectSessionReload();
-        await act(async () => collapseProjects());
-        await advance(PROJECT_EVENT_RELOAD_MS);
-        expect(calls).toBe(1);
-
-        await act(async () => reloadProjectsOnExpand());
-        await advance(0);
-        expect(calls).toBe(2);
-        expect(view.state().pagesLoaded).toBe(1);
-    } finally {
-        jest.useRealTimers();
-    }
+    expect(view.state().projects.map((project) => project.id)).toEqual(["project-1"]);
+    expect(lists).toBe(4);
 });
 
 test("pinned project reads stop at MAX_PINS", async () => {
@@ -596,6 +566,17 @@ test("pinned project reads stop at MAX_PINS", async () => {
     await act(async () => ensurePinnedProjects(ids));
     await flush(20);
     expect(requested).toEqual(ids.slice(-MAX_PINS));
+});
+
+test("the open project is read beside a full set of pins without dropping one", async () => {
+    const bridge: Bridge = async (name, payload) => name === "get"
+        ? { ok: true, value: record(payload.id as string, "Project") }
+        : page([], 0, null);
+    const pins = Array.from({ length: MAX_PINS }, (_, index) => `project-${index}`);
+    const view = await withMount(bridge);
+    await act(async () => ensurePinnedProjects(pins, "project-open"));
+    await flush(20);
+    expect([...view.state().pinnedProjects.keys()].sort()).toEqual([...pins, "project-open"].sort());
 });
 
 test("pinnedProjectList keeps only the newest MAX_PINS ids", () => {

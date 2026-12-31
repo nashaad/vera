@@ -141,39 +141,18 @@ async function sidebarWindow(run: (sidebar: SidebarWindow) => Promise<void>): Pr
     }
 }
 
-// A fold button's label says what a click does, so "Expand" means the row is closed.
-const pinnedFold = "Crow chart threads";
+// A fold button's label says what a click does, so "Expand" means the group is closed.
 const fold = (sidebar: SidebarWindow, name: string) => sidebar.expanded(`Collapse ${name}`) != null ? "open"
     : sidebar.expanded(`Expand ${name}`) != null ? "closed" : "missing";
-const projectFold = (sidebar: SidebarWindow, title: string) => fold(sidebar, `${title} threads`);
-
-test("@core a collapsed pinned project stays collapsed when the window opens again", async () => {
-    await sidebarWindow(async (sidebar) => {
-        expect(projectFold(sidebar, "Crow chart")).toBe("open");
-        await sidebar.click(`Collapse ${pinnedFold}`);
-        expect(projectFold(sidebar, "Crow chart")).toBe("closed");
-
-        await sidebar.reopen();
-        expect(projectFold(sidebar, "Crow chart")).toBe("closed");
-        expect(projectFold(sidebar, "Otter log")).toBe("closed");
-
-        await sidebar.click("Expand Otter log threads");
-        await sidebar.reopen();
-        expect(projectFold(sidebar, "Crow chart")).toBe("closed");
-        expect(projectFold(sidebar, "Otter log")).toBe("open");
-    });
-});
 
 test("sidebar groups keep their folds when the window opens again", async () => {
     await sidebarWindow(async (sidebar) => {
         await sidebar.click("Collapse Chats");
         await sidebar.click("Expand Archived");
-        await sidebar.click("Collapse Projects");
 
         await sidebar.reopen();
         expect(fold(sidebar, "Chats")).toBe("closed");
         expect(fold(sidebar, "Archived")).toBe("open");
-        expect(fold(sidebar, "Projects")).toBe("closed");
     });
 });
 
@@ -190,7 +169,7 @@ test("an opened Archived group survives a launch that has not loaded an archived
 });
 
 test("resetting the layout keeps sidebar folds", () => {
-    const folds = { expandedProjects: [PINNED.id], projectsCollapsed: true, closedSections: ["chats"] };
+    const folds = { closedSections: ["chats"] };
     const reset = reduceLayout({ ...defaultLayout(), sidebarFolds: folds }, { type: "resetLayout" }, new ContributionRegistry().snapshot());
     expect(reset.sidebarFolds).toEqual(folds);
 });

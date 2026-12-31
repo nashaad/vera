@@ -82,7 +82,7 @@ export function parsePaneRoute(value: unknown): PaneRoute | undefined {
             break;
         }
         case "arcHome":
-        case "search": case "work": case "customize": case "settings": case "devices":
+        case "search": case "projects": case "work": case "customize": case "settings": case "devices":
         case "tour": case "coverage": case "arcTodos":
             break;
         default:

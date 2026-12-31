@@ -55,17 +55,54 @@ export async function resolveRealTarget(
     return current;
 }
 
+// How many paths are looked up at once.
+const LOOKUPS_AT_ONCE = 32;
+
+type FolderLookups = Map<string, Promise<string | undefined>>;
+
 export async function resolveRealTargets(
     requestedPaths: readonly string[],
 ): Promise<ReadonlyMap<string, string>> {
+    const requested = [...new Set(requestedPaths)];
+    const folders: FolderLookups = new Map();
     const resolved = new Map<string, string>();
-    for (const requested of new Set(requestedPaths)) {
-        const real = await resolveRealTarget(requested);
-        if (real !== undefined) {
-            resolved.set(requested, real);
-        }
+    for (let start = 0; start < requested.length; start += LOOKUPS_AT_ONCE) {
+        await Promise.all(
+            requested.slice(start, start + LOOKUPS_AT_ONCE).map(async (path) => {
+                const real = await resolveInFolder(path, folders);
+                if (real !== undefined) {
+                    resolved.set(path, real);
+                }
+            }),
+        );
     }
     return resolved;
+}
+
+// Gives what `resolveRealTarget` gives, walking each folder only once for all
+// the paths in it. Anything but a plain name in a resolved folder is walked whole.
+async function resolveInFolder(path: string, folders: FolderLookups): Promise<string | undefined> {
+    const cut = path.lastIndexOf(sep);
+    const folder = path.slice(0, cut) || sep;
+    const name = path.slice(cut + 1);
+    if (!isAbsolute(path) || namesNetworkShare(path) || ["", ".", ".."].includes(name)) {
+        return await resolveRealTarget(path);
+    }
+    let lookup = folders.get(folder);
+    if (lookup === undefined) {
+        lookup = resolveRealTarget(folder);
+        folders.set(folder, lookup);
+    }
+    const realFolder = await lookup;
+    if (realFolder === undefined) {
+        return await resolveRealTarget(path);
+    }
+    const next = join(realFolder, name);
+    const kind = await entryKind(next);
+    if (kind === "symlink") {
+        return await resolveRealTarget(path);
+    }
+    return kind === "error" ? undefined : next;
 }
 
 async function entryKind(

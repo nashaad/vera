@@ -4,13 +4,16 @@ import type { SavedFilter } from "../../../../packages/arc/src/types.ts";
 
 import { NAVIGATION_COMMANDS, TOGGLE_PAGE_PIN_COMMAND } from "../commands/navigation-commands.ts";
 import { acceleratorKeys } from "../commands/keys.ts";
-import { ArcIcon, BellIcon, BlocksIcon, ChevronRightIcon, ComposeIcon, NotesPageIcon, PageIcon, ShelfIcon, SearchIcon, type IconProps } from "../components/Icons.tsx";
+import { ArcIcon, BellIcon, BlocksIcon, ChevronRightIcon, ComposeIcon, FolderIcon, NotesPageIcon, PageIcon, ShelfIcon, SearchIcon, type IconProps } from "../components/Icons.tsx";
 import { canPinPage, libraryPages, sidebarPages } from "../pagepane/library.ts";
 import { pageKey } from "../pagepane/library-cards.ts";
 import type { ServedPage } from "../protocol/bridge.ts";
 import { openPageWithRoom } from "../pagepane/open.ts";
 import { NOTES_PAGE_PATH } from "../../../../extensions/notes/desktop-placement.ts";
 import { DISCOVER_PAGE_PATH } from "../../../../extensions/discover/placement.ts";
+import { knownProjects, useLoadedProjects } from "../projects/store.ts";
+import { useHeldProjectRecord } from "../projects/record.ts";
+import { anyProjectWaiting } from "../projects/threadRows.ts";
 import { useDesktopFlags } from "../state/useDesktopFlags.ts";
 import { usePinnedPages } from "../state/usePins.ts";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
@@ -33,13 +36,14 @@ interface NavEntry {
     readonly title: string;
     readonly command: string;
     readonly Icon: (props: IconProps) => ReactNode;
-    // Absent on New Chat, which is always there.
+    // Absent on New Chat and Projects, which no window flag hides.
     readonly flag?: FlagKey;
 }
 
 const ENTRIES: readonly NavEntry[] = [
     { page: "home", title: "New Chat", command: NAVIGATION_COMMANDS.newChat, Icon: ComposeIcon },
     { page: "search", title: "Search", command: NAVIGATION_COMMANDS.search, Icon: SearchIcon, flag: "search" },
+    { page: "projects", title: "Projects", command: NAVIGATION_COMMANDS.projects, Icon: FolderIcon },
     { page: "work", title: "Work", command: NAVIGATION_COMMANDS.work, Icon: BellIcon, flag: "work" },
     { page: "customize", title: "Plugins", command: NAVIGATION_COMMANDS.customize, Icon: BlocksIcon, flag: "customize" },
 ];
@@ -55,6 +59,14 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
     const flags = useDesktopFlags();
     const pinnedPages = usePinnedPages((pageServer?.pages ?? []).some(canPinPage));
     const waiting = waitingCount(connection.sessionRows ?? []);
+    useLoadedProjects();
+    const projectRecord = useHeldProjectRecord();
+    const hasProjects = window.veraDesktop?.projects !== undefined;
+    const projectWaiting = hasProjects && anyProjectWaiting(knownProjects(), connection.sessionRows ?? [], projectRecord);
+    const entries = ENTRIES.filter((entry) => {
+        if (entry.page === "projects") return hasProjects;
+        return entry.flag === undefined || visible[entry.flag];
+    });
     // A saved search row is its own active row, so the Arc row steps aside while that row shows.
     const hasLibrary = libraryPages(pageServer?.pages ?? []).length > 0;
     const arcActive = (isArcListRoute(route) || route.kind === "arcTask")
@@ -99,7 +111,7 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
 
     return (
         <nav className="sidebar-nav" aria-label="Main navigation">
-            {ENTRIES.filter((entry) => entry.flag === undefined || visible[entry.flag]).map(({ page, title, command, Icon }) => (
+            {entries.map(({ page, title, command, Icon }) => (
                 <button
                     key={page}
                     type="button"
@@ -113,6 +125,9 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
                     <span className="nav-title">{title}</span>
                     {page === "home" ? (
                         <kbd className="nav-shortcut">{acceleratorKeys("CmdOrCtrl+N", window.veraDesktop?.platform ?? "darwin").join("")}</kbd>
+                    ) : null}
+                    {page === "projects" && projectWaiting ? (
+                        <span className="nav-dot" role="img" aria-label="A project is waiting on you" title="A project is waiting on you" />
                     ) : null}
                     {page === "work" && waiting > 0 ? (
                         <span className="nav-count" title={`${waiting} waiting for you`}>{waiting}</span>

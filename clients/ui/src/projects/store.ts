@@ -23,7 +23,7 @@ export interface ProjectsState {
     readonly projects: readonly ProjectSummary[];
     readonly total: number;
     readonly nextCursor: ProjectListCursor | null;
-    // The cursor after the first page, so collapsing never needs a fetch.
+    // The cursor after the first page, so releasing later pages never needs a fetch.
     readonly firstNextCursor: ProjectListCursor | null;
     readonly pagesLoaded: number;
     readonly loadingMore: boolean;
@@ -49,7 +49,6 @@ let eventReloadTimer: ReturnType<typeof setTimeout> | undefined;
 let lastFocusReload = 0;
 let reloadInFlight = false;
 let reloadRequested = false;
-let reloadAfterCollapse = false;
 let wantedPins = new Set<string>();
 const pinnedLoading = new Set<string>();
 // A refresh that arrives during a read of the same id; the read that lands first may predate the change.
@@ -226,7 +225,7 @@ export function reloadProjects(): void {
 }
 
 function runPendingReload(): void {
-    if (!reloadRequested || reloadInFlight || reloadAfterCollapse) return;
+    if (!reloadRequested || reloadInFlight) return;
     reloadRequested = false;
     reloadProjects();
 }
@@ -265,41 +264,25 @@ export function showMoreProjects(): void {
     void loadPage(state.nextCursor, true);
 }
 
-// Drops every page after the first. Pinned summaries read by id stay.
-export function collapseProjects(): void {
-    if (reloadTimer !== undefined) {
-        clearTimeout(reloadTimer);
-        reloadTimer = undefined;
-        reloadAfterCollapse = true;
-    }
-    if (eventReloadTimer !== undefined) {
-        clearTimeout(eventReloadTimer);
-        eventReloadTimer = undefined;
-        reloadAfterCollapse = true;
-    }
-    if (reloadInFlight || reloadRequested) {
-        reloadInFlight = false;
-        reloadRequested = false;
-        reloadAfterCollapse = true;
-    }
-    const wasLoading = state.status === "loading";
+// Leaving the Projects page drops the pages after the first. The open project and the pins keep their summaries.
+export function releaseExtraProjectPages(openId: string | undefined): void {
+    if (state.status !== "ready" || (state.pagesLoaded <= 1 && !state.loadingMore)) return;
+    const dropped = state.projects.slice(PAGE).filter((project) => project.id === openId || wantedPins.has(project.id));
+    const pinnedProjects = new Map(state.pinnedProjects);
+    for (const project of dropped) pinnedProjects.set(project.id, project);
+    const reloading = reloadInFlight;
     generation += 1;
+    reloadInFlight = false;
+    reloadRequested = false;
     set({
         ...state,
-        status: wasLoading ? (state.projects.length === 0 ? "idle" : "ready") : state.status,
         projects: state.projects.slice(0, PAGE),
         nextCursor: state.firstNextCursor,
-        pagesLoaded: Math.min(state.pagesLoaded, 1),
+        pagesLoaded: 1,
         loadingMore: false,
+        pinnedProjects,
     });
-}
-
-// A collapse that cancelled a reload reloads once the Projects group opens again.
-export function reloadProjectsOnExpand(): void {
-    if (!reloadAfterCollapse) return;
-    reloadAfterCollapse = false;
-    reloadRequested = false;
-    reloadProjects();
+    if (reloading) reloadProjects();
 }
 
 export function resetProjects(): void {
@@ -314,7 +297,6 @@ export function resetProjects(): void {
     }
     reloadInFlight = false;
     reloadRequested = false;
-    reloadAfterCollapse = false;
     lastFocusReload = 0;
     wantedPins = new Set();
     pinnedLoading.clear();
@@ -375,9 +357,10 @@ function readPinnedProject(id: string): void {
     })();
 }
 
-// Reads each pinned id the loaded pages do not hold. One call per id, at most MAX_PINS.
-export function ensurePinnedProjects(ids: readonly string[]): void {
+// Reads the pinned and open ids the loaded pages do not hold, one call each.
+export function ensurePinnedProjects(ids: readonly string[], openId?: string): void {
     const keep = new Set(ids.slice(-MAX_PINS));
+    if (openId !== undefined) keep.add(openId);
     wantedPins = keep;
     let nextPinned: Map<string, ProjectSummary | null> | undefined;
     for (const id of state.pinnedProjects.keys()) {
