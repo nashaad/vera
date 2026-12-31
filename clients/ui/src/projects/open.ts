@@ -155,7 +155,7 @@ function showProjectThread(
 }
 
 // A session opened outside a project leaves it: a chat sitting in the right pane takes the center, and the
-// project's fixed tabs go away. The coordinator is reachable again from the sidebar.
+// project's fixed tabs go away. The coordinator is reachable again by opening the project.
 export function leaveProject(host: ProjectOpenHost, sessionId: string): void {
     const match = findChatTab(host, sessionId);
     if (match !== undefined && match.area === "rightPane") {
@@ -168,7 +168,7 @@ export function leaveProject(host: ProjectOpenHost, sessionId: string): void {
     clearProjectView();
 }
 
-// Pinned projects outside the loaded pages still count as known, as they do from the sidebar.
+// Pinned projects outside the loaded pages still count as known, as they do when a row opens one.
 function withKnownProjects(projects: readonly ProjectSummary[]): readonly ProjectSummary[] {
     const ids = new Set(projects.map((project) => project.id));
     return [...projects, ...knownProjects().filter((project) => !ids.has(project.id))];

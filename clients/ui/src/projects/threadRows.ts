@@ -7,8 +7,6 @@ import { shortSessionId } from "../../../../src/session-id.ts";
 
 export type { ThreadGroupId };
 
-export const PROJECT_THREAD_PAGE = 25;
-
 // A thread report is stored on the project record; until one is written the session state stands in.
 export type ThreadReportStatus = "working" | "needs_you" | "ready_for_review" | "done";
 
@@ -161,17 +159,21 @@ export function threadReportRevision(
 }
 
 // Trap: the report outranks the session here; threadChipStateFor ranks a running session first.
-export function threadGroupId(thread: ProjectThread): ThreadGroupId {
-    switch (thread.report?.status) {
+function sessionGroup(status: SessionStatus | undefined, report: ThreadReportStatus | undefined): ThreadGroupId {
+    switch (report) {
         case "working": return "working";
         case "needs_you": return "waiting";
         case "ready_for_review": return "review";
         case "done": return "idle";
         case undefined: break;
     }
-    if (thread.status === "working") return "working";
-    if (thread.status === "waiting") return "waiting";
+    if (status === "working") return "working";
+    if (status === "waiting") return "waiting";
     return "idle";
+}
+
+export function threadGroupId(thread: ProjectThread): ThreadGroupId {
+    return sessionGroup(thread.status, thread.report?.status);
 }
 
 // Groups stay in a fixed order so rows do not jump between renders as states change.
@@ -182,20 +184,28 @@ export function groupProjectThreads(threads: readonly ProjectThread[]): readonly
     }));
 }
 
-// Any waiting session makes the project wait; otherwise any working session makes it work.
-export function projectStatus(project: ProjectSummary, rows: ReadonlyMap<string, SessionRow>): SessionStatus {
-    const statuses = (project.sessions ?? []).map((session) => rows.get(session.id)?.status ?? "idle");
-    if (statuses.includes("waiting")) return "waiting";
-    if (statuses.includes("working")) return "working";
+type ThreadReports = ReadonlyMap<string, { readonly status: ThreadReportStatus }>;
+
+// Sessions group as in the Threads panel. Any waiting one makes the project wait; otherwise any
+// working one makes it work. `reports` are this project's, when its record is loaded.
+export function projectStatus(project: ProjectSummary, rows: ProjectRowLookup, reports?: ThreadReports): SessionStatus {
+    const groups = (project.sessions ?? []).map((session) =>
+        sessionGroup(rows.get(session.id)?.status, reports?.get(session.id)?.status));
+    if (groups.includes("waiting")) return "waiting";
+    if (groups.includes("working")) return "working";
     return "idle";
 }
 
-export function newestProjectId(projects: readonly ProjectSummary[]): string | undefined {
-    let newest: ProjectSummary | undefined;
-    for (const project of projects) {
-        if (newest === undefined || project.updated_at > newest.updated_at) newest = project;
-    }
-    return newest?.id;
+export function anyProjectWaiting(
+    projects: readonly ProjectSummary[],
+    rows: readonly SessionRow[],
+    record?: { readonly projectId: string | undefined; readonly reports?: ThreadReports },
+): boolean {
+    const byId = new Map(rows.map((row) => [row.id, row] as const));
+    return projects.some((project) => {
+        const reports = record?.projectId === project.id ? record.reports : undefined;
+        return projectStatus(project, byId, reports) === "waiting";
+    });
 }
 
 export function mergeProjectSummaries(current: readonly ProjectSummary[], next: readonly ProjectSummary[]): readonly ProjectSummary[] {

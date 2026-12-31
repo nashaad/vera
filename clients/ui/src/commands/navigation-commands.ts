@@ -8,6 +8,7 @@ import type { CommandRegistry } from "./registry.ts";
 export const NAVIGATION_COMMANDS = {
     newChat: "go.newChat",
     search: "go.search",
+    projects: "go.projects",
     work: "go.work",
     customize: "go.customize",
     library: "go.library",
@@ -25,6 +26,7 @@ export const TOGGLE_PAGE_PIN_COMMAND = "pages.togglePin";
 const PAGES: ReadonlyArray<readonly [string, string, PageKind]> = [
     [NAVIGATION_COMMANDS.newChat, "New Chat", "home"],
     [NAVIGATION_COMMANDS.search, "Search", "search"],
+    [NAVIGATION_COMMANDS.projects, "Projects", "projects"],
     [NAVIGATION_COMMANDS.work, "Work", "work"],
     [NAVIGATION_COMMANDS.customize, "Plugins", "customize"],
     [NAVIGATION_COMMANDS.library, "Library", "library"],
@@ -33,6 +35,11 @@ const PAGES: ReadonlyArray<readonly [string, string, PageKind]> = [
     [NAVIGATION_COMMANDS.tour, "Tour", "tour"],
     [NAVIGATION_COMMANDS.coverage, "Coverage", "coverage"],
 ];
+
+// The preload leaves the bridge out when the extension that owns projects is off.
+function hasProjects(): boolean {
+    return globalThis.window?.veraDesktop?.projects !== undefined;
+}
 
 export function closeFindOnSearchEntry(registry: CommandRegistry, previous: Route["kind"], current: Route["kind"]): void {
     if (previous !== "search" && current === "search") registry.execute(FIND_CLOSE_COMMAND);
@@ -43,7 +50,7 @@ export function registerNavigationCommands(
     dispatch: (action: RouterAction) => void,
 ): () => void {
     const disposers = [
-        ...PAGES.map(([id, title, kind]) => registry.register({
+        ...PAGES.filter(([, , kind]) => kind !== "projects" || hasProjects()).map(([id, title, kind]) => registry.register({
             id,
             title,
             run: () => {

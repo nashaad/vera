@@ -23,7 +23,6 @@ let early: EarlyToggle[] = [];
 let loaded = false;
 // The row whose Pin the sidebar moves focus to once the change renders.
 let focusAfter: string | undefined;
-let focusAfterProject: string | undefined;
 const listeners = new Set<() => void>();
 
 function publish(next: SavedPins): void {
@@ -70,7 +69,6 @@ export function resetPins(): void {
     early = [];
     loaded = false;
     focusAfter = undefined;
-    focusAfterProject = undefined;
 }
 
 export function isPinned(id: string): boolean {
@@ -94,7 +92,6 @@ export function toggleSessionPin(id: string): void {
 }
 
 export function toggleProjectPin(id: string): void {
-    focusAfterProject = id;
     toggleAndSave("projects", id);
 }
 
@@ -109,19 +106,16 @@ export function takePinFocus(): string | undefined {
     return id;
 }
 
-export function takeProjectPinFocus(): string | undefined {
-    const id = focusAfterProject;
-    focusAfterProject = undefined;
-    return id;
-}
-
 export function usePinnedSessions(): readonly string[] {
     useEffect(load, []);
     return useSyncExternalStore(subscribe, () => pins.sessions);
 }
 
-export function usePinnedProjects(): readonly string[] {
-    useEffect(load, []);
+// A caller that has no projects to show yet passes false, so the pin file is not read for it.
+export function usePinnedProjects(wanted = true): readonly string[] {
+    useEffect(() => {
+        if (wanted) load();
+    }, [wanted]);
     return useSyncExternalStore(subscribe, () => pins.projects);
 }
 

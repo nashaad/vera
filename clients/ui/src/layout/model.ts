@@ -128,9 +128,6 @@ export interface PreviewState {
 
 // What is open and closed in the sidebar's session list.
 export interface SidebarFolds {
-    // Absent until the first project list arrives and its newest project is opened.
-    readonly expandedProjects?: readonly string[];
-    readonly projectsCollapsed: boolean;
     readonly closedSections: readonly string[];
 }
 
@@ -181,7 +178,7 @@ export function defaultLayout(): LayoutState {
         hiddenViews: [],
         collapsedViews: [],
         arcGroupCollapsed: false,
-        sidebarFolds: { projectsCollapsed: false, closedSections: [ARCHIVED_KEY] },
+        sidebarFolds: { closedSections: [ARCHIVED_KEY] },
         generated: {},
     };
 }

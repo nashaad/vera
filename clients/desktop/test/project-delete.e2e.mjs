@@ -41,15 +41,17 @@ try {
     page = await app.firstWindow();
     await page.waitForSelector('.app[data-sessions="0"]', { timeout: LONG_TIMEOUT });
     hostPid = await trial.waitForHost();
+    await page.locator('.nav-row[data-page="projects"]').click();
     await page.locator(".project-new-button").waitFor({ timeout: LONG_TIMEOUT });
     await page.locator(".project-new-button").click();
     await page.locator('input[placeholder="Project title"]').fill("Crow chart");
     await page.getByRole("button", { name: "Create", exact: true }).click();
+    await page.locator('.composer-input[placeholder="Reply to Vera, or type / for commands"]').waitFor({ timeout: LONG_TIMEOUT });
+    const coordinator = await page.locator(".transcript-scroll").getAttribute("data-session");
+    await page.locator('.nav-row[data-page="projects"]').click();
     const row = page.locator('.project-row[data-project]');
     await row.waitFor({ timeout: LONG_TIMEOUT });
     const projectId = await row.getAttribute("data-project");
-    await page.locator('.composer-input[placeholder="Reply to Vera, or type / for commands"]').waitFor({ timeout: LONG_TIMEOUT });
-    const coordinator = await page.locator(".transcript-scroll").getAttribute("data-session");
     const projectFolder = join(trial.home, "extension-data", "vera.projects", "projects", projectId);
     const trashFolder = join(trial.home, "extension-data", "vera.projects", ".trash", projectId);
     if (!existsSync(join(projectFolder, "project.json"))) throw new Error(`No project record at ${projectFolder}`);
@@ -69,10 +71,10 @@ try {
 
     await page.waitForSelector(`.project-row[data-project="${projectId}"]`, { state: "detached", timeout: LONG_TIMEOUT });
     await page.waitForSelector('.toast-text:has-text("Project deleted")', { timeout: LONG_TIMEOUT });
-    await page.waitForSelector('main[data-page="home"]', { timeout: LONG_TIMEOUT });
+    await page.waitForSelector('main[data-page="projects"]', { timeout: LONG_TIMEOUT });
     await page.waitForSelector(`.session-row[data-session="${coordinator}"]`, { state: "detached", timeout: LONG_TIMEOUT });
     const toast = (await page.locator(".toast-text").first().innerText()).trim();
-    console.log(`project delete e2e: row and coordinator gone, center is Home, toast says "${toast}"`);
+    console.log(`project delete e2e: row and coordinator gone, the Projects page stays, toast says "${toast}"`);
     if (existsSync(projectFolder)) throw new Error("The project folder is still in projects/");
     if (!existsSync(join(trashFolder, "project.json"))) throw new Error(`The project record is not in ${trashFolder}`);
     console.log("project delete e2e: project folder moved to .trash");
