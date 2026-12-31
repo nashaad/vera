@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -540,3 +541,33 @@ test("write replaces an existing file after reading it through its last line and
         await rm(cwd, { recursive: true, force: true });
     }
 });
+
+test("@core read, write and edit refuse a named pipe or a device instead of waiting on it", async () => {
+    if (process.platform === "win32") return;
+    const workspace = await mkdtemp(join(tmpdir(), "vera-device-"));
+    try {
+        execFileSync("mkfifo", [join(workspace, "parrot.txt")]);
+        await symlink("/dev/null", join(workspace, "bottomless-chest.txt"));
+        const runtime = new ToolRuntime(workspace);
+        const signal = new AbortController().signal;
+        for (const path of ["parrot.txt", "bottomless-chest.txt"]) {
+            const results = [
+                await readTool.execute({ path }, runtime, signal),
+                await writeTool.execute({ path, content: "gold" }, runtime, signal),
+                await editTool.execute(
+                    { path, edits: [{ old_string: "a", new_string: "b" }] },
+                    runtime,
+                    signal,
+                ),
+            ];
+            for (const result of results) {
+                expect(result).toMatchObject({
+                    isError: true,
+                    output: expect.stringContaining("pipe or a device"),
+                });
+            }
+        }
+    } finally {
+        await rm(workspace, { recursive: true, force: true });
+    }
+}, 10_000);

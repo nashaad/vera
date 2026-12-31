@@ -909,3 +909,46 @@ button.context-tools-disclosure:focus-visible { outline: thin solid var(--vera-f
     color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
 }
+
+.linked-folder-add svg {
+    width: calc(var(--vera-space) * 4);
+    height: calc(var(--vera-space) * 4);
+}
+
+.linked-folder-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: calc(var(--vera-space) * 2);
+    align-items: center;
+    padding: calc(var(--vera-space) * 1.5) 0;
+    border-bottom: thin solid var(--vera-border);
+}
+
+/* The section draws its own rule under the last row. */
+.linked-folder-row:last-child {
+    border-bottom: none;
+}
+
+.linked-folder-icon {
+    box-sizing: content-box;
+    width: calc(var(--vera-space) * 4);
+    height: calc(var(--vera-space) * 4);
+    padding: var(--vera-space);
+    color: var(--vera-accent);
+    border: thin solid var(--vera-border);
+    border-radius: var(--vera-radius);
+}
+
+/* In a narrow pane the device drops under the name instead of being cut. */
+.linked-folder-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: var(--vera-space);
+}
+
+.linked-folder-device {
+    white-space: nowrap;
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
+}

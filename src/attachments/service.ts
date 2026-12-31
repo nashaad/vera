@@ -3,7 +3,9 @@ import type {
     SessionStore,
 } from "../store/session-store.ts";
 import {
+    IMAGE_ATTACHMENT_LIMITS,
     validateImageBytes,
+    type ImageMediaType,
     type ImageValidationLimits,
     type InspectImageBytes,
 } from "./image.ts";
@@ -121,6 +123,17 @@ function resolveSelectedPath(path: string, workspace: string): string {
     return isAbsolute(expanded) ? expanded : resolve(workspace, expanded);
 }
 
+// What a turn needs to attach tool images to a session and send them back to the model.
+export function sessionImages(session: SessionStore) {
+    const service = new ImageAttachmentService(session, IMAGE_ATTACHMENT_LIMITS);
+    return {
+        attachToolImage: async (path: string, signal: AbortSignal) =>
+            (await service.attachFile(path, signal)).id,
+        readImageContent: (attachmentId: string) => service.readContent(attachmentId),
+        imageSource: sessionAttachmentSource(session),
+    };
+}
+
 export function sessionAttachmentName(
     session: SessionStore,
 ): AttachmentNameLookup {
@@ -156,6 +169,36 @@ export async function readSessionImageContent(
         mediaType: attachment.mediaType,
         data: await new AttachmentStore(session.path).readImage(attachment),
     };
+}
+
+export type ImageReadFailureReason =
+    | "not_found"
+    | "missing_file"
+    | "too_large"
+    | "unavailable";
+
+export type ImageReadResult =
+    | { readonly kind: "image"; readonly mediaType: ImageMediaType; readonly data: Uint8Array }
+    | { readonly kind: ImageReadFailureReason };
+
+// For clients that draw an image. Every failure is a result, never a throw.
+export async function readSessionImage(
+    session: SessionStore,
+    attachmentId: string,
+    maxBytes: number = IMAGE_ATTACHMENT_LIMITS.maxBytes,
+): Promise<ImageReadResult> {
+    try {
+        const attachment = session.attachmentRecords().find(
+            (candidate) => candidate.id === attachmentId,
+        );
+        if (attachment === undefined) return { kind: "not_found" };
+        if (attachment.bytes > maxBytes) return { kind: "too_large" };
+        const data = await new AttachmentStore(session.path).readImage(attachment);
+        return { kind: "image", mediaType: attachment.mediaType, data };
+    } catch (error) {
+        const missing = error instanceof Error && "code" in error && error.code === "ENOENT";
+        return { kind: missing ? "missing_file" : "unavailable" };
+    }
 }
 
 export const OMITTED_IMAGE_TEXT =

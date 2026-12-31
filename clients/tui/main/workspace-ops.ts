@@ -21,6 +21,7 @@ import { startWorkTab, type WorkTabState } from "../work-tab.ts";
 import { applyWorkspaceWorkIndex, clampWorkspaceRailColumns, openWorkspaceSelection, refreshWorkspaceSidebarSessions, startWorkspaceSidebar, workspaceCycleTarget, workspaceRailColumns, workspaceSidebarSessions, type WorkspaceSidebarAction, type WorkspaceSidebarState } from "../workspace-sidebar.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import { cancelExtensionReveal } from "./extension-reveal.ts";
+import { listAgentPageForTui } from "./session-listing-page.ts";
 
 export function openJumpMenuOverlay(rt: TuiRuntime): void {
     if (rt.jumpMenu !== undefined || anyOverlayOpen(rt)) return;
@@ -112,13 +113,14 @@ export function openWorkspaceSidebar(rt: TuiRuntime): void {
         return;
     }
     const generation = rt.clientGeneration;
-    void rt.dependencies.listAgents().then((agents) => {
+    void listAgentPageForTui(rt).then((page) => {
         if (rt.shuttingDown || generation !== rt.clientGeneration) return;
-        const sessions = workspaceSidebarSessions(agents);
+        const sessions = workspaceSidebarSessions(page.agents);
         const opened = startWorkspaceSidebar(
             sessions,
             rt.workspacePinnedIds,
             rt.client.agentId,
+            page.connectedClients,
         );
         rt.workspaceSidebar = rt.workIndex === undefined
             ? opened
@@ -163,13 +165,14 @@ export function cycleLiveSession(rt: TuiRuntime, direction: 1 | -1): void {
         return;
     }
     const generation = rt.clientGeneration;
-    void rt.dependencies.listAgents().then((agents) => {
+    void listAgentPageForTui(rt).then((page) => {
         if (rt.shuttingDown || generation !== rt.clientGeneration) return;
-        const sessions = workspaceSidebarSessions(agents);
+        const sessions = workspaceSidebarSessions(page.agents);
         const opened = startWorkspaceSidebar(
             sessions,
             rt.workspacePinnedIds,
             rt.client.agentId,
+            page.connectedClients,
         );
         openFrom(
             rt.workIndex === undefined
@@ -188,23 +191,43 @@ export function cycleLiveSession(rt: TuiRuntime, direction: 1 | -1): void {
     });
 }
 
+// One list read at a time per client. Changes that arrive meanwhile share one more.
+const rosterReads = new WeakMap<TuiRuntime, { again: boolean }>();
+
 export function refreshWorkspaceSidebarRoster(rt: TuiRuntime): void {
     if (rt.dependencies.listAgents === undefined) return;
+    const running = rosterReads.get(rt);
+    if (running !== undefined) {
+        running.again = true;
+        return;
+    }
+    const read = { again: false };
+    rosterReads.set(rt, read);
+    void readWorkspaceSidebarRoster(rt).finally(() => {
+        rosterReads.delete(rt);
+        if (read.again && !rt.shuttingDown) refreshWorkspaceSidebarRoster(rt);
+    });
+}
+
+async function readWorkspaceSidebarRoster(rt: TuiRuntime): Promise<void> {
     const generation = rt.clientGeneration;
-    void rt.dependencies.listAgents().then((agents) => {
+    try {
+        const page = await listAgentPageForTui(rt);
         if (rt.shuttingDown || generation !== rt.clientGeneration) return;
         const open = rt.workspaceSidebar;
         if (open === undefined) return;
         const listed = refreshWorkspaceSidebarSessions(
             open,
-            workspaceSidebarSessions(agents),
+            workspaceSidebarSessions(page.agents),
+            page.connectedClients,
         );
         rt.workspaceSidebar = rt.workIndex === undefined
             ? listed
             : applyWorkspaceWorkIndex(listed, rt.workIndex);
         renderState(rt);
-    }).catch(() => {
-    });
+    } catch {
+        // The sidebar keeps the rows it has until the next change.
+    }
 }
 
 export function applyWorkspaceRail(rt: TuiRuntime): void {
@@ -315,7 +338,7 @@ export function openResumePicker(rt: TuiRuntime): void {
     );
     focusActiveSurface(rt);
     renderState(rt);
-    void rt.dependencies.listAgents().then((agents) => {
+    void listAgentPageForTui(rt).then((page) => {
         if (
             rt.shuttingDown
             || version !== rt.resumeListVersion
@@ -324,14 +347,15 @@ export function openResumePicker(rt: TuiRuntime): void {
             return;
         }
         rt.settingsPicker = startTuiSessionPicker(
-            agents,
+            page.agents,
             targetAgentId,
             false,
             new Date(),
             false,
             rt.hostedPanePersistence.groups,
             "stop",
-            nothingToLeave(agents.find((agent) => agent.id === targetAgentId)?.has_user_content),
+            nothingToLeave(page.agents.find((agent) => agent.id === targetAgentId)?.has_user_content),
+            page.connectedClients,
         );
         focusActiveSurface(rt);
         renderState(rt);
@@ -358,7 +382,6 @@ export function openResumePicker(rt: TuiRuntime): void {
 export function closeWorkSurfaces(rt: TuiRuntime): void {
     rt.workTab = undefined;
     rt.searchOverlay = undefined;
-    rt.queuedSearch = undefined;
     rt.workTabView.surface.visible = false;
     rt.searchOverlayView.surface.visible = false;
     rt.composer.focus();
@@ -434,40 +457,24 @@ export function runSearchOverlayAction(rt: TuiRuntime,
     beginSearch(rt, action.query);
 }
 
+// Only the answer to the newest search is shown.
 export function beginSearch(rt: TuiRuntime, query: SessionSearchQuery): void {
-    if (rt.searchInFlight) {
-        rt.queuedSearch = query;
-        return;
-    }
-    rt.searchInFlight = true;
-    const finish = (): void => {
-        rt.searchInFlight = false;
-        const next = rt.queuedSearch;
-        rt.queuedSearch = undefined;
-        if (next !== undefined && !rt.shuttingDown
-            && rt.searchOverlay !== undefined) {
-            beginSearch(rt, next);
-        }
-    };
+    const request = ++rt.searchRequest;
+    const wanted = (): boolean => request === rt.searchRequest && !rt.shuttingDown
+        && rt.searchOverlay !== undefined;
     void rt.dependencies.searchSessions!(query).then((results) => {
-        if (!rt.shuttingDown && rt.searchOverlay !== undefined) {
-            rt.searchOverlay = applySearchResults(
-                rt.searchOverlay,
-                query,
-                results,
-            );
-            renderState(rt);
-        }
+        if (!wanted()) return;
+        rt.searchOverlay = applySearchResults(rt.searchOverlay!, query, results);
+        renderState(rt);
     }, (error) => {
-        if (!rt.shuttingDown && rt.searchOverlay !== undefined) {
-            rt.searchOverlay = applySearchFailure(
-                rt.searchOverlay,
-                query,
-                error instanceof Error ? error.message : String(error),
-            );
-            renderState(rt);
-        }
-    }).finally(finish);
+        if (!wanted()) return;
+        rt.searchOverlay = applySearchFailure(
+            rt.searchOverlay!,
+            query,
+            error instanceof Error ? error.message : String(error),
+        );
+        renderState(rt);
+    });
 }
 
 export function openNamePrompt(rt: TuiRuntime, 
@@ -489,6 +496,9 @@ export function openSearchOverlay(rt: TuiRuntime, scope?: SearchScope): void {
         ...(target.agentId === undefined
             ? {}
             : { sessionId: target.agentId }),
+        ...(target.sessionPath === undefined
+            ? {}
+            : { sessionPath: target.sessionPath }),
         ...(scope === undefined ? {} : { scope }),
     });
     rt.composer.blur();

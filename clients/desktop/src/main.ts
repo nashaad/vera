@@ -106,7 +106,7 @@ import { registerExtensionHandlers } from "./extensions/ipc.ts";
 import { UPDATE_TASK_FILE, UPDATE_TASK_SERVICE, parseUpdateTaskReply, type UpdateTask } from "./update/task-protocol.ts";
 import { UPDATE_CHECK_TASK_TIMEOUT_MS, UPDATE_RUN_TASK_TIMEOUT_MS, UpdateService } from "./updates.ts";
 import { registerUpdateHandlers } from "./updates-ipc.ts";
-import { resolveUpdateCommand } from "./vera-command.ts";
+import { resolveUpdateCommand, resolveVeraCommand } from "./vera-command.ts";
 import { RESET_STEPS_DIALOG } from "./reset.ts";
 import { migrateSavedThemes } from "./extensions/migrate.ts";
 import { extensionsDirectory, extensionStatePath, includedExtensionsDirectory } from "./extensions/paths.ts";
@@ -127,6 +127,7 @@ import type { GitTaskReply } from "../../shared/git-wire.ts";
 import { HostPipe } from "./host-pipe.ts";
 import { messageSessions, messageSessionsArguments, messageSessionsOrigin, socketExchange } from "./message-sessions.ts";
 import { requestContextReport } from "./context-report.ts";
+import { sessionFoldersSupported } from "./session-folders-support.ts";
 import { readUsageLifetime } from "./usage-lifetime.ts";
 import { LayoutStore, layoutPath } from "./layout-store.ts";
 import { ASSIGNMENT_TASK_FILE, ASSIGNMENT_TASK_SERVICE, changeArgument, parseAssignmentTaskReply, type AssignmentTask } from "./model-assignments/task-protocol.ts";
@@ -156,7 +157,8 @@ import { readNewSessionAgents } from "./agent-requests.ts";
 import { measureStorage, previewStorageCleanup, runStorageCleanup } from "./storage-requests.ts";
 import { isStorageAgeDays, isStorageCleanupArea } from "../../ui/src/protocol/storage.ts";
 import { readFolderCustomizations } from "./customization-requests.ts";
-import { searchArgument, searchSessions } from "./search-requests.ts";
+import { SessionSearches } from "./search-requests.ts";
+import { parseSessionSearchTaskReply, searchArgument, type SessionSearchTask } from "./session-search/task-protocol.ts";
 import {
     listArtifacts,
     listSchedules,
@@ -183,6 +185,7 @@ import { ARC_ASSESS_TASK_FILE, ARC_ASSESS_TASK_SERVICE, noteIdsArgument, parseAr
 import { ArcAssessments } from "./arc-assessment-requests.ts";
 import { ArcHomeSettingsStore, arcHomeSettingsPath } from "./arc-home-settings-store.ts";
 import { startTaskProcess } from "./tasks/process.ts";
+import { startStdioTaskProcess } from "./tasks/stdio-process.ts";
 import { closeTaskDiagnostics } from "./tasks/diagnostic-store.ts";
 import { TaskRunner } from "./tasks/runner.ts";
 import { ExtensionCommandService } from "./extension-commands/service.ts";
@@ -303,6 +306,19 @@ let hiddenCommands: ReadonlySet<string> = hiddenCommandsFor(flagsStore.read());
 const assignmentTasks = new TaskRunner(() => startTaskProcess<AssignmentTask>(ASSIGNMENT_TASK_FILE, ASSIGNMENT_TASK_SERVICE), parseAssignmentTaskReply);
 const assignments = new AssignmentService(selectedVeraHome(), (task) => assignmentTasks.run(task));
 const gitTasks = new TaskRunner(() => startTaskProcess(GIT_TASK_FILE, GIT_TASK_SERVICE), parseGitTaskReply);
+// The search runs on the Vera runtime that boots the host.
+const startSessionSearchProcess = () => {
+    const resolution = resolveVeraCommand(["session-search"]);
+    if ("missing" in resolution) throw new Error(resolution.missing.message);
+    return startStdioTaskProcess<SessionSearchTask>(resolution.command.command, resolution.command.args);
+};
+// The Search page and the palette each have their own, so neither cancels or waits for the other.
+const sessionSearchesForOneSurface = () => {
+    const tasks = new TaskRunner(startSessionSearchProcess, parseSessionSearchTaskReply);
+    return new SessionSearches((task, signal) => tasks.run(task, { signal }));
+};
+const searchPageSearches = sessionSearchesForOneSurface();
+const paletteSearches = sessionSearchesForOneSurface();
 const extensionStore = new ExtensionStore(
     selectedVeraHome(),
     new ExtensionStateStore(extensionStatePath(selectedVeraHome())),
@@ -1165,6 +1181,17 @@ ipcMain.handle(CHANNELS.folderChoose, async (event): Promise<string | undefined>
     if (!fromWindow(event) || window === undefined) return undefined;
     return chooseFolder(window);
 });
+ipcMain.handle(CHANNELS.foldersChoose, async (event): Promise<readonly string[]> => {
+    if (!fromWindow(event) || window === undefined) return [];
+    const result = await dialog.showOpenDialog(window, {
+        properties: ["openDirectory", "createDirectory", "multiSelections"],
+    });
+    return result.canceled ? [] : result.filePaths;
+});
+ipcMain.handle(CHANNELS.sessionFoldersSupported, async (event): Promise<boolean> => {
+    if (!fromWindow(event) || hostSocketPath === undefined) return false;
+    return sessionFoldersSupported(socketExchange(hostSocketPath));
+});
 ipcMain.handle(CHANNELS.imagesChoose, async (event): Promise<readonly string[]> => {
     if (!fromWindow(event) || window === undefined) return [];
     const result = await dialog.showOpenDialog(window, {
@@ -1412,7 +1439,7 @@ ipcMain.handle(CHANNELS.assignmentsAll, (event, provider: unknown, model: unknow
 ipcMain.handle(CHANNELS.sessionsSearch, (event, request: unknown) => {
     const parsed = searchArgument(request);
     if (!fromWindow(event) || parsed === undefined) return { ok: false, reason: "That search could not be sent." };
-    return searchSessions(hostSocketPath, parsed);
+    return (parsed.surface === "page" ? searchPageSearches : paletteSearches).search(parsed);
 });
 ipcMain.handle(CHANNELS.notesSearch, (event, request: unknown) => {
     const parsed = notesSearchArgument(request);

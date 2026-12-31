@@ -23,6 +23,14 @@ export interface ReleaseWrapperSources {
     readonly supervisor: string;
 }
 
+/**
+ * Bun reads `.env` and `bunfig.toml` from the folder it is started in, and a
+ * `bunfig.toml` can run code. These flags make it use the release's own file.
+ */
+export function bunFlagsForRelease(releaseRoot: string): string[] {
+    return ["--no-env-file", `--config=${join(releaseRoot, "bunfig.toml")}`];
+}
+
 export function windowsReleaseSpawnSpec(
     releaseRoot: string,
     role: keyof ReleaseWrapperSources,
@@ -30,7 +38,7 @@ export function windowsReleaseSpawnSpec(
 ): { readonly executable: string; readonly args: string[] } {
     return {
         executable: join(releaseRoot, "bun.exe"),
-        args: [releaseSourceEntries(releaseRoot)[role], ...args],
+        args: [...bunFlagsForRelease(releaseRoot), releaseSourceEntries(releaseRoot)[role], ...args],
     };
 }
 

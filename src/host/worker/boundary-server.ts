@@ -389,6 +389,8 @@ export function createWorkerBoundaryServer(
                             );
                             runtime.sessionId = options.toolRuntime.sessionId;
                             runtime.readRoots = options.toolRuntime.readRoots;
+                            runtime.readAddedFolders =
+                                options.toolRuntime.readAddedFolders;
                             // A skill script runs sandboxed like any other
                             // command, so it needs the same identity the
                             // executor set on the request's runtime.

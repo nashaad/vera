@@ -76,7 +76,11 @@ import { turnFinishedPayload } from "./agent-registry/turn-finished.ts";
 import { nameSessionOnFirstTurn } from "./titles/name-session.ts";
 import { changedSessionUpdate } from "./agent-registry/session-updated.ts";
 import type { InboxAdmissionCandidate, InboxAdmissionDecision } from "./inbox-delivery.ts";
-import { ImageAttachmentService, sessionAttachmentName } from "../attachments/service.ts";
+import {
+    ImageAttachmentService,
+    sessionAttachmentName,
+    readSessionImage,
+} from "../attachments/service.ts";
 import { type SkillCommandCatalog, type SkillInvocationDecision } from "../skills/commands.ts";
 import { skillFileRefusal } from "../skills/file-check.ts";
 import { startWorker, type WorkerHandle, type WorkerOutcome } from "./worker/handle.ts";
@@ -88,6 +92,7 @@ import { historyPageAroundFromStore, historyPageFromStore, overviewFromStore } f
 import { trashSessionArtifacts, type SessionArtifacts } from "./session-trash.ts";
 import { PEER_MESSAGE_KIND, VERA_INBOX_SOURCE, parsePeerMessage, type PeerMessagePayload } from "./local-participation.ts";
 
+import { sessionFolderControl } from "./session-folders.ts";
 import { IMAGE_ATTACHMENT_LIMITS, resolveInstructionRoot, type RegisteredAgentKind, type RegisteredAgentSummary, type AgentRegistryOptions, type CloseAgentTreeResult, type CloseDescendantTreeResult, type ClosedMember, type CreateRegisteredAgentOptions, type ResumeRegisteredAgentOptions, type BranchRegisteredAgentOptions, type BranchedRegisteredAgent, type RenameSessionOutcome, type InheritedAgentSettings, type BoundSessionIdentity, type RegisteredAgentEntry, type PendingSubagentLaunch, type PendingSubagentConfigurationBatch } from "./agent-registry/support.ts";
 import { ReportedWorkerFailure, supportedModelSettings, routedOneshot, delegatedSubagentPolicy } from "./agent-registry/helpers.ts";
 import * as registryLifecycle from "./agent-registry/lifecycle.ts";
@@ -1105,6 +1110,7 @@ export class AgentRegistry {
             }),
             attachImage: (path, signal, sourcePath) =>
                 imageAttachments.attachFile(path, signal, sourcePath),
+            readImage: (attachmentId) => readSessionImage(store, attachmentId),
             onRunStateChanged: () => this.notifyRosterChanged(),
             deliveryAgentName: (deliveryId) => store.pendingDeliveries().find((delivery) => delivery.id === deliveryId)?.agentName,
             turnStartRefusal: () => this.blockRefusalFor(store.header.id) ?? this.options.turnStartRefusal?.(store.header.id)
@@ -1417,6 +1423,7 @@ export class AgentRegistry {
                 .find((definition) => definition.name === name),
             workspace: store.header.cwd,
             parentSessionId: store.header.id,
+            readParentFolders: () => store.inheritedFolders(),
             instructionRoot,
             scratchDir: sessionScratchDir(store.header.id, this.options.home),
             processRegistry: this.processRegistry,
@@ -1601,7 +1608,7 @@ export class AgentRegistry {
                     ?? localAnswerSubagentApproval(this, agent.id, effect);
             }
             if (effect.type === "message_subagent") {
-                return this.messageSubagent(store, effect);
+                return this.messageSubagent(store, { ...effect, userWords: context.userWords ?? "" });
             }
             if (effect.type === "close_subagent") {
                 return this.closeSubagent(agent.id, effect);
@@ -1879,10 +1886,13 @@ export class AgentRegistry {
                                 return removed;
                             },
                         }),
+                    sessionFolders: sessionFolderControl(store),
                     updateSessionName: (name) =>
                         this.updateSessionName(agent.id, name),
                     sendTimelineReply: (ownerId, reply) =>
                         agent.sendTimelineReply(ownerId, reply),
+                    sendSessionFolderReply: (ownerId, reply) =>
+                        agent.sendSessionFolderReply(ownerId, reply),
                     sendSessionNameReply: (ownerId, reply) =>
                         agent.sendSessionNameReply(ownerId, reply),
                 },

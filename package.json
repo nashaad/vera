@@ -85,7 +85,7 @@
     "sharp": "^0.35.3",
     "trash": "10.1.1",
     "tree-sitter-bash": "0.25.1",
-    "undici": "6.21.3",
+    "undici": "6.29.2",
     "unpdf": "^1.8.0",
     "web-tree-sitter": "0.25.10",
     "yaml": "^2.8.1"

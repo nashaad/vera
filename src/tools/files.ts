@@ -6,6 +6,7 @@ import type { HookToolCall } from "../sdk/hooks.ts";
 import { skillFileRefusal } from "../skills/file-check.ts";
 import { SKILL_FILENAME } from "../skills/package.ts";
 import { secretFileRefusal } from "../secret-files.ts";
+import { misleadsWindows } from "./windows-paths.ts";
 
 export const READ_MAX_LINES = 1000;
 
@@ -51,6 +52,10 @@ export const readTool: RegisteredTool = {
         const secretRefusal = secretFileRefusal(safePath, path);
         if (secretRefusal !== undefined) {
             return { kind: "output", output: secretRefusal, isError: true };
+        }
+        const deviceRefusal = await deviceFileRefusal(safePath, path);
+        if (deviceRefusal !== undefined) {
+            return { kind: "output", output: deviceRefusal, isError: true };
         }
         if (basename(safePath) === SKILL_FILENAME) {
             const check = {
@@ -125,6 +130,21 @@ export function formatReadPage(
             + `Use offset=${end + 1} to continue. Editing this file needs `
             + "a read through its last line first.";
     return { output: `${numbered}\n${footer}`, isError: false, reachesEnd };
+}
+
+/**
+ * The refusal for a named pipe or a device. Reading one can wait for ever or
+ * never end, and a link in a repo can point at one.
+ */
+export async function deviceFileRefusal(
+    realPath: string,
+    path: string,
+): Promise<string | undefined> {
+    const found = await stat(realPath).catch(() => undefined);
+    if (found === undefined || found.isFile() || found.isDirectory()) {
+        return undefined;
+    }
+    return `${path} is a pipe or a device, so it was not opened. This tool takes regular files.`;
 }
 
 async function binaryRefusal(
@@ -224,6 +244,10 @@ export const writeTool: RegisteredTool = {
             const secretRefusal = secretFileRefusal(safePath, path);
             if (secretRefusal !== undefined) {
                 return { kind: "output", output: secretRefusal, isError: true };
+            }
+            const deviceRefusal = await deviceFileRefusal(safePath, path);
+            if (deviceRefusal !== undefined) {
+                return { kind: "output", output: deviceRefusal, isError: true };
             }
             const previousFile = Bun.file(safePath);
             const existedBefore = await previousFile.exists();
@@ -415,11 +439,17 @@ export async function resolveFileToolPermissionCall(
         toolCall.name !== "read"
         && toolCall.name !== "write"
         && toolCall.name !== "edit"
+        && toolCall.name !== "grep"
+        && toolCall.name !== "list"
     ) {
         return toolCall;
     }
     const requestedPath = toolCall.input.path;
     if (typeof requestedPath !== "string") {
+        return toolCall;
+    }
+    // Only looking at a network share already signs in to its server.
+    if (misleadsWindows(requestedPath, workspace)) {
         return toolCall;
     }
     const path = toolCall.name === "write"

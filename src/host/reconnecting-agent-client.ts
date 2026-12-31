@@ -14,7 +14,7 @@ import {
 import { connectHost } from "./connection.ts";
 import { parseAgentLocationReply, requestHostIdentity, type HostIdentity, type HostStopWaitEvent } from "./protocol.ts";
 import type { ReadyAgentLocation } from "./agent-start-client.ts";
-import { sameWorkIndex, type WorkIndexSnapshot } from "./work-index.ts";
+import type { WorkIndexSnapshot } from "./work-index.ts";
 
 const RECONNECT_DEADLINE_MS = 5_000;
 const RECONNECT_INITIAL_DELAY_MS = 250;
@@ -280,6 +280,12 @@ export function createReconnectingAgentClient(
             }
             return current.requestHistoryPage(before, signal);
         },
+        readImageAttachment(attachmentId, signal) {
+            if (closed) {
+                return Promise.reject(new Error("Agent attachment is closed"));
+            }
+            return current.readImageAttachment(attachmentId, signal);
+        },
         readBackgroundCommandCount(signal) {
             if (closed) {
                 return Promise.reject(new Error("Agent attachment is closed"));
@@ -441,7 +447,7 @@ export function createReconnectingAgentClient(
     }
 
     function publishWorkIndex(index: WorkIndexSnapshot): void {
-        if (workIndex !== undefined && sameWorkIndex(workIndex, index)) return;
+        // The host repeats unchanged rows when only attach counts moved, so pass every index on.
         workIndex = index;
         for (const listener of workIndexListeners) {
             try {
@@ -629,6 +635,9 @@ function privateRequestId(command: ClientCommand): string | undefined {
     return command.type === "attach_image"
             || command.type === "oneshot"
             || command.type === "update_session_name"
+            || command.type === "list_session_folders"
+            || command.type === "add_session_folder"
+            || command.type === "remove_session_folder"
             || command.type === "list_timeline"
             || command.type === "preview_timeline_action"
             || command.type === "apply_timeline_action"
@@ -643,6 +652,8 @@ function privateReplyRequestId(update: AgentUpdate): string | undefined {
             || update.type === "oneshot_rejected"
             || update.type === "session_name"
             || update.type === "session_name_rejected"
+            || update.type === "session_folders"
+            || update.type === "session_folder_rejected"
             || update.type === "timeline"
             || update.type === "timeline_action_preview"
             || update.type === "timeline_action_applied"

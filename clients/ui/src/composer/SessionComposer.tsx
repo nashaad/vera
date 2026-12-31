@@ -4,6 +4,7 @@ import { appendDiffComments } from "../../../shared/diff-comment.ts";
 
 import { newChatModelCommand } from "../models/commands.ts";
 import { ModelPills } from "../models/ModelPills.tsx";
+import { useRouter } from "../pages/router.tsx";
 import { useSessionModels } from "../models/useSessionModels.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import { uiPlatform, windowsPathName } from "../session/windows-paths.ts";
@@ -13,14 +14,21 @@ import { hasPendingPrompt, takePendingPrompt, type PendingPrompt } from "../sess
 import { MessageAllSummary } from "../session/MessageAllSummary.tsx";
 import { useSlowOpening } from "../session/useSlowOpening.ts";
 import { useViewEnvironment } from "../views/env.tsx";
-import { PROMPT_QUEUE_WITHDRAW_CORRELATED } from "../session/model.ts";
+import { HOST_CAPABILITY_SESSION_FOLDERS, PROMPT_QUEUE_WITHDRAW_CORRELATED } from "../session/model.ts";
 import { abortCommand, releaseQueuedCommand, withdrawQueuedCommand } from "../session/wire.ts";
 import type { SessionComposerProps } from "./Composer.tsx";
-import { ApprovalPill } from "./ApprovalPill.tsx";
+import { ComposerAddMenu, isAttachShortcut, type AddPanel } from "./ComposerAddMenu.tsx";
+import { ComposerFooter } from "./ComposerFooter.tsx";
+import { FullAccessButton } from "./FullAccessButton.tsx";
+import { useFirstTurnFolders } from "./useFirstTurnFolders.ts";
+import { useSessionPermission } from "./useSessionPermission.tsx";
 import type { DraftCaptureRecipient } from "./draft-capture-recipient.ts";
 import { ComposerBox } from "./ComposerBox.tsx";
 import { useNoteInsert } from "./useNoteInsert.ts";
 import { ContextChips } from "./ContextChips.tsx";
+import { FolderRefusalNotice } from "../components/FolderRefusalNotice.tsx";
+import { pickAndAddFolders } from "../session/folders.ts";
+import { folderName } from "../protocol/sessionGroups.ts";
 import { DiffCommentChips } from "./DiffCommentChips.tsx";
 import { getDiffComments, removeDiffComments } from "./diff-comments.ts";
 import { pathsOfFiles } from "./files.ts";
@@ -28,7 +36,7 @@ import { ImageChips } from "./ImageChips.tsx";
 import { PageCaptureChip } from "./PageCaptureChip.tsx";
 import { PaneContextChips } from "./PaneContextChips.tsx";
 import { appendPaneContexts, usePaneOffers, type PaneTextContext } from "./usePaneOffers.ts";
-import { IMAGE_LIMIT, imageLabel, imageState, readyAttachments } from "./images.ts";
+import { attachedId, IMAGE_LIMIT, imageLabel, imageState, readyAttachments } from "./images.ts";
 import { appendPageCaptureText, subscribePageCaptures, type PageCapture } from "./page-captures.ts";
 import { freshRequestId, sendPrompt, type SentPrompt } from "./requests.ts";
 import { NO_ANSWER } from "./slash/run.ts";
@@ -113,9 +121,9 @@ export function SessionComposer({ bridge, agentId, contentId, pane = "main", pri
         return () => onAttachEnabled?.(false);
     }, [attachEnabled, onAttachEnabled]);
     // Typing waits while the session switches to the agent it was opened for, so nothing reaches the first agent.
-    const hold = attached && agentStart.name !== undefined && !agentStart.selected && agentStart.refused === undefined
-        ? "Switching agent"
-        : undefined;
+    const switching = attached && agentStart.name !== undefined && !agentStart.selected && agentStart.refused === undefined;
+    const [addPanel, setAddPanel] = useState<AddPanel>("closed");
+    const { navigate } = useRouter();
     const slowOpening = useSlowOpening(watch);
     const running = watch.status !== "idle";
     const queued = watch.queue.length > 0;
@@ -146,7 +154,7 @@ export function SessionComposer({ bridge, agentId, contentId, pane = "main", pri
     }, [agentId, attachEnabled, bridge, selected.add]);
     usePaneOffers({
         target: pane === "main" ? `session:${agentId}` : undefined,
-        active: captureReady && attached && hold === undefined && !autoSend && !preparing,
+        active: captureReady && attached && !switching && !autoSend && !preparing,
         items: contextItems,
         setItems: setContextItems,
         otherCount: images.length + selected.files.length,
@@ -304,7 +312,10 @@ export function SessionComposer({ bridge, agentId, contentId, pane = "main", pri
 
     // A prompt that was held and not sent goes back into the box with what was attached to it.
     const restorePending = useCallback((pending: PendingPrompt, reason?: string): void => {
-        if (reason !== undefined) setNotice(reason);
+        const unadded = pending.addedFolders ?? [];
+        const lost = unadded.length === 0 ? undefined : `Add these folders again if the message needs them: ${unadded.map(folderName).join(", ")}.`;
+        const said = [reason, lost].filter((line) => line !== undefined);
+        if (said.length > 0) setNotice(said.join(" "));
         setText((current) => current.length === 0 ? pending.text : `${pending.text}\n\n${current}`);
         if (pending.images.length > 0) add(pending.images);
         selected.replace(pending.files ?? []);
@@ -315,17 +326,20 @@ export function SessionComposer({ bridge, agentId, contentId, pane = "main", pri
     const restoreLatest = useRef(restorePending);
     restoreLatest.current = restorePending;
 
+    const { adding, sendAfterFolders } = useFirstTurnFolders({ watch, send, startPending, restorePending });
+    const hold = switching ? "Switching agent" : adding ? "Adding folders" : undefined;
+
     // Sends a held prompt, first putting the session on the model chosen for it.
     const proceed = useCallback((pending: PendingPrompt): void => {
         const model = pending.model;
         if (model === undefined) {
-            startPending(pending);
+            sendAfterFolders(pending);
             return;
         }
         const requestId = freshRequestId("model");
         modelGate.current = { requestId, prompt: pending };
         send(newChatModelCommand(requestId, model));
-    }, [send, startPending]);
+    }, [send, sendAfterFolders]);
 
     // A prompt typed on New Chat goes out once, when the new session's watch attaches.
     useEffect(() => {
@@ -380,12 +394,12 @@ export function SessionComposer({ bridge, agentId, contentId, pane = "main", pri
         if (gate === undefined) return;
         if (watch.models?.requestId === gate.requestId) {
             modelGate.current = undefined;
-            startPending(gate.prompt);
+            sendAfterFolders(gate.prompt);
         } else if (watch.modelRefused?.requestId === gate.requestId) {
             modelGate.current = undefined;
             restorePending(gate.prompt, MODEL_REFUSED);
         }
-    }, [watch.models, watch.modelRefused, startPending, restorePending]);
+    }, [watch.models, watch.modelRefused, sendAfterFolders, restorePending]);
 
     const submit = async (): Promise<void> => {
         if (!attached || hold !== undefined || preparing || messageAll.isSending()) return;
@@ -468,8 +482,27 @@ export function SessionComposer({ bridge, agentId, contentId, pane = "main", pri
         void submit();
     });
 
+    const attachFiles = (): void => {
+        void bridge.chooseImages().then((paths) => selected.add(paths));
+    };
+
+    const permission = useSessionPermission({
+        approval: watch.approval,
+        refused: watch.approvalRefused,
+        send,
+        enabled: attached,
+        onDefaultSaved: refreshApprovalDefault,
+        onOpen: () => setAddPanel("permission"),
+        onClose: () => setAddPanel("closed"),
+    });
+
     const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
         if (slash.onKeyDown(event)) return;
+        if (isAttachShortcut(event)) {
+            event.preventDefault();
+            if (attachEnabled) attachFiles();
+            return;
+        }
         const composing = event.nativeEvent.isComposing;
         if (event.key === "Enter") {
             if (!event.shiftKey && !composing && empty && selected.files.length > 0) {
@@ -566,7 +599,7 @@ export function SessionComposer({ bridge, agentId, contentId, pane = "main", pri
             ? "Not connected to this session"
             : running
                 ? "Queue a message for when this turn ends"
-                : "Reply to Vera";
+                : "Reply to Vera, or type / for commands";
     const captureIds = new Set(pageCaptures.map((capture) => capture.key));
     const fileChips = uiPlatform() === "win32"
         ? selected.files.map((path) => ({ key: path, label: windowsPathName(path, "win32")!, name: path, attaching: false }))
@@ -576,17 +609,11 @@ export function SessionComposer({ bridge, agentId, contentId, pane = "main", pri
         label: imageLabel(image),
         name: image.name,
         attaching: imageState(image, watch.images).kind === "attaching",
+        image: { path: image.path, attachmentId: attachedId(image, watch.images) },
     })), ...fileChips];
 
     return (
         <div className="composer-inner wide">
-            <ContextChips
-                folder={folder}
-                branch={branch}
-                chat={chat}
-                missing={missing}
-                move={{ onMove: move.run, disabled: move.moving }}
-            />
             <ImageChips chips={chips} onRemove={(key) => { remove(key); selected.remove(key); }} />
             <PaneContextChips items={contextItems} onRemove={(id) => setContextItems((current) => current.filter((item) => item.id !== id))} />
             <DiffCommentChips sessionId={agentId} comments={comments} />
@@ -616,6 +643,8 @@ export function SessionComposer({ bridge, agentId, contentId, pane = "main", pri
                     </button>
                 </div>
             ) : null}
+            <FolderRefusalNotice place="composer" agentId={agentId} refusals={watch.folderRefusals} className="composer-notice" />
+            {permission.problem === undefined ? null : <p className="composer-notice" data-tone="danger" role="alert">{permission.problem}</p>}
             {move.problem === undefined ? null : (
                 <p className="composer-notice" data-tone="danger" role="alert">{move.problem}</p>
             )}
@@ -637,13 +666,50 @@ export function SessionComposer({ bridge, agentId, contentId, pane = "main", pri
                 onFiles={addFiles}
                 onNote={insertNote}
                 onPaths={(paths) => void selected.add(paths)}
-                onAttach={() => void bridge.chooseImages().then((paths) => selected.add(paths))}
                 attachEnabled={attachEnabled}
-                barStart={
-                    <ApprovalPill approval={watch.approval} refused={watch.approvalRefused} send={send} enabled={attached} onDefaultSaved={refreshApprovalDefault} />
-                }
-                barEnd={<ModelPills controls={models} originRoute={{ kind: "session", agentId, title: watch.title ?? "Chat", ...(folder === undefined ? {} : { workspace: folder }), ...(chat ? { chat: true } : {}) }} />}
+                addMenu={(
+                    <ComposerAddMenu
+                        panel={addPanel}
+                        onPanel={setAddPanel}
+                        input={input}
+                        onAttach={attachFiles}
+                        attachDisabled={!attachEnabled}
+                        folder={watch.capabilities.includes(HOST_CAPABILITY_SESSION_FOLDERS)
+                            ? { onAdd: () => void pickAndAddFolders(bridge, send, "composer"), disabled: !attached }
+                            : undefined}
+                        slash={{
+                            disabled: !attached || (text.trim().length > 0 && !/^\/\S*$/.test(text)),
+                            onStart: () => { slash.start(); input.current?.focus(); },
+                        }}
+                        plugins={{
+                            bridge,
+                            folder: chat ? undefined : folder,
+                            onSkill: (name) => { setText((current) => `/${name} ${current}`); input.current?.focus(); },
+                            onManage: () => navigate({ kind: "customize" }),
+                        }}
+                        permission={permission}
+                    />
+                )}
             />
+            <ComposerFooter>
+                <ContextChips
+                    folder={folder}
+                    branch={branch}
+                    chat={chat}
+                    missing={missing}
+                    move={{ onMove: move.run, disabled: move.moving }}
+                    {...(watch.capabilities.includes(HOST_CAPABILITY_SESSION_FOLDERS) ? {
+                        folders: {
+                            extra: watch.folders?.length ?? 0,
+                            onAdd: () => void pickAndAddFolders(bridge, send, "composer"),
+                            disabled: !attached,
+                        },
+                    } : {})}
+                />
+                <span className="grow" />
+                <FullAccessButton permission={permission} onOpen={() => setAddPanel("permission")} />
+                <ModelPills controls={models} originRoute={{ kind: "session", agentId, title: watch.title ?? "Chat", ...(folder === undefined ? {} : { workspace: folder }), ...(chat ? { chat: true } : {}) }} />
+            </ComposerFooter>
         </div>
     );
 }

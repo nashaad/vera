@@ -9,6 +9,7 @@ import {
     type PaneItem,
     type PaneTab,
     type RegistrySnapshot,
+    type SidebarFolds,
 } from "./model.ts";
 import { findContainer, findView, recentVisibleTab, resolveLayout, type ResolvedLayout } from "./resolve.ts";
 import { centerPlacement, trimToCenterLimit, type Placement } from "./center-tabs.ts";
@@ -20,6 +21,8 @@ import { endPreview, previewTask } from "./preview.ts";
 import { dropTabs, markActive, nextTabId } from "./tabs.ts";
 import { pageAreaKey } from "./page-areas.ts";
 import { CORE_CONTAINERS, CORE_VIEWS } from "../registry/core.ts";
+
+const MAX_SIDEBAR_FOLDS = 200;
 
 export type ViewDestination =
     | { readonly container: string; readonly index?: number }
@@ -63,6 +66,11 @@ export type LayoutAction =
     | { readonly type: "setViewCollapsed"; readonly view: string; readonly collapsed: boolean }
     | { readonly type: "toggleArcGroup" }
     | { readonly type: "setArcGroupCollapsed"; readonly collapsed: boolean }
+    | { readonly type: "seedExpandedProjects"; readonly projects: readonly string[] }
+    | { readonly type: "toggleProjectFold"; readonly project: string }
+    | { readonly type: "toggleSectionFold"; readonly section: string }
+    | { readonly type: "setSectionClosed"; readonly section: string; readonly closed: boolean }
+    | { readonly type: "setProjectsCollapsed"; readonly collapsed: boolean }
     | { readonly type: "resetView"; readonly view: string }
     | { readonly type: "resetContainer"; readonly container: string }
     | { readonly type: "resetLayout" };
@@ -155,6 +163,22 @@ export function reduceLayout(
             return { ...state, arcGroupCollapsed: !state.arcGroupCollapsed };
         case "setArcGroupCollapsed":
             return state.arcGroupCollapsed === action.collapsed ? state : { ...state, arcGroupCollapsed: action.collapsed };
+        case "seedExpandedProjects":
+            return state.sidebarFolds.expandedProjects === undefined
+                ? withSidebarFolds(state, { expandedProjects: action.projects })
+                : state;
+        case "toggleProjectFold":
+            return withSidebarFolds(state, { expandedProjects: toggled(state.sidebarFolds.expandedProjects ?? [], action.project) });
+        case "toggleSectionFold":
+            return withSidebarFolds(state, { closedSections: toggled(state.sidebarFolds.closedSections, action.section) });
+        case "setSectionClosed":
+            return state.sidebarFolds.closedSections.includes(action.section) === action.closed
+                ? state
+                : withSidebarFolds(state, { closedSections: toggled(state.sidebarFolds.closedSections, action.section) });
+        case "setProjectsCollapsed":
+            return state.sidebarFolds.projectsCollapsed === action.collapsed
+                ? state
+                : withSidebarFolds(state, { projectsCollapsed: action.collapsed });
         case "resetView":
             return resetView(state, registry, action.view);
         case "resetContainer":
@@ -162,6 +186,7 @@ export function reduceLayout(
         case "resetLayout":
             return {
                 ...defaultLayout(),
+                sidebarFolds: state.sidebarFolds,
                 panes: { center: state.panes.center, rightPane: { tabs: [] } },
                 recentTabs: state.recentTabs.filter((tab) => state.panes.center.tabs.some((candidate) => candidate.id === tab)),
                 tabSeq: state.tabSeq,
@@ -180,6 +205,16 @@ function withLocation(
         return state;
     }
     return { ...state, locations: { ...state.locations, [location]: next } };
+}
+
+function withSidebarFolds(state: LayoutState, change: Partial<SidebarFolds>): LayoutState {
+    return { ...state, sidebarFolds: { ...state.sidebarFolds, ...change } };
+}
+
+// Adds or removes the id. The oldest ids fall off, so folds of long-gone rows do not pile up.
+function toggled(list: readonly string[], id: string): readonly string[] {
+    if (list.includes(id)) return list.filter((entry) => entry !== id);
+    return [...list, id].slice(-MAX_SIDEBAR_FOLDS);
 }
 
 function withList(

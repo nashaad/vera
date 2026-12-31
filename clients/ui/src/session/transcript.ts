@@ -2,7 +2,7 @@ import { mergeModelSettingsReply } from "../models/settings.ts";
 import { stopCauseText } from "../../../shared/stop-cause-text.ts";
 import { toolFailed } from "../../../shared/tool-exit.ts";
 import type { AgentRunStatus, Block, NoticeBlock, NoticeTone, Presentation, SessionWatch, ToolCall, ToolState } from "./model.ts";
-import { MAX_HISTORY_BLOCKS, MAX_IMAGE_REPLIES, MAX_WITHDRAWAL_EVENTS } from "./model.ts";
+import { MAX_FOLDER_REFUSALS, MAX_HISTORY_BLOCKS, MAX_IMAGE_REPLIES, MAX_WITHDRAWAL_EVENTS } from "./model.ts";
 import { foldLive, keyFor, retryAfter } from "./live.ts";
 import { EMPTY_TURN_TEXT, compactionNotice, failureText, failureTitle, substitutionText } from "./notices.ts";
 import { addRequest, closeRequest } from "./requests.ts";
@@ -253,6 +253,9 @@ export function reduceWatch(state: SessionWatch, message: SessionMessage): Sessi
             return prependPage(state, entriesToBlocks(message.entries, `p${state.olderBefore ?? ""}:`), message.page);
         case "history_page_failed":
             return { ...state, loadingOlder: false };
+        case "image_attachment":
+        case "image_attachment_read_failed":
+            return state;
         case "session_title":
             return { ...state, title: message.title };
         case "session_show":
@@ -301,6 +304,12 @@ export function reduceWatch(state: SessionWatch, message: SessionMessage): Sessi
             return { ...state, modelRefused: message.refusal };
         case "context":
             return { ...state, context: message.context };
+        case "folders":
+            return { ...state, folders: message.folders, foldersRequestId: message.requestId };
+        case "folders_refused": {
+            const refusal = { requestId: message.requestId, reason: message.reason };
+            return { ...state, folderRefusals: [...(state.folderRefusals ?? []), refusal].slice(-MAX_FOLDER_REFUSALS) };
+        }
         case "compaction":
             return withCompaction(state, message.compaction);
         case "timeline_reply":

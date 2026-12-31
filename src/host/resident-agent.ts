@@ -22,6 +22,7 @@ import type {
     HistoryUpdate,
     TranscriptEntry,
     ImageAttachedUpdate,
+    SessionFolderReplyUpdate,
     SessionNameReplyUpdate,
     TimelineReplyUpdate,
     TurnFinishedUpdate,
@@ -30,6 +31,8 @@ import type {
 import {
     isTimelineCommand,
     isTimelineReplyUpdate,
+    isSessionFolderCommand,
+    isSessionFolderReplyUpdate,
     isSessionNameReplyUpdate,
     isOneshotReplyUpdate,
 } from "../engine/protocol.ts";
@@ -40,6 +43,7 @@ import type { SessionUnattended } from "../store/session-unattended.ts";
 import type { SessionLimitMeter } from "./session-limits.ts";
 import { PromptRequestIds } from "./prompt-request-ids.ts";
 import { HOST_CAPABILITY_AGENT_OUTPUT_SCHEMA } from "./capabilities.ts";
+import type { ImageReadResult } from "../attachments/service.ts";
 import { outputSchemaProblem, readOutput } from "./output-schema.ts";
 import type { MessageChannel } from "../engine/message-channel.ts";
 import {
@@ -127,6 +131,7 @@ export interface ResidentAgentOptions {
     readonly onClientPrompt?: () => void;
     readonly onClientRelease?: () => void;
     readonly createAttachmentId?: () => string;
+    readonly readImage?: (attachmentId: string) => Promise<ImageReadResult>;
     readonly attachImage?: (
         path: string,
         signal: AbortSignal,
@@ -422,6 +427,12 @@ export class ResidentAgent {
                                 ownerId: attachmentId,
                                 command: clone(command),
                             }
+                            : isSessionFolderCommand(command)
+                                ? {
+                                    type: "owned_session_folder_command",
+                                    ownerId: attachmentId,
+                                    command: clone(command),
+                                }
                             : command.type === "update_session_name"
                                 ? {
                                     type: "owned_session_name_command",
@@ -509,6 +520,11 @@ export class ResidentAgent {
         }
     }
 
+    sendSessionFolderReply(ownerId: string, reply: SessionFolderReplyUpdate): void {
+        const outgoing = this.attachments.get(ownerId);
+        if (outgoing !== undefined && !this.isClosed) outgoing.push(clone(reply));
+    }
+
     // For prompts written by the program. A user's own prompt arrives through an attachment.
     sendPrompt(
         content: string,
@@ -516,6 +532,7 @@ export class ResidentAgent {
         forwarded?: ForwardedPrompt,
         sourceAgentId?: string,
         brief?: ThreadBrief,
+        approvalUserText?: string,
     ): void {
         if (this.isClosed || this.terminalFailure !== undefined) {
             throw new ResidentAgentClosedError();
@@ -544,6 +561,7 @@ export class ResidentAgent {
                         ? {}
                         : { forwarded: { ...forwarded } }),
                     ...(sourceAgentId === undefined ? {} : { sourceAgentId }),
+                    ...(approvalUserText === undefined ? {} : { approvalUserText }),
                     ...(brief === undefined ? {} : { brief: { ...brief } }),
                     byProgram: true,
                 },
@@ -789,6 +807,9 @@ export class ResidentAgent {
         if (isTimelineReplyUpdate(update)) {
             throw new Error("Timeline replies must target one attachment");
         }
+        if (isSessionFolderReplyUpdate(update)) {
+            throw new Error("Session folder replies must target one attachment");
+        }
         if (isSessionNameReplyUpdate(update)) {
             throw new Error("Session name replies must target one attachment");
         }
@@ -1019,6 +1040,10 @@ export class ResidentAgent {
 
     async sessionOverview(request: OverviewRequest): Promise<OverviewData | undefined> {
         return this.options.overviewSource?.(request);
+    }
+
+    async readImageAttachment(attachmentId: string): Promise<ImageReadResult> {
+        return await this.options.readImage?.(attachmentId) ?? { kind: "unavailable" };
     }
 
     async historyPage(before: string, around?: string): Promise<HistoryPageResult> {

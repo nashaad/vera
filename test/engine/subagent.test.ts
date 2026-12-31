@@ -800,6 +800,7 @@ test("parent receives the real child final text as its tool result", async () =>
             {
                 role: "user",
                 content: [{ type: "text", text: "Trace the request path" }],
+                approvalUserText: "Delegate this",
             },
             childFinal,
         ]);
@@ -1041,6 +1042,7 @@ test("subagent uses fresh context, ordinary tools, and a durable session", async
             {
                 role: "user",
                 content: [{ type: "text", text: "Trace the request path" }],
+                approvalUserText: "",
             },
             response,
         ]);

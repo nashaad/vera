@@ -140,7 +140,7 @@ try {
     if ((await page.locator(".transcript-scroll").getAttribute("data-session")) !== id) throw new Error("Archiving a running session closed its page");
     finishTurn();
     await page.getByText(FINISHED, { exact: true }).waitFor({ timeout: 30_000 });
-    await until("the turn to finish", async () => (await input.getAttribute("placeholder")) === "Reply to Vera", 10_000);
+    await until("the turn to finish", async () => (await input.getAttribute("placeholder")) === "Reply to Vera, or type / for commands", 10_000);
     console.log("archive e2e: running turn finished passed");
 
     await press(app, "N", [MODIFIER]);

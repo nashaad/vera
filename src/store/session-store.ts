@@ -35,6 +35,16 @@ import {
     type SessionProjectRole,
 } from "./session-metadata.ts";
 import { isSessionRoots } from "./session-roots.ts";
+import {
+    canAddFolder,
+    isSessionFolderAnnouncement,
+    isSessionFolderChange,
+    sessionFolderState,
+    type AddFolderOutcome,
+    type SessionFolderAnnouncement,
+    type SessionFolderChange,
+    type SessionFolderState,
+} from "./session-folders.ts";
 import { contextMeasurementHeader } from "./session-record-header.ts";
 import { measurementComponentsCanonical } from "./session-measurement-fields.ts";
 import { addSessionModelUsage, SessionUsageAccumulator, type SessionModelUsage } from "../model/session-usage.ts";
@@ -66,6 +76,7 @@ import {
     isModelTurnSettings,
     type ModelTurnSettings,
 } from "../engine/model-settings.ts";
+import { canonicalPermissionPath } from "../engine/workspace-scope.ts";
 import { isLegacyUnscopedGrant, migratePermissionGrant } from "../engine/permission-compat.ts";
 import { isDeliveryFacts, type DeliveryFacts } from "../engine/notice-facts.ts";
 import {
@@ -83,7 +94,7 @@ import {
 } from "../startup-profile.ts";
 import {
     selectedVeraHome,
-    veraRuntimeDirectoryIn,
+    veraSessionDirectoryIn,
 } from "../profile-paths.ts";
 import {
     isContextMeasurement,
@@ -138,6 +149,8 @@ export interface SessionHeader {
     // Canonical absolute directories; fixed at creation.
     readonly writeRoots?: readonly string[];
     readonly readRoots?: readonly string[];
+    /** Folders the creating session had added. */
+    readonly addedFolders?: readonly string[];
     // Fixed at creation. Children inherit it, so a subagent never waits for an answer either.
     readonly unattended?: SessionUnattended;
     readonly limits?: SessionLimits;
@@ -188,6 +201,7 @@ export interface UnsentPrompt {
     readonly attachmentIds?: readonly string[];
     readonly forwarded?: ForwardedPrompt;
     readonly sourceAgentId?: string;
+    readonly approvalUserText?: string;
     readonly brief?: ThreadBrief;
 }
 
@@ -455,6 +469,7 @@ export interface CreateSessionStoreOptions {
     readonly importedFrom?: SessionImportProvenance;
     readonly writeRoots?: readonly string[];
     readonly readRoots?: readonly string[];
+    readonly addedFolders?: readonly string[];
     readonly unattended?: SessionUnattended;
     readonly limits?: SessionLimits;
     readonly projectRole?: SessionProjectRole | null;
@@ -474,6 +489,7 @@ export interface SessionCreationMetadata {
     readonly delegation?: SessionDelegation;
     readonly writeRoots?: readonly string[];
     readonly readRoots?: readonly string[];
+    readonly addedFolders?: readonly string[];
     readonly unattended?: SessionUnattended;
     readonly limits?: SessionLimits;
 }
@@ -922,6 +938,9 @@ export class SessionStore {
             ...(options.readRoots === undefined || options.readRoots.length === 0
                 ? {}
                 : { readRoots: validSessionRoots(options.readRoots, "read") }),
+            ...(options.addedFolders === undefined || options.addedFolders.length === 0
+                ? {}
+                : { addedFolders: validSessionRoots(options.addedFolders, "added") }),
             ...(options.unattended === undefined
                 ? {}
                 : { unattended: validSessionUnattended(options.unattended) }),
@@ -1674,6 +1693,113 @@ export class SessionStore {
         return result;
     }
 
+    sessionFolders(): readonly string[] {
+        return this.folderState().listed;
+    }
+
+    addedFolders(): readonly string[] {
+        // A folder since replaced by a symlink would widen access to its target.
+        return this.folderState().added.filter((folder) => canonicalPermissionPath(folder) === folder);
+    }
+
+    folderWriteRoots(): readonly string[] {
+        return this.folderState().writeRoots;
+    }
+
+    /** What a child session copies when it is created. */
+    inheritedFolders(): Pick<SessionCreationMetadata, "writeRoots" | "addedFolders"> {
+        return { writeRoots: this.folderWriteRoots(), addedFolders: this.addedFolders() };
+    }
+
+    private folderState(): SessionFolderState {
+        return sessionFolderState(this.header, this.projection.folderChanges);
+    }
+
+    /** `path` must be a canonical absolute directory the caller has checked. */
+    addFolder(path: string): Promise<AddFolderOutcome> {
+        return this.inAppendOrder(async () => {
+            const outcome = canAddFolder(this.folderState(), path);
+            if (outcome === "added") await this.commitFolderChange(path, "added");
+            return outcome;
+        });
+    }
+
+    removeFolder(path: string): Promise<boolean> {
+        return this.inAppendOrder(async () => {
+            if (!this.folderState().listed.includes(path)) return false;
+            await this.commitFolderChange(path, "removed");
+            return true;
+        });
+    }
+
+    /** Changes with no message on the active branch telling the model about them. */
+    async unannouncedFolderChanges(): Promise<readonly SessionFolderChange[]> {
+        const { folderChanges, folderNotices, leafId } = this.projection;
+        if (folderChanges.length === 0) return [];
+        if (leafId !== null) await this.ensureMessageIndexed(leafId);
+        const onBranch = this.recordIndex.onBranch(leafId, folderNotices.values());
+        return folderChanges.filter((change) => {
+            const notice = folderNotices.get(change.id);
+            return notice === undefined || !onBranch.has(notice);
+        });
+    }
+
+    markFolderChangeAnnounced(changeId: string, messageId: string): Promise<void> {
+        return this.inAppendOrder(async () => {
+            const record: SessionFolderAnnouncement = {
+                type: "session_folder_announced",
+                changeId,
+                messageId,
+                timestamp: this.now().toISOString(),
+            };
+            await this.appendRecord(record);
+            this.projection.folderNotices.set(changeId, messageId);
+        });
+    }
+
+    /**
+     * Gives a new branch the source's folder changes. `copiedIds` maps source
+     * message ids to the branch's, so a copied notice still counts.
+     */
+    async copyFolderChanges(source: SessionStore, copiedIds: ReadonlyMap<string, string>): Promise<void> {
+        for (const change of source.projection.folderChanges) {
+            await this.inAppendOrder(async () => {
+                await this.appendRecord(change);
+                this.projection.folderChanges.push(change);
+            });
+            const notice = source.projection.folderNotices.get(change.id);
+            const copied = notice === undefined ? undefined : copiedIds.get(notice);
+            if (copied !== undefined) await this.markFolderChangeAnnounced(change.id, copied);
+        }
+    }
+
+    private inAppendOrder<Result>(append: () => Promise<Result>): Promise<Result> {
+        const result = this.pendingAppend.then(() => {
+            this.requireActive();
+            return append();
+        });
+        this.pendingAppend = result.then(
+            () => undefined,
+            () => undefined,
+        );
+        return result;
+    }
+
+    private async commitFolderChange(path: string, change: SessionFolderChange["change"]): Promise<void> {
+        const record: SessionFolderChange = {
+            type: "session_folder",
+            id: nonEmpty(this.createId(), "folder change ID"),
+            timestamp: this.now().toISOString(),
+            path,
+            change,
+        };
+        if (!isSessionFolderChange(record as unknown as Record<string, unknown>)) {
+            throw new Error(`Not a session folder: ${path}`);
+        }
+        await this.appendRecord(record);
+        this.projection.folderChanges.push(record);
+    }
+
     appendQueuedPrompt(id: string, prompt: UnsentPrompt): Promise<void> {
         const result = this.pendingAppend.then(async () => {
             this.requireActive();
@@ -1691,6 +1817,9 @@ export class SessionStore {
                 ...(snapshot.sourceAgentId === undefined
                     ? {}
                     : { sourceAgentId: snapshot.sourceAgentId }),
+                ...(snapshot.approvalUserText === undefined
+                    ? {}
+                    : { approvalUserText: snapshot.approvalUserText }),
                 ...(snapshot.brief === undefined ? {} : { brief: { ...snapshot.brief } }),
             };
             if (this.projection.knownQueuedPromptIds.has(entry.id)) {
@@ -1735,11 +1864,12 @@ export class SessionStore {
                 && (this.projection.indexedLive && headId !== null
                     ? this.recordIndex.leavesTurnOpen(this.recordIndex.messageRecord(headId)!)
                     : turnOpenAtTail(head === undefined ? [] : [head], this.projection.harnessMessageEntries));
-            const queuedPrompts = this.queuedPrompts().map(({ content, attachmentIds, forwarded, sourceAgentId, brief }) => ({
+            const queuedPrompts = this.queuedPrompts().map(({ content, attachmentIds, forwarded, sourceAgentId, approvalUserText, brief }) => ({
                 content,
                 ...(attachmentIds === undefined ? {} : { attachmentIds }),
                 ...(forwarded === undefined ? {} : { forwarded: { ...forwarded } }),
                 ...(sourceAgentId === undefined ? {} : { sourceAgentId }),
+                ...(approvalUserText === undefined ? {} : { approvalUserText }),
                 ...(brief === undefined ? {} : { brief: { ...brief } }),
             }));
             if (!turnOpen && queuedPrompts.length === 0) return false;
@@ -1821,6 +1951,9 @@ export class SessionStore {
                         ...(message.sourceAgentId === undefined
                             ? {}
                             : { sourceAgentId: message.sourceAgentId }),
+                        ...(message.approvalUserText === undefined
+                            ? {}
+                            : { approvalUserText: message.approvalUserText }),
                         ...(message.brief === undefined
                             ? {}
                             : { brief: { ...message.brief } }),
@@ -3330,7 +3463,7 @@ export function defaultSessionPath(sessionId: string): string {
 }
 
 export function defaultSessionDirectory(home?: string): string {
-    return join(veraRuntimeDirectoryIn(selectedVeraHome(home)), "sessions");
+    return veraSessionDirectoryIn(selectedVeraHome(home));
 }
 
 function messageStamps(
@@ -3548,6 +3681,9 @@ export interface SessionProjectionState {
     readonly permissionsEntries: SessionPermissionsEntry[];
     readonly harnessMessageEntries: SessionHarnessMessageEntry[];
     readonly nameEntries: SessionNameEntry[];
+    readonly folderChanges: SessionFolderChange[];
+    // Change id to the id of the message that told the model.
+    readonly folderNotices: Map<string, string>;
     readonly identityEntries: SessionIdentityEntry[];
     readonly permissionGrantEntries: SessionPermissionGrantsEntry[];
     readonly permissionGrantRevocationEntries:
@@ -3607,6 +3743,8 @@ export function createSessionProjectionState(index?: SessionRecordIndex): Sessio
         permissionsEntries: [],
         harnessMessageEntries: [],
         nameEntries: [],
+        folderChanges: [],
+        folderNotices: new Map(),
         identityEntries: [],
         permissionGrantEntries: [],
         permissionGrantRevocationEntries: [],
@@ -3665,6 +3803,8 @@ function copyProjectionState(
         permissionsEntries: [...state.permissionsEntries],
         harnessMessageEntries: [...state.harnessMessageEntries],
         nameEntries: [...state.nameEntries],
+        folderChanges: [...state.folderChanges],
+        folderNotices: new Map(state.folderNotices),
         identityEntries: [...state.identityEntries],
         permissionGrantEntries: [...state.permissionGrantEntries],
         permissionGrantRevocationEntries: [
@@ -4056,6 +4196,10 @@ export function ingestSessionRecord(
         );
         return;
     }
+    if (value.type === "session_folder" || value.type === "session_folder_announced") {
+        ingestSessionFolderRecord(path, lineNumber, value, state);
+        return;
+    }
     if (value.type === "attachment") {
         const entry = parseAttachmentEntry(path, lineNumber, value);
         if (knownAttachmentIds.has(entry.attachment.id)) {
@@ -4132,6 +4276,21 @@ export function ingestSessionRecord(
         path,
         `line ${lineNumber} is not a valid session entry`,
     );
+}
+
+function ingestSessionFolderRecord(
+    path: string,
+    lineNumber: number,
+    value: Record<string, unknown>,
+    state: SessionProjectionState,
+): void {
+    if (isSessionFolderChange(value)) {
+        state.folderChanges.push(value as unknown as SessionFolderChange);
+    } else if (isSessionFolderAnnouncement(value)) {
+        state.folderNotices.set(value.changeId as string, value.messageId as string);
+    } else {
+        throw invalidSession(path, `line ${lineNumber} is not a valid session folder entry`);
+    }
 }
 
 async function scanIndexedSessionFile(
@@ -4262,6 +4421,8 @@ async function scanIndexedSessionFile(
                 state.permissionGrantEntries.push(parsePermissionGrantsEntry(path, number + 1, value));
             } else if (kind === "permission_grant_revocation") {
                 state.permissionGrantRevocationEntries.push(parsePermissionGrantRevocationEntry(path, number + 1, value));
+            } else if (kind === "session_folder" || kind === "session_folder_announced") {
+                ingestSessionFolderRecord(path, number + 1, value, state);
             } else if (kind === "command_prefix") {
                 parseLegacyCommandPrefixEntry(path, number + 1, value);
             } else if (kind === "checkpoint") {
@@ -4820,6 +4981,8 @@ export function parseHeaderRecord(
             && !isSessionRoots(value.writeRoots))
         || (value.readRoots !== undefined
             && !isSessionRoots(value.readRoots))
+        || (value.addedFolders !== undefined
+            && !isSessionRoots(value.addedFolders))
         || (value.unattended !== undefined
             && !isSessionUnattended(value.unattended))
         || (value.limits !== undefined
@@ -4890,7 +5053,7 @@ function validSessionLimits(value: SessionLimits): SessionLimits {
 
 function validSessionRoots(
     roots: readonly string[],
-    kind: "write" | "read",
+    kind: "write" | "read" | "added",
 ): readonly string[] {
     if (!isSessionRoots(roots)) {
         throw new Error(`Cannot create a session with invalid ${kind} roots`);
@@ -5007,6 +5170,7 @@ function isUnsentPrompt(value: unknown): value is UnsentPrompt {
         && (value.sourceAgentId === undefined
             || (typeof value.sourceAgentId === "string"
                 && value.sourceAgentId.length > 0))
+        && (value.approvalUserText === undefined || typeof value.approvalUserText === "string")
         && !(value.content.length === 0
             && value.forwarded !== undefined
             && Array.isArray(value.attachmentIds)

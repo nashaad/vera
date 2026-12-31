@@ -291,6 +291,10 @@ export interface SessionSearchRequest {
     readonly workspace?: string;
     // Searches only this session.
     readonly agentId?: string;
+    // That session's file, which may be outside the session directory.
+    readonly sessionPath?: string;
+    // Set by the Search page. A query replaces only an older one from the same surface.
+    readonly surface?: "page";
 }
 
 export interface SessionSearchAnswer {
@@ -719,6 +723,10 @@ export interface DesktopBridge {
     existingFolders(folders: readonly string[]): Promise<readonly string[]>;
     // Opens the native folder picker; undefined when cancelled.
     chooseFolder(): Promise<string | undefined>;
+    // The folder dialog with several folders selectable; empty when cancelled.
+    chooseFolders(): Promise<readonly string[]>;
+    // Whether the running host can give a session extra folders.
+    sessionFoldersSupported?(): Promise<boolean>;
     // Opens the native picker for image files; empty when cancelled.
     chooseImages(): Promise<readonly string[]>;
     checkComposerFile(path: string, workspace: string | undefined, chat: boolean): Promise<{ readonly kind?: "file" | "folder"; readonly error?: string }>;

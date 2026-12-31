@@ -175,7 +175,8 @@ describe("@core git commands the host runs while Airlock is on", () => {
     test("keep the configured programs while Airlock is off", async () => {
         writeFileSync(join(home, "config.json"), "{}");
         repository(workspace);
-        git(workspace, "config", "core.fsmonitor", program);
+        git(workspace, "config", "filter.x.clean", program);
+        writeFileSync(join(workspace, ".gitattributes"), "file.txt filter=x\n");
 
         gitRosterFacts(workspace);
 

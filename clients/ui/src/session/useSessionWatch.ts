@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 
+import { createImageStore, type ImageStore } from "../images/imageStore.ts";
+import { shrinkImage } from "../images/shrinkImage.ts";
 import { getModelSettingsCommand } from "../models/commands.ts";
 import type { DesktopBridge, SessionPane } from "../protocol/bridge.ts";
 import { isCurrentDesktopWatch, unwatchDesktopSession, watchDesktopSession } from "../protocol/watchedSessions.ts";
 import { STREAM_BACKGROUND_FLUSH_MS, STREAM_FLUSH_MS } from "../state/frameBudget.ts";
-import type { NoticeLink, SessionWatch } from "./model.ts";
+import { HOST_CAPABILITY_IMAGE_READ, HOST_CAPABILITY_SESSION_FOLDERS, type NoticeLink, type SessionWatch } from "./model.ts";
+import { listFoldersCommand } from "./folders.ts";
 import { getPermissionsCommand } from "./permissions.ts";
 import { createStreamBatcher } from "./streamBatch.ts";
 import { createWatchEnd } from "./watchEnd.ts";
@@ -32,6 +35,8 @@ function reduce(state: SessionWatch, action: WatchAction): SessionWatch {
 
 export interface SessionWatchHandle {
     readonly watch: SessionWatch;
+    // The session's images, read from the host as they come into view.
+    readonly images: ImageStore;
     readonly loadOlder: () => void;
     readonly loadAround: (entryId: string) => void;
     // Writes one command line on the watch connection; dropped until it is connected.
@@ -70,6 +75,7 @@ export function useSessionWatch(
     const [attempt, setAttempt] = useState(0);
     const tokenRef = useRef<symbol | undefined>(undefined);
     const [end] = useState(createWatchEnd);
+    const images = useMemo(() => createImageStore(shrinkImage), [agentId]);
     useEffect(() => {
         dispatch({ type: "reset", agentId });
         end.begin();
@@ -86,7 +92,7 @@ export function useSessionWatch(
             if (event.type === "session_frame" && event.pane === pane && event.agentId === agentId) {
                 const message = parseSessionLine(event.text);
                 if (message?.type === "session_show") showRef.current?.(message.target);
-                else if (message !== undefined) {
+                else if (message !== undefined && !images.receive(message)) {
                     if (message.type === "tool_presentation" && message.presentation.kind === "tool_notice" && message.presentation.link !== undefined) {
                         noticeRef.current?.(message.presentation.link);
                     }
@@ -116,9 +122,10 @@ export function useSessionWatch(
             if (tokenRef.current === token) tokenRef.current = undefined;
             unwatchDesktopSession(bridge, pane, token);
         };
-    }, [bridge, agentId, connected, pane, attempt, end]);
-    // The approval mode and the model are not part of history, so both are asked for on every attach.
+    }, [bridge, agentId, connected, pane, attempt, end, images]);
+    // The approval mode, the model and the folders are not part of history, so all are asked for on every attach.
     const attached = watch.phase === "attached";
+    const supportsFolders = watch.capabilities.includes(HOST_CAPABILITY_SESSION_FOLDERS);
     useEffect(() => {
         const token = tokenRef.current;
         if (!attached || token === undefined || !isCurrentDesktopWatch(pane, token)) return;
@@ -126,7 +133,8 @@ export function useSessionWatch(
         const stamp = `${Date.now().toString(36)}-${requestCount}`;
         bridge.sendSession(pane, getPermissionsCommand(`desktop-permissions-${stamp}`));
         bridge.sendSession(pane, getModelSettingsCommand(`desktop-models-${stamp}`));
-    }, [bridge, attached, pane]);
+        if (supportsFolders) bridge.sendSession(pane, listFoldersCommand(`desktop-folders-${stamp}`));
+    }, [bridge, attached, supportsFolders, pane]);
     const ready = canLoadOlder(watch);
     const { olderBefore } = watch;
     const loadOlder = useCallback(() => {
@@ -148,7 +156,14 @@ export function useSessionWatch(
         if (token === undefined || !isCurrentDesktopWatch(pane, token)) throw new Error("Session watch is no longer attached");
         bridge.sendSession(pane, line);
     }, [bridge, pane]);
+    // An older host drops the connection on an image read, so reads wait for the capability.
+    const readsImages = attached && watch.agentId === agentId && watch.capabilities.includes(HOST_CAPABILITY_IMAGE_READ);
+    useEffect(() => {
+        if (!readsImages) return undefined;
+        images.connect(send);
+        return () => images.disconnect();
+    }, [images, send, readsImages]);
     const reattach = useCallback(() => setAttempt((count) => count + 1), []);
     const ended = useCallback(() => end.ended(), [end]);
-    return { watch, loadOlder, loadAround, send, ended, reattach, start: reattach };
+    return { watch, images, loadOlder, loadAround, send, ended, reattach, start: reattach };
 }

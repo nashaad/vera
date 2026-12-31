@@ -45,7 +45,12 @@ import type {
 import type { ModelFallbackPolicy } from "./recovery.ts";
 import type { ReviewLog } from "./review-log.ts";
 import type { ReviewToolCall, ToolReviewDecision, ToolReviewerSettings } from "./reviewer.ts";
-import type { SessionNameReplyUpdate, TimelineReplyUpdate } from "./protocol.ts";
+import type {
+    SessionFolderControl,
+    SessionFolderReplyUpdate,
+    SessionNameReplyUpdate,
+    TimelineReplyUpdate,
+} from "./protocol.ts";
 import type { SessionCompactionOptions, TurnHaltCheck } from "./run-turn.ts";
 import type {
     RequestMissingSubagentConfiguration,
@@ -154,6 +159,11 @@ export interface InboundRouterHostHooks {
     readonly sendSessionNameReply?: (
         ownerId: string,
         reply: SessionNameReplyUpdate,
+    ) => void;
+    readonly sessionFolders?: SessionFolderControl;
+    readonly sendSessionFolderReply?: (
+        ownerId: string,
+        reply: SessionFolderReplyUpdate,
     ) => void;
     readonly oneshot?: InboundCommandRouterOptions["oneshot"];
     readonly sendOneshotReply?: InboundCommandRouterOptions["sendOneshotReply"];

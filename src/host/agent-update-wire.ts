@@ -11,6 +11,7 @@ import type {
     AgentUpdate,
     HistoryPageInfo,
     TranscriptEntry,
+    SessionFolderRefusal,
 } from "../engine/protocol.ts";
 import { isDeliverySourceKind } from "../store/session-store.ts";
 import type { PermissionInspection } from "../engine/permissions.ts";
@@ -75,6 +76,8 @@ const KNOWN_AGENT_UPDATE_TYPES: Record<AgentUpdate["type"], true> = {
     permissions_rejected: true,
     session_name: true,
     session_name_rejected: true,
+    session_folders: true,
+    session_folder_rejected: true,
     timeline: true,
     timeline_action_preview: true,
     timeline_action_applied: true,
@@ -115,6 +118,9 @@ function parseKnownAgentUpdate(
 ): AgentUpdate | undefined {
     if (isTimelineReplyType(update.type)) {
         return update.seq === undefined ? parseTimelineReply(value, update) : undefined;
+    }
+    if (update.type === "session_folders" || update.type === "session_folder_rejected") {
+        return update.seq === undefined ? parseSessionFolderReply(value, update) : undefined;
     }
     if (isSessionNameReplyType(update.type)) {
         return update.seq === undefined
@@ -972,6 +978,30 @@ function parseOneshotReply(
     return typeof update.reason === "string" && update.reason.length > 0
         ? value as AgentUpdate
         : undefined;
+}
+
+const SESSION_FOLDER_REFUSALS: Readonly<Record<SessionFolderRefusal, true>> = {
+    invalid_path: true,
+    missing: true,
+    not_a_directory: true,
+    filesystem_root: true,
+    home: true,
+    contains_home: true,
+    vera_home: true,
+    too_many: true,
+    not_listed: true,
+    unavailable: true,
+};
+
+function parseSessionFolderReply(
+    value: unknown,
+    update: Record<string, unknown>,
+): AgentUpdate | undefined {
+    if (typeof update.requestId !== "string" || update.requestId.length === 0) return undefined;
+    const valid = update.type === "session_folders"
+        ? Array.isArray(update.folders) && update.folders.every((folder) => typeof folder === "string")
+        : typeof update.reason === "string" && Object.hasOwn(SESSION_FOLDER_REFUSALS, update.reason);
+    return valid ? value as AgentUpdate : undefined;
 }
 
 function isSessionNameReplyType(value: unknown): boolean {

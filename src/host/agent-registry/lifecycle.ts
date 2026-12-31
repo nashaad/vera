@@ -329,6 +329,9 @@ export async function createWithKind(reg: AgentRegistry, options: CreateRegister
                     ...(readRoots === undefined || readRoots.length === 0
                         ? {}
                         : { readRoots }),
+                    ...(inherited?.addedFolders === undefined
+                        ? {}
+                        : { addedFolders: inherited.addedFolders }),
                     ...(unattended === undefined ? {} : { unattended }),
                     ...(limits === undefined ? {} : { limits }),
                     // A root session records that its project role is known, so a

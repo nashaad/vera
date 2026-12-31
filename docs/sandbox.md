@@ -147,6 +147,10 @@ not apply. The file tools follow the rule as usual in every case.
 ## Network
 
 `"network": "open"` puts no filter on connections: a command reaches any host.
+Unix sockets are the exception. On Linux a command cannot open any. On macOS it
+can, except the ones in Vera's own `runtime` folder, so a sandboxed command
+cannot ask the host to start a session outside the sandbox. `vera` commands
+that talk to the host therefore fail inside the sandbox.
 
 `"network": "allowlist"` lets commands reach only `sandbox.allowed_domains`,
 which holds exact names or `*.` patterns:

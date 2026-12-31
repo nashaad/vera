@@ -39,7 +39,7 @@ import {
     type PermissionMode,
     type PermissionRule,
 } from "./permissions.ts";
-import { sessionAttachmentName } from "../attachments/service.ts";
+import { sessionAttachmentName, sessionImages } from "../attachments/service.ts";
 import { mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
 import { onDemandTools } from "../tools/on-demand.ts";
 import { offerableTools } from "../tools/execute.ts";
@@ -118,6 +118,8 @@ export interface CreateSubagentEffectApplierOptions {
     readonly offerTools?: boolean;
     readonly loadOptionalContext?: boolean;
     readonly sessionMetadata?: SessionCreationMetadata;
+    /** The parent's folders at the moment of the spawn. */
+    readonly readParentFolders?: () => Pick<SessionCreationMetadata, "writeRoots" | "addedFolders">;
     readonly readPool?: () => readonly PooledModel[];
     /** The window the child derives its own budgets from; the parent's catalog and limit, not its model. */
     readonly readWindowSettings?: () =>
@@ -410,6 +412,8 @@ export interface RunSubagentOptions {
     readonly provider?: string;
     readonly model: string;
     readonly description: string;
+    /** What the user asked the parent for. The description is the parent's own wording. */
+    readonly userWords?: string;
     readonly workspace: string;
     readonly parentSessionId?: string;
     readonly hooks?: ToolHooks;
@@ -693,6 +697,7 @@ export function createSubagentSpawner(
                     : { provider: resolved.provider }),
                 model: resolved.model,
                 description: effect.description,
+                ...(context.userWords === undefined ? {} : { userWords: context.userWords }),
                 workspace: options.workspace,
                 readToolOptions: options.readToolOptions,
                 ...(options.hooks === undefined ? {} : { hooks: options.hooks }),
@@ -728,6 +733,7 @@ export function createSubagentSpawner(
                     ? options.sessionMetadata
                     : {
                         ...options.sessionMetadata,
+                        ...options.readParentFolders?.(),
                         parentId: parentSessionId,
                         delegation: {
                             kind: "subagent",
@@ -884,6 +890,7 @@ export async function runSubagent(
             store.header.readRoots,
         );
         toolRuntime.readToolOptions = options.readToolOptions;
+        toolRuntime.readAddedFolders = () => store.addedFolders();
         toolRuntime.checkSkillFile = options.checkSkillFile;
         const inbound = new InboundCommandRouter(channel.engine, events);
         const readModelSettings = (): ModelTurnSettings => ({
@@ -920,6 +927,7 @@ export async function runSubagent(
             sessionId,
             messages: [],
             store,
+            ...sessionImages(store),
             modelContext: compaction.modelContext,
             historyLineage: compaction.historyLineage,
             contextWatch: compaction.contextWatch,
@@ -1006,6 +1014,7 @@ export async function runSubagent(
         channel.client.send({
             type: "prompt",
             content: options.description,
+            approvalUserText: options.userWords ?? "",
         });
         const updates = drainChildUpdates(
             channel.client,

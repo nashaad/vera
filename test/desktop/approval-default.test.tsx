@@ -3,8 +3,9 @@ import { Window } from "happy-dom";
 import { act, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { ApprovalPill } from "../../clients/ui/src/composer/ApprovalPill.tsx";
-import { NewApprovalPill } from "../../clients/ui/src/composer/NewApprovalPill.tsx";
+import type { PermissionControl } from "../../clients/ui/src/composer/permissionControl.ts";
+import { useNewPermission, type NewPermissionInput } from "../../clients/ui/src/composer/useNewPermission.tsx";
+import { useSessionPermission, type SessionPermissionInput } from "../../clients/ui/src/composer/useSessionPermission.tsx";
 import { ApprovalsSection } from "../../clients/ui/src/pages/settings/ApprovalsSection.tsx";
 import type { ApprovalState } from "../../clients/ui/src/session/permissions.ts";
 import { approvalDefaultLabel } from "../../clients/ui/src/state/approvalDefault.ts";
@@ -78,6 +79,26 @@ async function withDom(run: (container: HTMLElement) => Promise<void>): Promise<
     }
 }
 
+// The permission control as the add menu shows it: its current mode, and the menu of modes.
+function Shown({ permission }: { readonly permission: PermissionControl }) {
+    return (
+        <>
+            <button type="button" className="current" title={permission.title}>{permission.current}</button>
+            {permission.menu()}
+        </>
+    );
+}
+
+const handlers = { onOpen: () => {}, onClose: () => {} };
+
+function NewPermission(props: Pick<NewPermissionInput, "mode" | "defaultLabel" | "onPick">) {
+    return <Shown permission={useNewPermission({ ...props, ...handlers, defaultMode: undefined, disabled: false })} />;
+}
+
+function SessionPermission(props: Omit<SessionPermissionInput, "onOpen" | "onClose">) {
+    return <Shown permission={useSessionPermission({ ...props, ...handlers })} />;
+}
+
 function choice(container: HTMLElement, label: string): HTMLButtonElement {
     const button = [...container.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"], [role="menuitem"]')]
         .find((item) => item.querySelector(".approval-item-name")?.textContent === label);
@@ -92,27 +113,23 @@ test("@core new chat keeps inherited and explicit choices separate", async () =>
         const selections: Array<string | undefined> = [];
         function Example({ defaultLabel }: { readonly defaultLabel: string }) {
             const [mode, setMode] = useState<string | undefined>(undefined);
-            return <NewApprovalPill mode={mode} defaultLabel={defaultLabel} disabled={false} onPick={(next) => { selections.push(next); setMode(next); }} />;
+            return <NewPermission mode={mode} defaultLabel={defaultLabel} onPick={(next) => { selections.push(next); setMode(next); }} />;
         }
         const render = async (label: string): Promise<void> => { await act(async () => { root.render(<Example defaultLabel={label} />); }); };
-        const open = async (): Promise<void> => { await act(async () => { container.querySelector<HTMLButtonElement>(".pill-button")!.click(); }); };
+        const current = (): string | null => container.querySelector(".current")!.textContent;
         try {
             await render("Auto");
-            expect(container.querySelector(".pill-button")?.getAttribute("aria-label")).toBe("Default approvals (Auto)");
-            expect(container.querySelector(".approval-default-compact")?.textContent).toBe("Auto");
-            await open();
+            expect(current()).toBe("Default (Auto)");
             expect(choice(container, "Use the default").textContent).toContain("Auto");
             expect(choice(container, "Approve for me")).not.toBeNull();
             await act(async () => { choice(container, "Read only").click(); });
             expect(selections).toEqual(["readonly"]);
             await render("Ask");
-            expect(container.querySelector(".pill-button")?.textContent).toContain("Read only");
-            expect(container.querySelector(".approval-default-compact")).toBeNull();
-            await open();
+            expect(current()).toBe("Read only");
             expect(choice(container, "Use the default").textContent).toContain("Ask");
             await act(async () => { choice(container, "Use the default").click(); });
             expect(selections).toEqual(["readonly", undefined]);
-            expect(container.querySelector(".pill-button")?.getAttribute("aria-label")).toBe("Default approvals (Ask)");
+            expect(current()).toBe("Default (Ask)");
         } finally {
             await act(async () => { root.unmount(); });
         }
@@ -128,10 +145,9 @@ test("@core only a matching saved-default reply requests a fresh host read", asy
         const saved = (): void => { refreshes += 1; };
         const initial: ApprovalState = { mode: "readonly", pending: false, modes: [], grants: [], preferences: [] };
         const render = async (approval: ApprovalState, refused?: string): Promise<void> => {
-            await act(async () => { root.render(<ApprovalPill approval={approval} refused={refused} enabled send={(line) => sent.push(JSON.parse(line))} onDefaultSaved={saved} />); });
+            await act(async () => { root.render(<SessionPermission approval={approval} refused={refused} enabled send={(line) => sent.push(JSON.parse(line))} onDefaultSaved={saved} />); });
         };
         const save = async (): Promise<string> => {
-            await act(async () => { container.querySelector<HTMLButtonElement>(".pill-button")!.click(); });
             await act(async () => { choice(container, "Make this the default for new sessions").click(); });
             const command = sent.at(-1)!;
             expect(command.type).toBe("update_permissions");
@@ -160,20 +176,19 @@ test("@core only a matching saved-default reply requests a fresh host read", asy
     });
 });
 
-test("@core a mode picked mid-turn shows no wait on the pill", async () => {
+test("@core a mode picked mid-turn shows no wait on the control", async () => {
     await withDom(async (container) => {
         const { createRoot } = await import("react-dom/client");
         const root = createRoot(container);
         const sent: Array<{ type: string; requestId: string }> = [];
         const initial: ApprovalState = { mode: "auto", pending: true, modes: [], grants: [], preferences: [] };
         const render = async (approval: ApprovalState): Promise<void> => {
-            const props = { approval, refused: undefined, enabled: true, running: true, send: (line: string) => { sent.push(JSON.parse(line)); } };
-            await act(async () => { root.render(<ApprovalPill {...props} />); });
+            const props = { approval, refused: undefined, enabled: true, send: (line: string) => { sent.push(JSON.parse(line)); } };
+            await act(async () => { root.render(<SessionPermission {...props} />); });
         };
         try {
             await render(initial);
-            const pill = container.querySelector<HTMLButtonElement>(".pill-button")!;
-            await act(async () => { pill.click(); });
+            const pill = container.querySelector<HTMLButtonElement>(".current")!;
             await act(async () => { choice(container, "Ask for approval").click(); });
             await render({ ...initial, mode: "ask", requestId: sent.at(-1)!.requestId });
             expect(pill.textContent).toBe("Ask for approval");

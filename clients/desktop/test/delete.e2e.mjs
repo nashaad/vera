@@ -62,7 +62,7 @@ try {
     await homeComposer.fill("Count the doubloons");
     await homeComposer.press("Enter");
     await page.getByText(REPLY, { exact: true }).waitFor({ timeout: 30_000 });
-    await page.locator('.composer-input[placeholder="Reply to Vera"]').waitFor({ timeout: 15_000 });
+    await page.locator('.composer-input[placeholder="Reply to Vera, or type / for commands"]').waitFor({ timeout: 15_000 });
     const first = await page.locator(".transcript-scroll").getAttribute("data-session");
     const firstRow = page.locator(`.session-row[data-session="${first}"]`);
     const name = (await firstRow.locator(".session-name").innerText()).trim();

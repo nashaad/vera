@@ -286,10 +286,14 @@ async function formatRead(result: Record<string, unknown>, offset: number): Prom
         || typeof result.htmlTruncated !== "boolean" || typeof result.humanCheck !== "boolean") return undefined;
 
     const { htmlToMarkdown } = await import("../../src/tools/html-to-markdown.ts");
-    const { markdown, truncated: markdownTruncated } = htmlToMarkdown(result.html, result.url, { maxLength: MAX_MARKDOWN });
+    const { removeInvisibleCharacters } = await import("../../src/tools/invisible-text.ts");
+    const page = htmlToMarkdown(result.html, result.url, { maxLength: MAX_MARKDOWN });
+    const markdown = removeInvisibleCharacters(page.markdown);
+    const markdownTruncated = page.truncated;
     const rows: string[] = [];
     let controlsLength = 0;
-    for (const row of result.controls) {
+    for (const control of result.controls) {
+        const row = removeInvisibleCharacters(control);
         const length = row.length + (rows.length === 0 ? 0 : 1);
         if (controlsLength + length > MAX_CONTROLS) break;
         rows.push(row);
@@ -299,10 +303,12 @@ async function formatRead(result: Record<string, unknown>, offset: number): Prom
     const hints: string[] = [];
     if (result.humanCheck) hints.push("This page shows a human check. Use handoff to ask the user to complete it.");
     if (result.htmlTruncated) hints.push("The page HTML is over 2 MiB, so only its first 2 MiB was read.");
+    if (page.leftOutHiddenText) hints.push("Text the page hides from readers was left out.");
     if (markdownTruncated) hints.push("The page is too long to read past 10,000,000 characters.");
     const start = Math.min(offset, markdown.length);
     const url = result.url.length > MAX_URL ? `${result.url.slice(0, MAX_URL)}…` : result.url;
-    const title = result.title.length > MAX_TITLE ? `${result.title.slice(0, MAX_TITLE)}…` : result.title;
+    const fullTitle = removeInvisibleCharacters(result.title);
+    const title = fullTitle.length > MAX_TITLE ? `${fullTitle.slice(0, MAX_TITLE)}…` : fullTitle;
     const header = `URL: ${url}\nTitle: ${title}\n\n`;
     const hint = hints.length === 0 ? "" : `\n\n${hints.join("\n")}`;
     const footer = `${hint}\n\nControls:\n${rows.join("\n")}`;

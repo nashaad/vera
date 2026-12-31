@@ -5,6 +5,7 @@ import { importedSessionLabel } from "../../src/store/session-import-provenance.
 import type {
     SessionSearchFilter,
     SessionSearchHit,
+    LocatedSessionSearchQuery,
     SessionSearchQuery,
     SessionSearchResults,
 } from "../../src/store/session-search.ts";
@@ -46,6 +47,8 @@ export interface SearchOverlayState {
     readonly scope: SearchScope;
     readonly workspace: string;
     readonly sessionId?: string;
+    // The session's own file, which may be outside the session directory.
+    readonly sessionPath?: string;
     readonly results?: SessionSearchResults;
     readonly notice?: string;
     readonly searching: boolean;
@@ -62,6 +65,7 @@ export interface SearchSelection {
 
 export interface SearchOverlayStart {
     readonly sessionId?: string;
+    readonly sessionPath?: string;
     readonly scope?: SearchScope;
 }
 
@@ -79,6 +83,7 @@ export function startSearchOverlay(
         scope,
         workspace,
         ...(start.sessionId === undefined ? {} : { sessionId: start.sessionId }),
+        ...(start.sessionPath === undefined ? {} : { sessionPath: start.sessionPath }),
         searching: false,
         focus: "search",
     };
@@ -92,7 +97,7 @@ function availableScopes(sessionId?: string): readonly SearchScope[] {
 
 export function searchOverlayQuery(
     state: SearchOverlayState,
-): SessionSearchQuery | undefined {
+): LocatedSessionSearchQuery | undefined {
     const query = state.query.trim();
     if (query.length === 0) return undefined;
     return {
@@ -100,7 +105,10 @@ export function searchOverlayQuery(
         ...(state.filter === undefined ? {} : { kind: state.filter }),
         ...(state.scope === "workspace" ? { workspace: state.workspace } : {}),
         ...(state.scope === "conversation" && state.sessionId !== undefined
-            ? { session_id: state.sessionId }
+            ? {
+                session_id: state.sessionId,
+                ...(state.sessionPath === undefined ? {} : { session_path: state.sessionPath }),
+            }
             : {}),
     };
 }
@@ -279,6 +287,7 @@ function typed(
         ...(state.sessionId === undefined
             ? {}
             : { sessionId: state.sessionId }),
+        ...(state.sessionPath === undefined ? {} : { sessionPath: state.sessionPath }),
         ...(state.filter === undefined ? {} : { filter: state.filter }),
         ...(searching && state.results !== undefined
             ? { results: state.results, ...(state.selected === undefined

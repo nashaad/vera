@@ -51,6 +51,10 @@ export function veraRuntimeDirectoryIn(veraHome: string): string {
     return join(veraHome, "runtime");
 }
 
+export function veraSessionDirectoryIn(veraHome: string): string {
+    return join(veraRuntimeDirectoryIn(veraHome), "sessions");
+}
+
 export function veraArcDatabasePathIn(veraHome: string): string {
     return join(veraRuntimeDirectoryIn(veraHome), "arc.db");
 }

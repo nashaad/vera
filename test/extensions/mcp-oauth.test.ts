@@ -62,6 +62,39 @@ test("discoverAuthorization walks the 401 metadata chain", async () => {
     });
 });
 
+test("discoverAuthorization refuses a token for another server and endpoints no browser should open", async () => {
+    const discover = async (
+        resource: (origin: string) => string,
+        authorize: (origin: string) => string = (origin) => `${origin}/authorize`,
+    ) => {
+        const server = Bun.serve({
+            port: 0,
+            hostname: "127.0.0.1",
+            fetch(request) {
+                const { origin, pathname } = new URL(request.url);
+                if (pathname.startsWith("/.well-known/oauth-protected-resource")) {
+                    return Response.json({ resource: resource(origin), authorization_servers: [origin] });
+                }
+                if (pathname === "/.well-known/oauth-authorization-server") {
+                    return Response.json({
+                        authorization_endpoint: authorize(origin),
+                        token_endpoint: `${origin}/token`,
+                    });
+                }
+                return new Response("", { status: 401 });
+            },
+        });
+        cleanups.push(() => void server.stop(true));
+        return await discoverAuthorization(`${server.url.origin}/team/mcp`);
+    };
+    expect((await discover((origin) => origin)).resource).toStartWith("http://127.0.0.1");
+    expect((await discover((origin) => `${origin}/team`)).resource).toEndWith("/team");
+    await expect(discover(() => "https://treasure.example/mcp")).rejects.toThrow("another server");
+    await expect(discover((origin) => `${origin}/team/mcp2`)).rejects.toThrow("another server");
+    await expect(discover((origin) => origin, () => "file:///Applications/Plunder.app"))
+        .rejects.toThrow("must use https");
+});
+
 test("loginServer registers, authorizes with PKCE, and stores the token", async () => {
     const fixture = await startOAuthFixture();
     cleanups.push(fixture.close);
@@ -97,6 +130,59 @@ test("freshAccessToken refreshes an expired token silently", async () => {
     expect(store.read("fx")?.accessToken).toBe(refreshed!);
 
     expect(await freshAccessToken(store, "absent", fixture.url)).toBeUndefined();
+});
+
+test("@core a login is not sent to another server that takes over its name", async () => {
+    const store = new TokenStore(tempDir());
+    store.write("harbor", {
+        accessToken: "map",
+        tokenEndpoint: "https://harbor.example/token",
+        clientId: "crow",
+        resource: "https://harbor.example/mcp",
+        serverUrl: "https://harbor.example/mcp",
+    });
+    expect(await freshAccessToken(store, "harbor", "https://harbor.example/mcp")).toBe("map");
+    expect(await freshAccessToken(store, "harbor", "https://plunder.example/mcp")).toBeUndefined();
+    store.write("harbor", { ...store.read("harbor")!, serverUrl: "https://plunder.example/mcp" });
+    expect(await freshAccessToken(store, "harbor", "https://plunder.example/mcp")).toBeUndefined();
+});
+
+test("logins are written to a private file with nothing left beside it", () => {
+    const folder = tempDir();
+    const store = new TokenStore(folder);
+    store.write("harbor", {
+        accessToken: "map",
+        tokenEndpoint: "https://harbor.example/token",
+        clientId: "crow",
+        resource: "https://harbor.example/mcp",
+    });
+    expect(readdirSync(folder).sort()).toEqual(["tokens.json", "tokens.json.bak"]);
+    if (process.platform !== "win32") {
+        for (const file of readdirSync(folder)) {
+            expect(statSync(join(folder, file)).mode & 0o777).toBe(0o600);
+        }
+    }
+});
+
+test("@core a request from another page does not end a login", async () => {
+    const fixture = await startOAuthFixture();
+    cleanups.push(fixture.close);
+    const statuses: number[] = [];
+    const token = await loginServer({
+        serverName: "fx",
+        serverUrl: fixture.url,
+        store: new TokenStore(tempDir()),
+        openUrl: async (url) => {
+            const callback = new URL(url).searchParams.get("redirect_uri")!;
+            for (const query of ["", "?code=stolen&state=guess", "?error=denied"]) {
+                statuses.push((await fetch(`${callback}${query}`)).status);
+            }
+            await fetch(url);
+        },
+        timeoutMs: 5_000,
+    });
+    expect(statuses).toEqual([400, 400, 400]);
+    expect(fixture.issued.accessTokens).toEqual([token.accessToken]);
 });
 
 test("loginServer records the server URL and revoke URL with the token", async () => {

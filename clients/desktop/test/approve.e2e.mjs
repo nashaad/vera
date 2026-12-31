@@ -10,6 +10,7 @@ import { join } from "node:path";
 
 import { configureFauxHome, streamChunk, until } from "./faux-home.mjs";
 import { startTrial } from "./trial.mjs";
+import { openPermissionMenu, waitForPermissionMode } from "./add-menu.mjs";
 
 const AFTER_TOOL = "The crow is home.";
 const requests = [];
@@ -87,13 +88,13 @@ try {
     await page.getByRole("button", { name: /No folder/ }).click();
     await page.getByRole("menuitem", { name: /Open folder/ }).click();
     await page.waitForSelector(".context-chips .chip-label:text-is(\"work\")");
-    await page.getByRole("button", { name: /Default approvals/ }).click();
+    await openPermissionMenu(page);
     await page.getByRole("menuitemradio", { name: /Ask for approval/ }).click();
     const input = page.locator(".composer-input");
     await input.fill("Run the FIRST command");
     await input.press("Enter");
     await page.waitForSelector("[data-session][data-phase=\"attached\"]", { timeout: 45_000 });
-    await page.waitForSelector(".pill-button[data-mode=\"ask\"]", { timeout: 15_000 });
+    await waitForPermissionMode(page, "Ask for approval");
 
     // Key 1 allows once from an empty composer.
     const card = page.locator(".request-card[data-kind=\"approval\"]");
@@ -184,10 +185,10 @@ try {
     await until("the third turn to end", async () => (await send.getAttribute("data-mode")) === "send");
     await until("the third file", async () => existsSync(join(outside, "third-crow.txt")));
 
-    // The session pill changes this session's mode.
-    await page.locator(".pill-button[data-mode=\"ask\"]").click();
+    // The add menu changes this session's mode.
+    await openPermissionMenu(page);
     await page.getByRole("menuitemradio", { name: /Read only/ }).click();
-    await page.waitForSelector(".pill-button[data-mode=\"readonly\"]", { timeout: 15_000 });
+    await waitForPermissionMode(page, "Read only");
     console.log("approve e2e passed");
 } catch (error) {
     failed = true;

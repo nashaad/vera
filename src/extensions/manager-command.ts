@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { tokenizeCommandArguments } from "../command-arguments.ts";
 import { renderPluginInstallPreview } from "../plugins/command.ts";
+import { printedLine } from "../plugins/printed-line.ts";
 import type {
     ExtensionInstallPreview,
     ExtensionListEntry,
@@ -92,7 +93,7 @@ export function renderExtensionList(entries: readonly ExtensionListEntry[]): str
         if (entry.digest !== undefined) lines.push(`  digest: ${entry.digest}`);
         if (entry.error !== undefined) lines.push(`  error: ${entry.error}`);
     }
-    return `${lines.join("\n")}\n`;
+    return `${lines.map(printedLine).join("\n")}\n`;
 }
 
 export function renderExtensionInstallPreview(
@@ -114,7 +115,7 @@ export function renderExtensionInstallPreview(
             ? []
             : [`unreviewed:   ${preview.unreviewedTools.join(", ")}`]),
         "",
-    ].join("\n");
+    ].map(printedLine).join("\n");
 }
 
 export function renderExtensionMutation(

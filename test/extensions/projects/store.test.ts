@@ -1142,10 +1142,11 @@ test("@core projects: owned-sessions lists threads and the first coordinator in 
     const other = create(h, "Heron project");
     addSession(h, other, "thread-2");
 
-    const result = request<{ owned: string[] }>(h, "owned-sessions", {
+    const result = request<{ owned: string[]; coordinators: string[] }>(h, "owned-sessions", {
         session_ids: ["thread-2", "free-1", "coordinator-2", "thread-1", "thread-1", "coordinator-1"],
     });
     expect(result.owned).toEqual(["thread-2", "thread-1", "coordinator-1"]);
+    expect(result.coordinators).toEqual(["coordinator-2", "coordinator-1"]);
     expect(request<{ owned: string[] }>(h, "owned-sessions", { session_ids: [] }).owned).toEqual([]);
 });
 
@@ -1162,6 +1163,16 @@ test("@core projects: owned-sessions within keeps only the most recently updated
     expect(request<{ owned: string[] }>(h, "owned-sessions", { ...ask, within: 3 }).owned).toEqual(["thread-0", "thread-1", "thread-2"]);
     expect(request<{ owned: string[] }>(h, "owned-sessions", { ...ask, within: 2 }).owned).toEqual(["thread-1", "thread-2"]);
     expect(request<{ owned: string[] }>(h, "owned-sessions", { ...ask, within: 1 }).owned).toEqual(["thread-2"]);
+});
+
+test("@core projects: owned-sessions names coordinators of projects older than within", () => {
+    const h = harness();
+    const old = create(h, "Crow project");
+    addSession(h, old, "coordinator-1", "coordinator");
+    h.clock.now += 1_000;
+    addSession(h, create(h, "Heron project"), "thread-1");
+    expect(request<unknown>(h, "owned-sessions", { session_ids: ["coordinator-1", "thread-1"], within: 1 }))
+        .toEqual({ owned: ["thread-1"], coordinators: ["coordinator-1"] });
 });
 
 test("@core projects: owned-sessions follows a session added after the first answer", () => {

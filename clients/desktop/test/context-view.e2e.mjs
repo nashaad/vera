@@ -6,6 +6,7 @@ import sharp from "sharp";
 
 import { configureFauxHome, streamChunk, until } from "./faux-home.mjs";
 import { startTrial } from "./trial.mjs";
+import { chooseAddRow } from "./add-menu.mjs";
 
 let providerRequests = 0;
 const flockPrompts = [];
@@ -137,7 +138,7 @@ try {
     await screenshot("context-light-narrow.png");
     await page.locator(".context-pill").click();
     await screenshot("context-popover.png");
-    if (await page.locator(".composer-wrap .context-chips").count() === 0) throw new Error("Conversation environment chips are missing above the composer.");
+    if (await page.locator(".composer-wrap .context-chips").count() === 0) throw new Error("Conversation environment chips are missing from the composer.");
     await page.locator(".context-pill").click();
     await page.locator(".context-view").getByRole("button", { name: /Instruction files/ }).click();
     await page.locator(".context-view").getByRole("button", { name: /Large messages and reads/ }).click();
@@ -421,7 +422,7 @@ try {
         const picked = flock.slice(batch * 8, batch * 8 + 8);
         const names = picked.map((path) => basename(path));
         await app.evaluate(({ dialog }, paths) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: paths }); }, picked);
-        await page.getByRole("button", { name: "Attach files" }).click();
+        await chooseAddRow(page, /^Add files or photos/);
         await until(`the image batch ${batch + 1}`, async () => {
             const titles = await page.locator('.composer-inner:visible .chip-file[data-attaching="false"]').evaluateAll((chips) => chips.map((chip) => chip.getAttribute("title")));
             return names.every((name) => titles.includes(name));
@@ -434,7 +435,7 @@ try {
     const image = join(trial.home, "crow.png");
     writeFileSync(image, Buffer.from(PNG, "base64"));
     await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, image);
-    await page.getByRole("button", { name: "Attach files" }).click();
+    await chooseAddRow(page, /^Add files or photos/);
     await page.locator('.composer-inner:visible .chip-file[title="crow.png"][data-attaching="false"]').waitFor({ timeout: 15_000 });
     await page.locator(".composer-input:visible").first().fill("The crow brings a photo.");
     await page.locator(".composer-input:visible").first().press("Enter");

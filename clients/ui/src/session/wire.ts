@@ -182,6 +182,20 @@ export interface HistoryPageFailedMessage {
     readonly reason: string;
 }
 
+export interface ImageAttachmentMessage {
+    readonly type: "image_attachment";
+    readonly requestId: string;
+    readonly attachmentId: string;
+    readonly mediaType: string;
+    readonly dataBase64: string;
+}
+
+export interface ImageAttachmentReadFailedMessage {
+    readonly type: "image_attachment_read_failed";
+    readonly requestId: string;
+    readonly reason: string;
+}
+
 export interface SessionTitleMessage {
     readonly type: "session_title";
     readonly title?: string;
@@ -304,6 +318,18 @@ export interface ContextMessage {
     readonly context: ContextState;
 }
 
+export interface FoldersMessage {
+    readonly type: "folders";
+    readonly requestId: string;
+    readonly folders: readonly string[];
+}
+
+export interface FoldersRefusedMessage {
+    readonly type: "folders_refused";
+    readonly requestId: string;
+    readonly reason: string;
+}
+
 export interface CompactionMessage {
     readonly type: "compaction";
     readonly compaction: CompactionState;
@@ -411,6 +437,8 @@ export type SessionMessage =
     | SessionOverviewFailedMessage
     | HistoryPageMessage
     | HistoryPageFailedMessage
+    | ImageAttachmentMessage
+    | ImageAttachmentReadFailedMessage
     | SessionTitleMessage
     | SessionShowMessage
     | PromptQueueMessage
@@ -422,6 +450,8 @@ export type SessionMessage =
     | UiRequestMessage
     | UiRequestClosedMessage
     | PermissionsMessage
+    | FoldersMessage
+    | FoldersRefusedMessage
     | PermissionsRejectedMessage
     | ModelSettingsMessage
     | ModelRefusedMessage
@@ -501,6 +531,11 @@ export function historyPageRequest(requestId: string, before: string, around?: s
     return `${JSON.stringify({ type: "history_page", request_id: requestId, before, ...(around === undefined ? {} : { around }) })}\n`;
 }
 
+// Only for a watch whose capabilities include `agent.image-read.v1`; an older host drops the connection.
+export function readImageAttachmentRequest(requestId: string, attachmentId: string): string {
+    return `${JSON.stringify({ type: "read_image_attachment", request_id: requestId, attachment_id: attachmentId })}\n`;
+}
+
 export interface OverviewRequest {
     readonly sourceOffset: number;
     readonly sourceLimit: number;
@@ -569,6 +604,10 @@ function parseMessage(type: string, value: Fields): SessionMessage | undefined {
             return parseHistoryPage(value);
         case "history_page_failed":
             return parseHistoryPageFailed(value);
+        case "image_attachment":
+            return parseImageAttachment(value);
+        case "image_attachment_read_failed":
+            return parseImageAttachmentReadFailed(value);
         case "session_title":
             return { type: "session_title", title: str(value.title) };
         case "session_show": {
@@ -655,6 +694,19 @@ function parseMessage(type: string, value: Fields): SessionMessage | undefined {
         case "context": {
             const context = parseContext(value.measurement);
             return context === undefined ? undefined : { type: "context", context };
+        }
+        case "session_folders": {
+            const { requestId, folders } = value;
+            return typeof requestId === "string" && Array.isArray(folders) && folders.every((folder) => typeof folder === "string")
+                ? { type: "folders", requestId, folders }
+                : undefined;
+        }
+        case "session_folder_rejected": {
+            const requestId = str(value.requestId);
+            const reason = str(value.reason);
+            return requestId === undefined || reason === undefined
+                ? undefined
+                : { type: "folders_refused", requestId, reason };
         }
         case "compaction": {
             const compaction = parseCompaction(value);
@@ -743,6 +795,22 @@ function parseHistoryPageFailed(value: Fields): HistoryPageFailedMessage | undef
     const reason = str(value.reason);
     if (requestId === undefined || reason === undefined) return undefined;
     return { type: "history_page_failed", requestId, reason };
+}
+
+function parseImageAttachment(value: Fields): ImageAttachmentMessage | undefined {
+    const requestId = str(value.request_id);
+    const attachmentId = str(value.attachment_id);
+    const mediaType = str(value.media_type);
+    const dataBase64 = str(value.data_base64);
+    if (requestId === undefined || attachmentId === undefined || mediaType === undefined || dataBase64 === undefined) return undefined;
+    return { type: "image_attachment", requestId, attachmentId, mediaType, dataBase64 };
+}
+
+function parseImageAttachmentReadFailed(value: Fields): ImageAttachmentReadFailedMessage | undefined {
+    const requestId = str(value.request_id);
+    const reason = str(value.reason);
+    if (requestId === undefined || reason === undefined) return undefined;
+    return { type: "image_attachment_read_failed", requestId, reason };
 }
 
 function parseLive(type: string, value: Fields): LiveMessage | undefined {

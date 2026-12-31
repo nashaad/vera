@@ -8,6 +8,10 @@ description: "Connect search services and let Vera find sources for a task."
 Ask Vera to search for a topic. In ask and auto, a search runs without a
 prompt. Readonly refuses it. The included search tool returns titles, URLs,
 and snippets. Vera uses a separate fetch tool to read a returned page.
+Text a page hides from its readers is left out, and the result says so. This
+covers invisible characters and elements whose own attributes hide them. It does not
+cover text hidden by a stylesheet, see-through text or text placed off the screen. A search or address that carries a secret is
+[checked first](permission-classifier.md#secrets-in-web-requests).
 
 Search supports Brave and Exa, which both need an API key. Other extensions can
 add providers. With no provider ready, a search fails and says so: connect Exa

@@ -9,10 +9,11 @@ A skill directory may be a symlink; its entry name is the name that must match.
 ---
 name: loot-ledger
 description: "Count the crew's loot: use when the hoard needs a tally."
-disable-model-invocation: true
 ---
 
 Read the supplied hoard list and tally the loot by crow.
+If the list includes foreign coins, read `references/exchange-rates.md`
+before adding the totals.
 ```
 
 - `name` is required, nonempty, at most 64 characters, and must match the
@@ -26,29 +27,37 @@ Read the supplied hoard list and tally the loot by crow.
 - Other frontmatter fields are retained as metadata; they do not grant tools
   or permissions. The rest of the file is the instructions.
 
-The user invokes `/<name>` with optional task text. Vera sends that text as the
-user's message; it does not substitute it into the skill file. A pre-existing
-slash command wins a command-name collision. Skills do not change the active
-agent's tools, restrictions, or approval mode.
+Vera can select a skill when a request matches its description. The user
+can also type `/<name>` with optional task text. That text stays in the
+user's message. An existing slash command wins a name collision. Skills do
+not change the active agent's tools, restrictions, or approval mode.
 
-The repo directory is `<repo>/.vera/skills/<name>/`, where the repo
-is the conversation's folder, including a worktree. The home directory is
-`<active Vera home>/skills/<name>/`; the default home is `~/.vera`, but
-`VERA_HOME` can select a different home. Do not assume the shell environment
-identifies the active host's home. With no repo folder, there is no repo
-skill directory.
+For a repo skill, use `.vera/skills/<name>/` in the conversation's folder,
+including a worktree. For a home skill, use `skills/<name>/` in the active
+Vera home; the default home is `~/.vera`, but `VERA_HOME` can select
+another, so the shell environment may not identify the active one. With no
+repo folder there is no repo skill directory. If the destination is unknown,
+ask before choosing it.
 
-Discovery reads bundled, enabled extension, enabled plugin, home, then repo
-skills. Later valid packages replace earlier packages of the same name with a
-warning. Disabled names remain listed in Skills, but cannot be invoked. A
-repo skill can replace a home skill, while a home skill can itself be
-replaced by a repo skill. Check both directions and existing destination
-files, including broken packages and symlinks. The current repo's catalog
-cannot establish which names exist in other repos; do not claim otherwise.
+Vera loads bundled, enabled extension, enabled plugin, home, then repo
+skills. Later valid packages replace earlier ones of the same name with a
+warning. Check what the new skill would replace and what would override it.
+Inspect the destination for broken packages and symlinks too. Disabled
+skills are listed in Plugins but cannot run. The catalog cannot establish
+which names exist in other repos.
 
-References and scripts can live alongside `SKILL.md`. Instructions should name
-references by paths relative to the skill directory. Describe every script's
-commands, touched resources, and network or install effects in the review.
+## Progressive disclosure
+
+Keep shared steps in `SKILL.md`. A simple skill can stop there.
+For specialized guidance, name each relative reference path in `SKILL.md`
+and say when to read it. Read only the references that apply. Use a separate
+skill for a job people would request on its own.
+
+## Scripts and checks
+
+Describe every script's commands, touched resources, and network or install
+effects in the review.
+
 A catalog load checks the skill package, not whether its instructions or
 scripts work. `/plugins` shows Skills and loading or replacement warnings.
 Catalog refresh timing can defer a new command until the next completed turn or

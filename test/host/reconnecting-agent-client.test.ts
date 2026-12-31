@@ -1128,6 +1128,7 @@ function fakeClientFromQueue(
         requestHistoryPage: async () => {
             throw new Error("History paging is not supported by this fake");
         },
+        readImageAttachment: async () => { throw new Error("unused"); },
         readBackgroundCommandCount: async () => {
             throw new Error("Background command counts are not supported by this fake");
         },

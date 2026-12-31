@@ -19,6 +19,7 @@ import {
     otherCheckoutRoots,
 } from "../engine/workspace-scope.ts";
 import type { HostLog } from "../host/host-log.ts";
+import { veraRuntimeDirectory } from "../profile-paths.ts";
 import type { SandboxInspection } from "../sdk/sandbox.ts";
 import { sidecarGuardPath } from "../sidecar-guard-path.ts";
 import { sandboxSessionSuffix } from "./attribution.ts";
@@ -50,6 +51,7 @@ import type {
     SandboxViolation,
 } from "./types.ts";
 import { NO_SANDBOX_PREPARATION } from "./types.ts";
+import { denyVeraSockets } from "./vera-sockets.ts";
 import { classifyViolation, formatViolationBlock } from "./violations.ts";
 
 const SRT_VERSION = "0.0.83";
@@ -78,6 +80,8 @@ export interface SandboxManagerOptions {
     readonly config: () => SandboxConfig;
     readonly permissionRules: () => readonly PermissionRule[];
     readonly log: HostLog;
+    /** The folder of the host's sockets; the selected Vera home's by default. */
+    readonly veraSocketFolder?: string;
     /** Overrides srt's own dependency check; a host that pre-checked uses this. */
     readonly readDependencies?: () => SandboxAvailability;
     /** Shortens the macOS monitor handshake; tests set it. */
@@ -127,8 +131,13 @@ type Availability = SandboxAvailability;
 
 type PolicyRequest = Pick<
     SandboxCommandRequest,
-    "workspace" | "scratchDir" | "readRoots"
+    "workspace" | "scratchDir" | "readRoots" | "addedFolders"
 >;
+
+function sharedGitDirsOf(folders: readonly string[]): readonly string[] {
+    return folders.flatMap((folder) =>
+        linkedWorktreeSharedDirectory(folder) ?? []);
+}
 
 /**
  * One srt runtime per process. Each command is wrapped with the policy
@@ -214,7 +223,10 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
                 },
             };
         }
-        const scan = this.scanForProtected(request.workspace);
+        const scan = this.scanForProtected(
+            request.workspace,
+            request.addedFolders ?? [],
+        );
         if (!scan.ok) {
             this.log({
                 type: "sandbox_scan_failed",
@@ -292,7 +304,7 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
                 });
             }
             const prepared: SandboxPreparedCommand = {
-                argv: wrapped.argv,
+                argv: this.withoutVeraSockets(wrapped.argv, policy),
                 // macOS and Linux answer with this process's environment,
                 // so only what srt added or changed may join the caller's
                 // env: a skill script's env is an allowlist, and turning
@@ -324,6 +336,21 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
                 refusal: `Sandbox could not wrap this command: ${message}.`,
             };
         }
+    }
+
+    // Linux blocks Unix sockets with seccomp, and an allowlist closes them on
+    // macOS. Only an open network on macOS leaves the host's own reachable.
+    private withoutVeraSockets(
+        argv: readonly string[],
+        policy: SandboxPolicy,
+    ): readonly string[] {
+        if (this.platform !== "darwin" || policy.network !== undefined) return argv;
+        const folder = this.options.veraSocketFolder ?? veraRuntimeDirectory();
+        const closed = denyVeraSockets(argv, folder);
+        if (closed === undefined) {
+            throw new Error("its profile does not allow closing Vera's own sockets");
+        }
+        return closed;
     }
 
     private unavailablePreparation(
@@ -692,10 +719,13 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
         }
     }
 
-    private scanForProtected(workspace: string): ProtectedScanResult {
+    private scanForProtected(
+        workspace: string,
+        addedFolders: readonly string[],
+    ): ProtectedScanResult {
         if (this.platform !== "linux") return { ok: true, paths: [] };
-        const shared = linkedWorktreeSharedDirectory(workspace);
-        const roots = shared === undefined ? [workspace] : [workspace, shared];
+        const folders = [workspace, ...addedFolders];
+        const roots = [...folders, ...sharedGitDirsOf(folders)];
         try {
             const scan = this.options.scanProtected ?? ((paths) =>
                 scanNestedProtectedPaths({
@@ -897,7 +927,7 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
         config: SandboxConfig,
         scanned: readonly string[],
     ): SandboxPolicy {
-        const { workspace, scratchDir, readRoots } = request;
+        const { workspace, scratchDir, readRoots, addedFolders = [] } = request;
         const sharedGitDir = linkedWorktreeSharedDirectory(workspace);
         return compileSandboxPolicy({
             workspace,
@@ -906,6 +936,8 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
             protectedDirectories: getDangerousDirectories(),
             ...(scratchDir === undefined ? {} : { scratchDir }),
             ...(readRoots === undefined ? {} : { readRoots }),
+            addedFolders,
+            addedSharedGitDirs: sharedGitDirsOf(addedFolders),
             runtimeReadable: runtimeReadable(
                 this.platform,
                 this.options.home ?? homedir(),

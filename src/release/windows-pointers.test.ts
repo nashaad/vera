@@ -16,13 +16,13 @@ describe("Windows release pointers", () => {
         expect(launcherPath("/prefix", "linux")).toBe(join("/prefix", "bin", "vera"));
         expect(windowsReleaseLinkBuildId("C:\\Users\\Crow\\releases\\vera-123", "c:\\users\\crow\\releases")).toBe("vera-123");
         expect(windowsReleaseLinkBuildId("C:\\other\\vera-123", "C:\\Users\\Crow\\releases")).toBeUndefined();
-        expect(windowsLauncherText()).toContain('"%release%\\bun.exe" "%release%\\clients\\cli\\main.ts" %*');
+        expect(windowsLauncherText()).toContain('"%release%\\bun.exe" --no-env-file "--config=%release%\\bunfig.toml" "%release%\\clients\\cli\\main.ts" %*');
         expect(windowsLauncherText()).toContain('setlocal DisableDelayedExpansion\r\n');
         expect(windowsLauncherText()).toContain('.current.previous');
-        expect(windowsLauncherText()).toEndWith('"%release%\\bun.exe" "%release%\\clients\\cli\\main.ts" %* & call exit /b %%errorlevel%%\r\n');
+        expect(windowsLauncherText()).toEndWith('"%release%\\bun.exe" --no-env-file "--config=%release%\\bunfig.toml" "%release%\\clients\\cli\\main.ts" %* & call exit /b %%errorlevel%%\r\n');
         expect(windowsReleaseSpawnSpec("/release", "host", ["--pool"])).toEqual({
             executable: join("/release", "bun.exe"),
-            args: [join("/release", "clients", "host", "main.ts"), "--pool"],
+            args: ["--no-env-file", `--config=${join("/release", "bunfig.toml")}`, join("/release", "clients", "host", "main.ts"), "--pool"],
         });
     });
 

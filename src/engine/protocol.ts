@@ -224,6 +224,8 @@ export interface PromptCommand {
     readonly forwarded?: ForwardedPrompt;
     /** The session that sent this prompt rather than the person typing it. */
     readonly sourceAgentId?: string;
+    /** Set on a prompt an agent wrote for its subagent: the user's words behind it, or empty when there are none. */
+    readonly approvalUserText?: string;
     /** Marks this prompt as a project thread's opening brief. */
     readonly brief?: ThreadBrief;
     /** Set by the host on a prompt no person typed. */
@@ -540,6 +542,23 @@ export interface CompactCommand {
     readonly requestId: string;
 }
 
+export interface ListSessionFoldersCommand {
+    readonly type: "list_session_folders";
+    readonly requestId: string;
+}
+
+export interface AddSessionFolderCommand {
+    readonly type: "add_session_folder";
+    readonly requestId: string;
+    readonly path: string;
+}
+
+export interface RemoveSessionFolderCommand {
+    readonly type: "remove_session_folder";
+    readonly requestId: string;
+    readonly path: string;
+}
+
 export interface ListTimelineCommand {
     readonly type: "list_timeline";
     readonly requestId: string;
@@ -595,6 +614,9 @@ export type ClientCommand =
     | RemovePermissionGrantCommand
     | UpdateSessionNameCommand
     | CompactCommand
+    | ListSessionFoldersCommand
+    | AddSessionFolderCommand
+    | RemoveSessionFolderCommand
     | TimelineCommand;
 
 /**
@@ -1134,6 +1156,59 @@ export interface SessionNameRejectedUpdate {
     readonly reason: "invalid" | "unavailable";
 }
 
+export type SessionRootProblem =
+    | "invalid_path"
+    | "missing"
+    | "not_a_directory"
+    | "filesystem_root"
+    | "home"
+    | "contains_home"
+    | "vera_home";
+
+export type SessionFolderRefusal = SessionRootProblem | "too_many" | "not_listed" | "unavailable";
+
+export type SessionFolderResult =
+    | { readonly ok: true; readonly folders: readonly string[] }
+    | { readonly ok: false; readonly reason: SessionFolderRefusal };
+
+/** How the host lets an attached user change a session's folders. */
+export interface SessionFolderControl {
+    list(): readonly string[];
+    add(path: string): Promise<SessionFolderResult>;
+    remove(path: string): Promise<SessionFolderResult>;
+}
+
+export interface SessionFoldersUpdate {
+    readonly type: "session_folders";
+    readonly requestId: string;
+    readonly folders: readonly string[];
+}
+
+export interface SessionFolderRejectedUpdate {
+    readonly type: "session_folder_rejected";
+    readonly requestId: string;
+    readonly reason: SessionFolderRefusal;
+}
+
+export type SessionFolderReplyUpdate =
+    | SessionFoldersUpdate
+    | SessionFolderRejectedUpdate;
+
+export type SessionFolderCommand =
+    | ListSessionFoldersCommand
+    | AddSessionFolderCommand
+    | RemoveSessionFolderCommand;
+
+export function isSessionFolderCommand(command: { readonly type: string }): command is SessionFolderCommand {
+    return command.type === "list_session_folders"
+        || command.type === "add_session_folder"
+        || command.type === "remove_session_folder";
+}
+
+export function isSessionFolderReplyUpdate(update: AgentUpdate): update is SessionFolderReplyUpdate {
+    return update.type === "session_folders" || update.type === "session_folder_rejected";
+}
+
 export type SessionNameReplyUpdate =
     | SessionNameUpdate
     | SessionNameRejectedUpdate;
@@ -1232,6 +1307,7 @@ export type ImageAttachmentReplyUpdate =
     | ImageAttachmentRejectedUpdate;
 
 export type AgentUpdate =
+    | SessionFolderReplyUpdate
     | HistoryUpdate
     | PromptAdmissionUpdate
     | UserPromptUpdate
@@ -1679,6 +1755,16 @@ export function parseClientCommand(value: unknown): ClientCommand | undefined {
     }
     if (command.type === "compact" && isRequestId(command.requestId)) {
         return { type: "compact", requestId: command.requestId };
+    }
+    if (command.type === "list_session_folders" && isRequestId(command.requestId)) {
+        return { type: "list_session_folders", requestId: command.requestId };
+    }
+    if (
+        (command.type === "add_session_folder" || command.type === "remove_session_folder")
+        && isRequestId(command.requestId)
+        && typeof command.path === "string"
+    ) {
+        return { type: command.type, requestId: command.requestId, path: command.path };
     }
     if (command.type === "list_timeline" && isRequestId(command.requestId)) {
         return {

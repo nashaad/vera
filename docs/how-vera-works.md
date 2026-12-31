@@ -90,6 +90,8 @@ also have a differently cased path skipped.
 
 To search a skipped folder, ask Vera to search that folder's path directly,
 or a path inside it. On macOS, the system may then ask for access as usual.
+The search still leaves out secret files such as private keys; see
+[permission rules](permission-rules.md).
 The skip list is not a permission boundary and does not apply to other tools.
 
 To change the list, open `/configure`, choose Home config, and add a top-level

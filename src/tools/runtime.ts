@@ -50,6 +50,8 @@ export class ToolRuntime {
     readApprovalMode: (() => string | undefined) | undefined;
     // The session's read roots; a sandbox that fences reads leaves them readable.
     readRoots: readonly string[] | undefined;
+    // The folders the user added to the session, read per command.
+    readAddedFolders: (() => readonly string[]) | undefined;
     // Set by a host that owns skill settings; unset, the read tool checks locally.
     checkSkillFile: CheckSkillFile | undefined;
     // Set while the session runs in Airlock: tools then run in the VM, and
@@ -97,6 +99,7 @@ export class ToolRuntime {
         this.currentToolCallId = undefined;
         this.readApprovalMode = undefined;
         this.readRoots = undefined;
+        this.readAddedFolders = undefined;
         this.checkSkillFile = undefined;
         this.airlock = undefined;
     }
@@ -109,6 +112,7 @@ export class ToolRuntime {
     sandboxIdentity(): SandboxCommandIdentity | undefined {
         if (this.sessionId === undefined) return undefined;
         const mode = this.readApprovalMode?.();
+        const addedFolders = this.readAddedFolders?.() ?? [];
         return {
             sessionId: this.sessionId,
             ...(this.scratchDirectory === undefined
@@ -117,6 +121,7 @@ export class ToolRuntime {
             ...(this.readRoots === undefined
                 ? {}
                 : { readRoots: this.readRoots }),
+            ...(addedFolders.length === 0 ? {} : { addedFolders }),
             ...(this.currentToolCallId === undefined
                 ? {}
                 : { toolCallId: this.currentToolCallId }),

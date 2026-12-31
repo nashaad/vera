@@ -23,7 +23,9 @@ Personal settings and saved work live in your Vera home at `~/.vera`.
 
 To let Vera's file tools write in another folder without asking, start with
 `vera --write-root <dir>`, once per folder. See
-[Permission modes and rules](permission-rules.md).
+[Permission modes and rules](permission-rules.md). In the desktop app, you can
+add a folder to a running conversation; see
+[Linked folders](desktop.md#linked-folders).
 
 To keep reads to chosen folders, add a rule that asks about reads outside the
 workspace and start with `vera --read-root <dir>`, once per folder. See

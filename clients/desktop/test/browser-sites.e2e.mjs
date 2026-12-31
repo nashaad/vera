@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { configureFauxHome, streamChunk, until } from "./faux-home.mjs";
 import { MODIFIER, press, startTrial, waitForServedPages } from "./trial.mjs";
+import { openPermissionMenu } from "./add-menu.mjs";
 
 const seen = [];
 let calls = 0;
@@ -157,9 +158,11 @@ try {
     if (captureFiles.length === 0) throw new Error("Screenshot capture was not stored");
     if ((await readSite("document.querySelector('#out').textContent")) !== "Button worked") throw new Error("The page button was not clicked");
     if ((await readSite("document.querySelector('input').value")) !== "Crow") throw new Error("The page input was not filled");
-    await page.locator('.pill-button[data-mode="ask"]').click();
+    await openPermissionMenu(page);
     await page.locator('[role="menu"]').first().waitFor();
     await until("view visible beside menu", async () => await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.find((child) => child.webContents?.getURL().includes('/site'))?.getVisible() === true));
+    // Once for the submenu, once for the menu.
+    await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await press(app, "K", [MODIFIER]);
     await page.locator('input[aria-label="Command palette"]').fill("Choose Theme");

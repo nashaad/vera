@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
-    parseOwnedSessions,
+    parseCoordinatorSessions, parseOwnedSessions,
     parseProjectCreate,
     parseProjectDescription,
     parseProjectDescriptionWrite,
@@ -155,6 +155,13 @@ test("@core owned-sessions replies keep only the ids that were asked about", () 
     expect(parseOwnedSessions({ owned: Array.from({ length: 101 }, (_, index) => `s${index}`) }, [])).toBeUndefined();
     expect(parseOwnedSessions({}, ["a"])).toBeUndefined();
     expect(parseOwnedSessions(null, ["a"])).toBeUndefined();
+});
+
+test("@core owned-sessions coordinators are read from the same reply", () => {
+    expect(parseCoordinatorSessions({ owned: [], coordinators: ["a", "c"] }, ["a", "b"])).toEqual(["a"]);
+    expect(parseCoordinatorSessions({ owned: [] }, ["a"])).toEqual([]);
+    expect(parseCoordinatorSessions({ owned: [], coordinators: [1] }, ["a"])).toBeUndefined();
+    expect(parseCoordinatorSessions(null, ["a"])).toBeUndefined();
 });
 
 test("@core coordinator start requests require an id", () => {

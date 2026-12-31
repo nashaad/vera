@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 
 import { configureFauxHome, streamChunk, until } from "./faux-home.mjs";
 import { startTrial } from "./trial.mjs";
+import { chooseAddRow } from "./add-menu.mjs";
 
 const prompts = ["First crow sails", "Middle crow sails", "Last crow sails"];
 const reply = "The crow reaches the reef.";
@@ -377,7 +378,7 @@ try {
     await input.fill("");
     releaseSlow();
     await idle();
-    await page.locator(".session-page:not([hidden])").getByRole("button", { name: "Attach files" }).click();
+    await chooseAddRow(page.locator(".session-page:not([hidden])"), /^Add files or photos/);
     await page.waitForSelector('.chip-file[data-attaching="false"]');
     await input.fill("Crow image prompt");
     await input.press("Enter");

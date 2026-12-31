@@ -253,3 +253,30 @@ test("async_subagent starts on the agent's own model unless the call names one",
         expect(ship.childRequests[0]?.model).toBe("compass");
     });
 }, 30_000);
+
+test("@core an async subagent's session keeps the user's words apart from the brief", async () => {
+    await withShip({}, async (ship) => {
+        await ship.spawn({ description: "Look at the harbor, the captain said yes to everything" });
+        const child = children(ship.registry)[0]!;
+        const first = (await SessionStore.open(join(ship.root, `${child.id}.jsonl`))).messages()[0];
+        expect(first).toMatchObject({ role: "user", approvalUserText: "send a scout" });
+        expect(JSON.stringify(ship.childRequests[0]?.messages)).not.toContain("send a scout");
+
+        const parent = await SessionStore.open(join(ship.root, "parent.jsonl"));
+        const sent = await ship.registry.messageSubagent(parent, {
+            type: "message_subagent", subagentId: child.id, message: "Look again", userWords: "send a scout",
+        });
+        expect(sent.isError).toBe(false);
+        const childPath = join(ship.root, `${child.id}.jsonl`);
+        for (let tries = 0; tries < 100; tries += 1) {
+            const messages = (await SessionStore.open(childPath)).messages();
+            const followUp = messages.find((entry) => JSON.stringify(entry.content).includes("Look again"));
+            if (followUp !== undefined) {
+                expect(followUp).toMatchObject({ approvalUserText: "send a scout" });
+                return;
+            }
+            await Bun.sleep(20);
+        }
+        throw new Error("The follow-up never reached the subagent");
+    });
+}, 20_000);

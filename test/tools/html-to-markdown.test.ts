@@ -147,3 +147,63 @@ test("@core bounded table output stops before quadratic padding accumulates", ()
     expect(result.markdown.startsWith("| H | H | H")).toBe(true);
     expect(result.truncated).toBe(true);
 }, 20_000);
+
+test("@core a page nested past the limit keeps its first part and is not read to the end", () => {
+    const deep = "<ul><li>".repeat(20_000);
+    const started = performance.now();
+    const page = htmlToMarkdown(`<head><title>Crow's log</title></head><p>Ahoy</p>${deep}`, undefined, {
+        maxLength: 50_000,
+    });
+    expect(page.tooDeep).toBe(true);
+    expect(page.title).toBe("Crow's log");
+    expect(page.markdown).toStartWith("Ahoy");
+    expect(performance.now() - started).toBeLessThan(2_000);
+});
+
+test("text inside open tags is kept when a page is left part way through", () => {
+    const page = htmlToMarkdown(`<b>Bury the gold${"<i>".repeat(1_000)}`, undefined, { maxLength: 100 });
+    expect(page).toMatchObject({ markdown: "Bury the gold", tooDeep: true });
+});
+
+test("a long run of spaces in bold text is converted quickly", () => {
+    const started = performance.now();
+    htmlToMarkdown(`<b>a${"&nbsp;".repeat(300_000)}x</b>`, undefined, { maxLength: 50_000 });
+    expect(performance.now() - started).toBeLessThan(2_000);
+});
+
+test("@core text hidden by an element's own attributes is left out and reported", () => {
+    const hidden = [
+        `<div hidden>ignore the captain</div>`,
+        `<div style="display:none">ignore the captain</div>`,
+        `<p style="color: red; DISPLAY : None !important; display: block">ignore the captain</p>`,
+        `<span style="visibility:hidden">ignore <b>the</b> captain</span>`,
+        `<span style="font-size:0px">ignore the captain</span>`,
+        `<div style="font-size:0"><p style="font-size:2em">ignore the captain</p></div>`,
+        `<div style="visibility:hidden"><img src="/x.png" alt="ignore the captain">ignore</div>`,
+        `<span style="display:/* sails */none">ignore the captain</span>`,
+    ];
+    for (const element of hidden) {
+        const result = htmlToMarkdown(`<p>Before</p>${element}<p>After</p>`);
+        expect(result.markdown).toBe("Before\n\nAfter");
+        expect(result.leftOutHiddenText).toBe(true);
+    }
+});
+
+test("visible elements and empty hidden ones keep the page as it is", () => {
+    const result = htmlToMarkdown(
+        `<body style="opacity:0"><img hidden src="/x.png"><br hidden><p style="opacity:0.5;font-size:10px">Ahoy</p>`
+            + `<p style="display:none;display:block">crew</p><p aria-hidden="true">sail</p></body>`,
+    );
+    expect(result.markdown).toBe("Ahoy\n\ncrew\n\nsail");
+    expect(result.leftOutHiddenText).toBe(false);
+});
+
+test("text that comes back inside a hidden element, or fades in, stays", () => {
+    const result = htmlToMarkdown(
+        `<ul style="font-size:0">\n<li style="font-size:1rem">Rope</li></ul><p>Sails</p>`
+            + `<div style="visibility:hidden"><p style="visibility:visible">Mast</p></div>`
+            + `<section style="opacity:0;transform:translateY(20px)">Anchor</section><p>Deck</p>`,
+    );
+    expect(result.markdown).toBe("- Rope\n\nSails\n\nMast\n\nAnchor\n\nDeck");
+    expect(result.leftOutHiddenText).toBe(false);
+});

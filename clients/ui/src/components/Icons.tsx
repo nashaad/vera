@@ -103,6 +103,15 @@ export function FolderIcon({ className }: IconProps) {
     );
 }
 
+export function LinkedFolderIcon({ className }: IconProps) {
+    return (
+        <Icon className={className}>
+            <path d="M4 6a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6Z" />
+            <path d="M10 15l4-4m-3 0h3v3" />
+        </Icon>
+    );
+}
+
 export function OutputIcon({ className }: IconProps) {
     return (
         <Icon className={className}>

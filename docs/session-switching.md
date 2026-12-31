@@ -48,7 +48,9 @@ and Enter work on the subagent's row too.
 Press Ctrl+X, then B, or run `/sidebar`, to show a sidebar of running
 conversations and what each is doing: waiting for you, working, or idle. Do
 the same again to hide it. A `●` in place of its status marks the
-conversation on screen. The
+conversation on screen. The header says how many clients are connected, and
+each row says how many have that conversation open, with here for the one on
+screen. Only terminal clients with a conversation open are counted. The
 sidebar only shows status; open a conversation
 with `/resume`, Ctrl+E, or Ctrl+Shift+Left and Right, which its footer lists.
 Drag its right edge to change its width; Vera remembers the width. To show it
@@ -56,6 +58,11 @@ whenever Vera starts, set `tui.sidebar.open_at_launch` to `true` in
 `config.json`.
 
 ## Search for past work
+
+Each query is searched in a separate process that reads the session files in the
+Vera home and exits when it has answered, so it does not wait on the host or
+delay it. A newer query stops the search before it, and a search that takes
+longer than a minute says it did not finish.
 
 | Command or key | Search scope |
 | --- | --- |

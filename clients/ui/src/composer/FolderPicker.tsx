@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 
-import { ChevronDownIcon, FolderIcon } from "../components/Icons.tsx";
+import { ChevronDownIcon, FolderIcon, LinkedFolderIcon, XIcon } from "../components/Icons.tsx";
 import { usePopoverPlacement } from "../components/usePopoverPlacement.ts";
+import { folderName } from "../protocol/sessionGroups.ts";
+import { ADD_FOLDER_LABEL } from "../session/folders.ts";
 import type { FolderChoice } from "./rules.ts";
 
 export interface FolderPickerActions {
@@ -10,14 +12,23 @@ export interface FolderPickerActions {
     readonly onOpen: () => void;
 }
 
+// The extra folders a new session will get, on top of the one it starts in.
+export interface FolderPickerExtra {
+    readonly folders: readonly string[];
+    // Absent when the host cannot add folders.
+    readonly onAdd?: (() => void) | undefined;
+    readonly onRemove: (folder: string) => void;
+}
+
 export interface FolderPickerProps extends FolderPickerActions {
+    readonly extra?: FolderPickerExtra;
     readonly label: string;
     // The full path, shown as a tooltip; absent while no folder is chosen.
     readonly folder: string | undefined;
 }
 
 // The folder chip in New Chat: a button that opens a menu of recent folders.
-export function FolderPicker({ label, folder, choices, onPick, onOpen }: FolderPickerProps) {
+export function FolderPicker({ label, folder, choices, onPick, onOpen, extra }: FolderPickerProps) {
     const [open, setOpen] = useState(false);
     const root = useRef<HTMLDivElement>(null);
     const placed = usePopoverPlacement(open, root);
@@ -49,7 +60,7 @@ export function FolderPicker({ label, folder, choices, onPick, onOpen }: FolderP
                 onClick={() => setOpen(!open)}
             >
                 <FolderIcon className="chip-icon" />
-                <span className="chip-label">{label}</span>
+                <span className="chip-label">{extra !== undefined && extra.folders.length > 0 ? `${label} +${extra.folders.length}` : label}</span>
                 <ChevronDownIcon className="chip-chevron" />
             </button>
             {open ? (
@@ -82,8 +93,33 @@ export function FolderPicker({ label, folder, choices, onPick, onOpen }: FolderP
                     >
                         <span className="folder-item-name">Open folder…</span>
                     </button>
+                    {extra === undefined || folder === undefined ? null : (
+                        <AddedFolders extra={extra} onClose={() => setOpen(false)} />
+                    )}
                 </div>
             ) : null}
         </div>
+    );
+}
+
+function AddedFolders({ extra, onClose }: { readonly extra: FolderPickerExtra; readonly onClose: () => void }) {
+    const { folders, onAdd, onRemove } = extra;
+    if (folders.length === 0 && onAdd === undefined) return null;
+    return (
+        <>
+            <div className="folder-sep" />
+            {folders.map((added) => (
+                <button key={added} type="button" role="menuitem" className="folder-item added-folder" title={added} aria-label={`Remove ${folderName(added)}`} onClick={() => onRemove(added)}>
+                    <LinkedFolderIcon className="chip-icon" />
+                    <span className="folder-item-name">{folderName(added)}</span>
+                    <XIcon className="added-folder-remove" />
+                </button>
+            ))}
+            {onAdd === undefined ? null : (
+                <button type="button" role="menuitem" className="folder-item" onClick={() => { onClose(); onAdd(); }}>
+                    <span className="folder-item-name">{ADD_FOLDER_LABEL}</span>
+                </button>
+            )}
+        </>
     );
 }

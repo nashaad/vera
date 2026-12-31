@@ -28,7 +28,12 @@ function resolve(existing: readonly string[]) {
 test("@core Windows release launch uses the bundled runtime and preserves flags", () => {
     const { result, warnings } = resolve([bunPath]);
     expect(result).toEqual(windowsReleaseSpawnSpec(root, role, args));
-    expect(result.args.slice(1)).toEqual(args);
+    expect(result.args).toEqual([
+        "--no-env-file",
+        `--config=${join(root, "bunfig.toml")}`,
+        join(root, "src", "host", "worker", "entry.ts"),
+        ...args,
+    ]);
     expect(warnings).toEqual([]);
 });
 

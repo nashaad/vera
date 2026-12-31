@@ -24,6 +24,10 @@ available, highlight it and press Enter to type an answer, then Enter again to
 submit. Tab opens notes for a listed choice when notes are available; it does
 nothing on Other.
 
+A long question scrolls above its choices. Page Down and Page Up, or the mouse
+wheel over the question, move through the text without changing the highlighted
+choice. The footer shows `pgup/pgdn scroll` while there is more to scroll.
+
 ## Read conversation activity
 
 Successful web searches show a count and a short query for each search in the

@@ -181,6 +181,21 @@ signatures and encrypted reasoning are not included.
 Clients should skip unrecognized history entry kinds and reject malformed
 entries whose kind they know.
 
+Read the bytes of an image attached to the conversation with a
+`read_image_attachment` request. `attachment_id` is the `id` of an attachment in
+a prompt, a history entry or an `image_attached` reply:
+
+```text
+{"type":"read_image_attachment","request_id":"image-1","attachment_id":"<id>"}
+```
+
+The reply is an `image_attachment` message with the same `request_id`, the
+`attachment_id`, a `media_type` and the file in `data_base64`. Otherwise it is
+`image_attachment_read_failed` with a `reason`: `not_found` (this conversation
+has no such attachment), `missing_file`, `too_large`, `unavailable`, or `busy`.
+Four reads can be open at once. The request needs the `agent.image-read.v1`
+capability.
+
 Ask how many background commands the attached conversation is running with a
 `read_background_command_count` request:
 
@@ -287,7 +302,8 @@ capability. Every field in the table is optional and is omitted when there is
 nothing to report. The `create_agent` fields are part of a request, so there the
 client checks that the host lists the capability before sending them. An older
 host ignores fields it does not know, and `vera stdio` refuses the flags
-instead.
+instead. An older host closes the attachment on a folder command, so check for
+`session.folders.v1` first.
 
 | Capability | Message | Fields |
 | --- | --- | --- |
@@ -300,6 +316,7 @@ instead.
 | `session.unattended.v1` | `create_agent`, `ui_request` | `unattended.answer_timeout_ms`; `timeoutMs` |
 | `session.limits.v1` | `create_agent`, `turn_finished` | `limits.turn_deadline_ms`, `limits.max_tool_calls`, `limits.max_spend_usd`; `limits` |
 | `agent.output-schema.v1` | `prompt`, `turn_finished` | `outputSchema`; `output`, `outputError` |
+| `session.folders.v1` | `list_session_folders`, `add_session_folder`, `remove_session_folder`, `session_folders`, `session_folder_rejected` | `path`; `folders`, `reason` |
 
 `finalText` is the text of the final assistant message. `requestId` is the ID of
 the prompt that started the turn, and `joinedRequestIds` lists the IDs of

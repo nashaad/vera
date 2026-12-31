@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { openChatSessions } from "../chat/open.ts";
+import { chatTabs } from "../chat/store.ts";
 import { useNewChatFolder } from "../composer/newChatFolder.ts";
 import { acceleratorKeys, SESSION_SHORTCUTS } from "../commands/keys.ts";
 import { registerSidebarSessionCycle, type SidebarSessionCycleTarget } from "./sidebar-session-cycle.ts";
@@ -29,7 +31,7 @@ import { ownershipStamp, useOwnedSessions } from "../projects/owned.ts";
 import type { ProjectSummary } from "../protocol/projects.ts";
 import { collapseProjects, ensurePinnedProjects, pinnedProjectList, reloadProjectsOnExpand, requestFocusProjectsReload, requestProjectsReload, useLoadedProjects } from "../projects/store.ts";
 import { projectViewState } from "../projects/selection.ts";
-import { newestProjectId, projectCoordinator, projectRowFor, projectSessionIds, PROJECT_THREAD_PAGE, projectThreads } from "../projects/threadRows.ts";
+import { newestProjectId, projectCoordinator, projectCoordinatorIds, projectRowFor, projectSessionIds, PROJECT_THREAD_PAGE, projectThreads } from "../projects/threadRows.ts";
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { usePaneContextProvider } from "../workbench/pane-context.tsx";
@@ -38,7 +40,7 @@ import { SESSION_TAG_COLORS, type SessionIcon as SavedSessionIcon, type SessionT
 import { canShowMoreSessions, relativeTime, type SessionRow } from "../protocol/sessions.ts";
 import { SessionIcon } from "../session/SessionIcon.tsx";
 import { SessionIconPicker } from "../session/SessionIconPicker.tsx";
-import { ARCHIVED_KEY, buildSidebarTree, withoutFamilies, type SidebarNode, type SidebarSection } from "../protocol/sidebarTree.ts";
+import { ARCHIVED_KEY, CHATS_PER_STEP, buildSidebarTree, limitSidebarChats, withoutFamilies, type SidebarNode, type SidebarSection } from "../protocol/sidebarTree.ts";
 import { takePinFocus, takeProjectPinFocus, toggleProjectPin, toggleSessionPin, usePinnedProjects, usePinnedSessions } from "../state/usePins.ts";
 import { setSessionTagColor, setSessionTagIcon, useSessionTags } from "../state/useSessionTags.ts";
 import { useSidebarGrouping } from "../state/useSidebarGrouping.ts";
@@ -419,13 +421,19 @@ export function SessionsView({ visible }: ViewProps) {
     const tags = useSessionTags();
     const grouping = useSidebarGrouping();
     const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
-    const [closedSections, setClosedSections] = useState<ReadonlySet<string>>(() => new Set([ARCHIVED_KEY]));
-    const [expandedProjects, setExpandedProjects] = useState<ReadonlySet<string>>(() => new Set());
     const [projectThreadLimits, setProjectThreadLimits] = useState<ReadonlyMap<string, number>>(() => new Map());
-    const [projectSeed, setProjectSeed] = useState(false);
-    const [projectsCollapsed, setProjectsCollapsed] = useState(false);
     const [createOpen, setCreateOpen] = useState(false);
+    const [chatLimit, setChatLimit] = useState(CHATS_PER_STEP);
+    // Set while a Show more click waits on the host: how many chats were listed at the click.
+    const listedAtClick = useRef<number | undefined>(undefined);
     const listRef = useRef<HTMLDivElement>(null);
+    const hadArchived = useRef(false);
+    const workbench = useWorkbench();
+    const { dispatch } = workbench;
+    const folds = workbench.layout.sidebarFolds;
+    const projectsCollapsed = folds.projectsCollapsed;
+    const expandedProjects = useMemo(() => new Set(folds.expandedProjects), [folds.expandedProjects]);
+    const closedSections = useMemo(() => new Set(folds.closedSections), [folds.closedSections]);
     const seenSessions = useRef<{ readonly ids: ReadonlySet<string>; readonly newest: number } | undefined>(undefined);
     const rows = state.sessionRows;
     const rawProjectRows = useMemo(() => new Map((rows ?? []).map((row) => [row.id, row] as const)), [rows]);
@@ -446,26 +454,28 @@ export function SessionsView({ visible }: ViewProps) {
     }
     const pinnedOwned = useMemo(() => projectSessionIds(pinnedProjectRows), [pinnedProjectRows]);
     const rowIds = useMemo(() => (rows ?? []).map((row) => row.id), [rows]);
+    const loadedCoordinators = useMemo(() => projectCoordinatorIds(projects), [projects]);
     // Sessions of projects past the loaded pages, which Show more in Projects reaches.
     const stamp = useMemo(() => ownershipStamp(projects.projects), [projects.projects]);
-    const hostOwned = useOwnedSessions({
-        active: hasProjectsBridge && projects.status === "ready" && !projectsCollapsed,
+    const { owned: hostOwned, coordinators } = useOwnedSessions({
+        active: hasProjectsBridge && projects.status === "ready",
         rowIds,
         known: loadedOwned,
+        knownCoordinators: loadedCoordinators,
         stamp,
     });
     // A session leaves the flat list, with its subagents, only while its project row is drawn:
     // under Projects when it is open, or under Pinned. A session pinned on its own stays under
-    // Pinned, with its subagents, and also shows under its project.
+    // Pinned, with its subagents, and also shows under its project. A coordinator leaves the flat
+    // list whether or not its row is drawn.
     const listRows = useMemo(() => {
         if (rows === undefined) return undefined;
-        const hidden = projectsCollapsed
-            ? pinnedOwned
-            : hostOwned.size === 0 ? loadedOwned : new Set([...loadedOwned, ...hostOwned]);
+        const listed = projectsCollapsed ? [...pinnedOwned] : [...loadedOwned, ...hostOwned];
+        const hidden = new Set([...listed, ...loadedCoordinators, ...coordinators]);
         if (hidden.size === 0) return rows;
         const kept = pins.length === 0 ? hidden : new Set([...hidden].filter((id) => !pins.includes(id)));
         return withoutFamilies(rows, kept);
-    }, [rows, projectsCollapsed, pinnedOwned, loadedOwned, hostOwned, pins]);
+    }, [rows, projectsCollapsed, pinnedOwned, loadedOwned, hostOwned, loadedCoordinators, coordinators, pins]);
     // Closing Projects hides its rows; a pinned project that stays under Pinned keeps its names.
     const visibleExpandedProjects = useMemo(() => {
         if (!projectsCollapsed) return expandedProjects;
@@ -483,7 +493,6 @@ export function SessionsView({ visible }: ViewProps) {
     const projectRows = useMemo(() => ({
         get: (id: string) => projectRowFor(id, rawProjectRows, projectNames),
     }), [rawProjectRows, projectNames]);
-    const workbench = useWorkbench();
     const openContext = useRef({ rows: projectRows });
     openContext.current = { rows: projectRows };
     const openProjectRow = useCallback((project: Parameters<typeof openProject>[1]) => {
@@ -497,12 +506,8 @@ export function SessionsView({ visible }: ViewProps) {
         router.navigate({ kind: "session", agentId, title: project.title });
     }, [workbench, router]);
     const toggleProject = useCallback((id: string) => {
-        setExpandedProjects((current) => {
-            const next = new Set(current);
-            if (!next.delete(id)) next.add(id);
-            return next;
-        });
-    }, []);
+        dispatch({ type: "toggleProjectFold", project: id });
+    }, [dispatch]);
     const showThreads = useCallback((id: string) => {
         setProjectThreadLimits((current) => {
             const next = new Map(current);
@@ -512,10 +517,10 @@ export function SessionsView({ visible }: ViewProps) {
     }, []);
     const toggleProjects = useCallback(() => {
         const next = !projectsCollapsed;
-        setProjectsCollapsed(next);
+        dispatch({ type: "setProjectsCollapsed", collapsed: next });
         if (next) collapseProjects();
         else reloadProjectsOnExpand();
-    }, [projectsCollapsed]);
+    }, [projectsCollapsed, dispatch]);
     useEffect(() => {
         if (rows === undefined) return;
         const ids = new Set(rows.map((row) => row.id));
@@ -534,17 +539,19 @@ export function SessionsView({ visible }: ViewProps) {
             const kept = [...current].filter((id) => ids.has(id));
             return kept.length === current.size ? current : new Set(kept);
         });
-        // A section that leaves the list starts collapsed when it returns.
-        if (!rows.some((row) => row.archived === true)) {
-            setClosedSections((current) => current.has(ARCHIVED_KEY) ? current : new Set(current).add(ARCHIVED_KEY));
+        // A section that leaves the list starts collapsed when it returns. A window that never
+        // had it keeps the saved fold, since older archived sessions may not be loaded.
+        const hasArchived = rows.some((row) => row.archived === true);
+        if (hadArchived.current && !hasArchived) {
+            dispatch({ type: "setSectionClosed", section: ARCHIVED_KEY, closed: true });
         }
-    }, [rows]);
+        hadArchived.current = hasArchived;
+    }, [rows, dispatch]);
     useEffect(() => {
-        if (projects.status !== "ready" || projectSeed) return;
+        if (projects.status !== "ready" || folds.expandedProjects !== undefined) return;
         const first = newestProjectId(projects.projects);
-        if (first !== undefined) setExpandedProjects(new Set([first]));
-        setProjectSeed(true);
-    }, [projects.status, projects.projects, projectSeed]);
+        dispatch({ type: "seedExpandedProjects", projects: first === undefined ? [] : [first] });
+    }, [projects.status, projects.projects, folds.expandedProjects, dispatch]);
     useEffect(() => {
         if (projects.status !== "ready") return;
         ensurePinnedProjects(projectPins);
@@ -570,9 +577,25 @@ export function SessionsView({ visible }: ViewProps) {
             : [...listRef.current.querySelectorAll<HTMLElement>("[data-pin]")].find((element) => element.dataset.pin === id);
         target?.focus();
     }, [pins]);
+    const chatEntries = useSyncExternalStore(chatTabs.subscribe, chatTabs.snapshot);
+    const openIds = openChatSessions(workbench.layout, chatEntries);
+    const sidebarList = (loaded: readonly SessionRow[]) => {
+        const limited = limitSidebarChats(buildSidebarTree(listRows ?? loaded, pins, grouping), chatLimit, openIds, closedSections);
+        const canPage = canShowMoreSessions(state.sessions, loaded.length, state.sessionNextCursor);
+        return { ...limited, canPage, canShowMore: limited.leftOut > 0 || canPage };
+    };
+    // A request that brings no page ends the click that made it.
+    const askForPage = (): void => showMoreSessions(() => { listedAtClick.current = undefined; });
+    // A page can hold nothing the list draws, so ask again until a click has added a chat.
+    useEffect(() => {
+        if (listedAtClick.current === undefined || rows === undefined) return;
+        const { listed, canPage } = sidebarList(rows);
+        if (canPage && listed <= listedAtClick.current) askForPage();
+        else listedAtClick.current = undefined;
+    }, [state.sessionNextCursor]);
     usePaneContextProvider(state.phase === "attached" && rows !== undefined && rows.length > 0 ? () => {
         const snapshot = new PaneSnapshot("Sessions");
-        const tree = buildSidebarTree(listRows ?? rows, pins, grouping);
+        const { tree, canShowMore } = sidebarList(rows);
         for (const section of tree.sections) {
             if (section.title !== "" && !section.folderRow) snapshot.add(`${section.title}\n`);
             const open = section.kind === "pinned" || section.kind === "flat" || section.kind === "folder"
@@ -583,9 +606,7 @@ export function SessionsView({ visible }: ViewProps) {
             }
         }
         if (state.sessionRowsStale) snapshot.add("Session list is stale.\n");
-        if (canShowMoreSessions(state.sessions, rows.length, state.sessionNextCursor)) {
-            snapshot.add(`Showing the latest ${rows.length} of ${state.sessions}.\n`);
-        }
+        if (canShowMore) snapshot.add("More chats are not listed.\n");
         return snapshot.item();
     } : undefined);
     const routerRef = useRef(router);
@@ -718,8 +739,14 @@ export function SessionsView({ visible }: ViewProps) {
         onOpenThread: openThreadRow,
         onTogglePin: toggleProjectPin,
     };
-    const total = state.sessions;
-    const tree = buildSidebarTree(listRows ?? rows, pins, grouping);
+    const { tree, listed, leftOut, nextLimit, canPage, canShowMore } = sidebarList(rows);
+    // Loaded rows are used first; a page is asked for when they cannot fill the step.
+    const showMore = (): void => {
+        setChatLimit(nextLimit);
+        if (!canPage || leftOut >= CHATS_PER_STEP) return;
+        listedAtClick.current = listed;
+        askForPage();
+    };
     const sectionOpen = (section: SidebarSection): boolean => section.kind === "pinned"
         || section.kind === "flat"
         || section.kind === "folder"
@@ -739,11 +766,7 @@ export function SessionsView({ visible }: ViewProps) {
         if (!next.delete(id)) next.add(id);
         return next;
     });
-    const toggleSection = (key: string): void => setClosedSections((current) => {
-        const next = new Set(current);
-        if (!next.delete(key)) next.add(key);
-        return next;
-    });
+    const toggleSection = (key: string): void => dispatch({ type: "toggleSectionFold", section: key });
     const focusRow = (id: string): void => {
         const target = listRef.current === null
             ? undefined
@@ -873,11 +896,8 @@ export function SessionsView({ visible }: ViewProps) {
                     onKeyDown={onKeyDown}
                 />
             ))}
-            {canShowMoreSessions(total, rows.length, state.sessionNextCursor) ? (
-                <>
-                    <p className="view-note">Showing the latest {rows.length} of {total}.</p>
-                    <button type="button" className="sessions-show-more" onClick={showMoreSessions}>Show more</button>
-                </>
+            {canShowMore ? (
+                <button type="button" className="sessions-show-more" onClick={showMore}>Show more</button>
             ) : null}
             {createOpen ? createPortal(
                 <NewProjectDialog

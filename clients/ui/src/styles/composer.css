@@ -181,6 +181,19 @@
     color: var(--vera-text-muted);
 }
 
+.chip-file[data-thumbnail="true"] {
+    height: calc(var(--vera-space) * 10);
+    padding-left: calc(var(--vera-space) * 1);
+}
+
+.chip-file .image-thumb img {
+    display: block;
+    width: calc(var(--vera-space) * 8);
+    height: calc(var(--vera-space) * 8);
+    object-fit: cover;
+    border-radius: var(--vera-radius);
+}
+
 .chip-file[data-attaching="true"] {
     color: var(--vera-text-disabled);
 }
@@ -531,26 +544,7 @@
     color: var(--vera-text-disabled);
 }
 
-.approval-picker {
-    position: relative;
-    display: inline-flex;
-    min-width: 0;
-}
-
-/* When the bar runs short, the approval pill keeps only its icon; its title still names the mode. */
-.composer-bar:is([data-fit="compact"], [data-fit="tight"]) .approval-picker :is(.pill-label, .pill-sub) {
-    display: none;
-}
-
-.approval-picker[data-inherited="true"] .approval-default-compact {
-    display: none;
-}
-
-.composer-bar[data-fit="compact"] .approval-picker[data-inherited="true"] .pill-label.approval-default-compact {
-    display: inline;
-}
-
-.approval-picker .approval-menu {
+.add-submenu .approval-menu {
     width: calc(var(--vera-space) * 80);
     max-height: min(calc(var(--vera-space) * 110), var(--popover-room));
     overflow-y: auto;
@@ -719,4 +713,193 @@
     font-size: var(--vera-font-size-label);
     color: var(--vera-text-dim);
     text-align: center;
+}
+
+/* the add menu */
+
+.add-menu-anchor {
+    position: relative;
+    display: inline-flex;
+}
+
+.add-menu,
+.plugins-submenu {
+    user-select: none;
+}
+
+.add-menu {
+    width: calc(var(--vera-space) * 80);
+}
+
+.plugins-submenu {
+    width: calc(var(--vera-space) * 72);
+}
+
+.add-submenu {
+    position: fixed;
+    z-index: 31;
+}
+
+.add-submenu > .menu {
+    position: static;
+}
+
+.add-menu-item {
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0;
+    color: var(--vera-text);
+    text-align: left;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    gap: calc(var(--vera-space) * 2.5);
+}
+
+.add-menu-item:hover:not(:disabled),
+.add-menu-item:focus-visible,
+.add-menu-item[aria-expanded="true"] {
+    background: var(--vera-surface-hover);
+    outline: none;
+}
+
+.add-menu-item:disabled {
+    color: var(--vera-text-disabled);
+    cursor: default;
+}
+
+.add-menu-icon,
+.add-menu-chevron {
+    flex: 0 0 auto;
+    width: calc(var(--vera-space) * 3.75);
+    height: calc(var(--vera-space) * 3.75);
+    color: var(--vera-text-dim);
+}
+
+.add-menu-item .item-icon {
+    flex: 0 0 auto;
+    width: calc(var(--vera-space) * 5);
+    height: calc(var(--vera-space) * 5);
+}
+
+.add-menu-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.add-menu-hint {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--vera-text-dim);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.add-menu-current {
+    max-width: calc(var(--vera-space) * 32);
+}
+
+.add-menu-skill {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.add-menu-description,
+.plugins-submenu-note {
+    overflow: hidden;
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
+}
+
+.add-menu-description {
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.plugins-submenu-note {
+    margin: 0;
+    padding: calc(var(--vera-space)) calc(var(--vera-space) * 2.5);
+}
+
+.plugins-submenu-search {
+    box-sizing: border-box;
+    width: 100%;
+    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2.5);
+    color: var(--vera-text);
+    font: inherit;
+    background: transparent;
+    border: thin solid var(--vera-border-input);
+    border-radius: var(--vera-radius);
+    margin-bottom: var(--vera-space);
+}
+
+.plugins-submenu-list {
+    max-height: calc(var(--vera-space) * 72);
+    overflow-y: auto;
+}
+
+/* the quiet row under the box */
+
+.composer-footer {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--vera-space) * 2);
+    margin-top: calc(var(--vera-space) * 1.5);
+    padding: 0 calc(var(--vera-space));
+}
+
+.composer-footer .grow {
+    flex: 1 1 auto;
+}
+
+.composer-footer .context-chips {
+    flex: 0 1 auto;
+    gap: calc(var(--vera-space));
+    min-width: 0;
+    margin: 0;
+}
+
+.composer-footer .chip {
+    border-color: transparent;
+    color: var(--vera-text-dim);
+    padding: 0 calc(var(--vera-space) * 1.5);
+}
+
+.composer-footer .chip-button:hover,
+.composer-footer .chip-button[aria-expanded="true"] {
+    color: var(--vera-text);
+    border-color: transparent;
+}
+
+.composer-footer .chip[data-missing="true"] {
+    color: var(--vera-warning);
+}
+
+.full-access-button.pill-button,
+.full-access-button.pill-button:hover:not(:disabled) {
+    color: var(--vera-warning);
+}
+
+.added-folder {
+    flex-direction: row;
+    align-items: center;
+    gap: calc(var(--vera-space) * 2);
+}
+
+.added-folder .folder-item-name {
+    flex: 1 1 auto;
+}
+
+.added-folder-remove,
+.added-folder .chip-icon {
+    flex: 0 0 auto;
+    width: calc(var(--vera-space) * 3.25);
+    height: calc(var(--vera-space) * 3.25);
+    color: var(--vera-text-dim);
 }

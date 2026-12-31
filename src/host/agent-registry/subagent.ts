@@ -95,6 +95,7 @@ function hostToolRuntime(
     runtime.readToolOptions = services.readToolOptions;
     runtime.sessionId = store.header.id;
     runtime.readRoots = store.header.readRoots;
+    runtime.readAddedFolders = () => store.addedFolders();
     return runtime;
 }
 
@@ -240,6 +241,8 @@ export async function runInWorker(reg: AgentRegistry, options: {
                     ? {}
                     : { readApprovalMode: services.readApprovalMode }),
                 ...(services.router ?? {}),
+                sendSessionFolderReply: services.router?.sendSessionFolderReply
+                    ?? ((_ownerId, reply) => agent.engine.send(reply)),
                 sendSessionNameReply: services.router?.sendSessionNameReply
                     ?? ((_ownerId, reply) => agent.engine.send(reply)),
                 hasPendingDeliveryTurn: () => false,
@@ -727,9 +730,7 @@ export async function spawnAsyncSubagent(reg: AgentRegistry, parentStore: Sessio
                     approvalMode: named?.approvalMode ?? context.approvalMode,
                     ...(named === undefined ? {} : { selectedAgent: named.snapshot }),
                     parentId: parentStore.header.id,
-                    ...(parentStore.header.writeRoots === undefined
-                        ? {}
-                        : { writeRoots: parentStore.header.writeRoots }),
+                    ...parentStore.inheritedFolders(),
                     ...(parentStore.header.readRoots === undefined
                         ? {}
                         : { readRoots: parentStore.header.readRoots }),
@@ -762,7 +763,7 @@ export async function spawnAsyncSubagent(reg: AgentRegistry, parentStore: Sessio
                 throw new Error(`Async subagent ${child.id} was not registered`);
             }
             try {
-                child.sendPrompt(effect.description);
+                child.sendPrompt(effect.description, false, undefined, undefined, undefined, context.userWords ?? "");
             } catch (error) {
                 child.close();
                 throw error;
@@ -842,7 +843,7 @@ export async function localMessageSubagent(reg: AgentRegistry, parentId: string,
             || (child.resumeAsyncQueueOnMessage === true
                 && child.agent.status === "idle" && child.agent.hasPendingTurn());
         try {
-            child.agent.sendPrompt(effect.message, releaseHeld);
+            child.agent.sendPrompt(effect.message, releaseHeld, undefined, undefined, undefined, effect.userWords ?? "");
         } catch (error) {
             if (error instanceof SessionBlockedError) {
                 return {

@@ -34,7 +34,7 @@ export function gitProcessOptions(cwd: string, signal: AbortSignal, platform: No
 }
 
 async function git(cwd: string, args: string[], signal: AbortSignal): Promise<string> {
-    const command = hostGit(cwd, ["--no-optional-locks", "--literal-pathspecs", ...args]);
+    const command = hostGit(cwd, ["-c", "core.fsmonitor=false", "--no-optional-locks", "--literal-pathspecs", ...args]);
     const result = await execute("git", command.args, { ...gitProcessOptions(cwd, signal), env: command.env });
     return result.stdout;
 }

@@ -87,10 +87,16 @@ export async function discoverAuthorization(
             `authorization server ${authorizationServer} has no usable metadata`,
         );
     }
-    assertSecureEndpoint("authorization", serverMetadata.authorization_endpoint);
-    assertSecureEndpoint("token", serverMetadata.token_endpoint);
+    assertDiscoveredEndpoint("authorization", serverMetadata.authorization_endpoint, parsed);
+    assertDiscoveredEndpoint("token", serverMetadata.token_endpoint, parsed);
     if (typeof serverMetadata.registration_endpoint === "string") {
-        assertSecureEndpoint("registration", serverMetadata.registration_endpoint);
+        assertDiscoveredEndpoint("registration", serverMetadata.registration_endpoint, parsed);
+    }
+    const resource = resourceMetadata?.resource;
+    if (typeof resource === "string" && !coversServer(resource, parsed)) {
+        throw new McpOAuthError(
+            `${url} asks for a token for another server, ${resource}`,
+        );
     }
     return {
         authorizationEndpoint: serverMetadata.authorization_endpoint,
@@ -98,10 +104,26 @@ export async function discoverAuthorization(
         ...(typeof serverMetadata.registration_endpoint === "string"
             ? { registrationEndpoint: serverMetadata.registration_endpoint }
             : {}),
-        resource: typeof resourceMetadata?.resource === "string"
-            ? resourceMetadata.resource
-            : url,
+        resource: typeof resource === "string" ? resource : url,
     };
+}
+
+// Plain http is only for a server the user configured over http.
+function assertDiscoveredEndpoint(kind: string, endpoint: string, server: URL): void {
+    assertSecureEndpoint(kind, endpoint);
+    if (server.protocol === "https:" && new URL(endpoint).protocol !== "https:") {
+        throw new McpOAuthError(`${kind} endpoint ${endpoint} must use https`);
+    }
+}
+
+// The token goes to `server`, so it must be one issued for it: the same origin,
+// and the same path or a parent of it.
+function coversServer(resource: string, server: URL): boolean {
+    if (!URL.canParse(resource)) return false;
+    const named = new URL(resource);
+    const folder = (path: string) => path.endsWith("/") ? path : `${path}/`;
+    return named.origin === server.origin
+        && folder(server.pathname).startsWith(folder(named.pathname));
 }
 
 export interface LoginOptions {
@@ -140,8 +162,10 @@ export async function loginServer(options: LoginOptions): Promise<StoredToken> {
     if (options.authorizationEndpoint !== undefined) {
         assertOverrideOrigin(options.authorizationEndpoint, endpoints);
     }
+    const state = randomToken();
     const { servers, redirectUri, code } = await waitForCallback(
         options.serverName,
+        state,
         options.timeoutMs ?? 300_000,
         options.redirectUri,
         options.signal,
@@ -150,7 +174,6 @@ export async function loginServer(options: LoginOptions): Promise<StoredToken> {
         const clientId = options.clientId
             ?? await registerClient(endpoints, redirectUri, options.signal);
         const verifier = randomToken();
-        const state = randomToken();
         const authorizeUrl = new URL(
             options.authorizationEndpoint ?? endpoints.authorizationEndpoint,
         );
@@ -169,13 +192,9 @@ export async function loginServer(options: LoginOptions): Promise<StoredToken> {
         }
         authorizeUrl.search = new URLSearchParams(params).toString();
         await (options.openUrl ?? openInBrowser)(authorizeUrl.toString());
-        const callback = await code;
-        if (callback.state !== state) {
-            throw new McpOAuthError("authorization state mismatch");
-        }
         const token = await exchangeToken(endpoints.tokenEndpoint, {
             grant_type: "authorization_code",
-            code: callback.code,
+            code: await code,
             redirect_uri: redirectUri,
             client_id: clientId,
             code_verifier: verifier,
@@ -235,7 +254,9 @@ function readServerToken(
     serverUrl: string,
 ): StoredToken | undefined {
     const token = store.read(serverName);
-    return token?.serverUrl === serverUrl ? token : undefined;
+    // The name can be given to another server later, which must not get this login.
+    if (token?.serverUrl !== serverUrl) return undefined;
+    return coversServer(token.resource, new URL(serverUrl)) ? token : undefined;
 }
 
 function expiresSoon(token: StoredToken): boolean {
@@ -335,6 +356,8 @@ async function exchangeToken(
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams(form).toString(),
+        // Following a 307 would post the code or refresh token to another address.
+        redirect: "error",
         signal: signal ?? null,
     });
     if (!response.ok) {
@@ -385,11 +408,12 @@ async function firstJson(
 interface CallbackWaiter {
     readonly servers: readonly Server[];
     readonly redirectUri: string;
-    readonly code: Promise<{ code: string; state: string }>;
+    readonly code: Promise<string>;
 }
 
 async function waitForCallback(
     serverName: string,
+    expectedState: string,
     timeoutMs: number,
     configured?: string,
     signal?: AbortSignal,
@@ -402,9 +426,9 @@ async function waitForCallback(
         throw new McpOAuthError("redirectUri must be an http loopback URL");
     }
     const path = callback.pathname;
-    let settle: (result: { code: string; state: string }) => void;
+    let settle: (code: string) => void;
     let fail: (error: Error) => void;
-    const code = new Promise<{ code: string; state: string }>(
+    const code = new Promise<string>(
         (resolve, reject) => {
             settle = resolve;
             fail = reject;
@@ -420,12 +444,16 @@ async function waitForCallback(
             response.writeHead(404).end();
             return;
         }
+        // Any page can call this port, so a request without the state is not the login.
+        if (url.searchParams.get("state") !== expectedState) {
+            response.writeHead(400).end("This login link is out of date.");
+            return;
+        }
         const authCode = url.searchParams.get("code");
-        const state = url.searchParams.get("state");
         const error = url.searchParams.get("error");
         const description = url.searchParams.get("error_description");
-        if (authCode === null || state === null) {
-            response.writeHead(400).end("Missing code or state.");
+        if (authCode === null) {
+            response.writeHead(400).end("Missing code.");
             // A request that reports nothing is not the provider's answer.
             if (error !== null || description !== null) {
                 fail(new McpSignInRefused(refusalSentence(serverName, error, description)));
@@ -435,7 +463,7 @@ async function waitForCallback(
         response
             .writeHead(200, { "content-type": "text/plain" })
             .end("Login complete. You can close this tab.");
-        settle({ code: authCode, state });
+        settle(authCode);
     };
     const timer = setTimeout(() => {
         fail(new McpOAuthError("login timed out"));

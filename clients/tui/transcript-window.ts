@@ -94,6 +94,10 @@ export function tuiTranscriptEntryStreams(
     return true;
 }
 
+function sameItems(left: readonly string[] = [], right: readonly string[] = []): boolean {
+    return left.length === right.length && left.every((item, index) => item === right[index]);
+}
+
 export function tuiTranscriptEntriesEquivalent(
     left: TuiTranscriptEntry | undefined,
     right: TuiTranscriptEntry | undefined,
@@ -117,7 +121,9 @@ export function tuiTranscriptEntriesEquivalent(
         && left.active === right.active
         && left.result === right.result
         && left.repeat === right.repeat
-        && left.prefix === right.prefix;
+        && left.prefix === right.prefix
+        && sameItems(left.attachments, right.attachments)
+        && sameItems(left.attachmentIds, right.attachmentIds);
 }
 
 export function tuiTranscriptReusableTail(input: {

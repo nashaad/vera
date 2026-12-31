@@ -205,6 +205,14 @@ async function loadRule(
             });
             return undefined;
         }
+        const { isSecretFile } = await import("./secret-files.ts");
+        if (isSecretFile(allowed.path)) {
+            warnings.push({
+                scope,
+                message: `${displayPathFor(scope, name)} links to a file that holds secrets, so it was skipped`,
+            });
+            return undefined;
+        }
         const bytes = await readFile(allowed.path);
         text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } catch {

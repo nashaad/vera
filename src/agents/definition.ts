@@ -3,7 +3,7 @@ import { basename } from "node:path";
 import { LEGACY_TIER_IDS } from "../config/model-assignments.ts";
 import { parseYaml } from "../yaml.ts";
 
-const MAX_AGENT_BYTES = 256 * 1024;
+export const MAX_AGENT_BYTES = 256 * 1024;
 const MAX_DESCRIPTION_CHARACTERS = 1024;
 
 export const AGENT_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

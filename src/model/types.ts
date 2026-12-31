@@ -51,6 +51,10 @@ export interface UserMessage {
     readonly role: "user";
     readonly content: readonly UserContent[];
     readonly internal?: boolean;
+    /**
+     * The user's own words the approval classifier reads for this message.
+     * On a message another agent wrote, these are the words the user gave that agent, or empty when there are none.
+     */
     readonly approvalUserText?: string;
     readonly contextSource?: "session_start" | HookContextPhase;
     /** The extension whose hook added this context, when one is known. */

@@ -1,19 +1,19 @@
-// Keeps the values in a Vera home's machine/env and auth.json out of tool results,
-// and keeps the file tools away from those two files.
+// Keeps the values in a Vera home's machine/env, auth.json and MCP logins out of tool
+// results, and keeps the file tools away from those files.
 import { readFileSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
 
 import type { ToolPresentation } from "../model/types.ts";
 import { ripgrepExclusion } from "./search-folders.ts";
 import { selectedVeraHome, veraMachineDirectoryIn } from "../profile-paths.ts";
-import { knownHomes, resolvedPath } from "../secret-files.ts";
+import { knownHomes, mcpLoginsPathIn, resolvedPath } from "../secret-files.ts";
 
 const MIN_SECRET_LENGTH = 8;
 const MIN_FRAGMENT_LENGTH = 4;
 
 const SECRET_NAME = /(?:^|_)(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIALS?|PAT|COOKIE|DSN)$|APIKEY$/i;
 const AUTH_SECRET_FIELD = /token|secret|password|key|access|refresh|cookie/i;
-const AUTH_PLAIN_FIELD = /(?:id|_at|At|expires\w*|Expires\w*|expiry|type|url|endpoint)$/;
+const AUTH_PLAIN_FIELD = /(?:id|_at|At|expires\w*|Expires\w*|expiry|type|url|[eE]ndpoint)$/;
 
 interface SecretSource {
     stamp: string | undefined;
@@ -24,6 +24,7 @@ interface HomeSecrets {
     readonly names: Map<string, string>;
     readonly env: SecretSource;
     readonly auth: SecretSource;
+    readonly mcpLogins: SecretSource;
     longestFirst: readonly (readonly [value: string, name: string])[];
 }
 
@@ -72,18 +73,19 @@ function redactStrings(value: unknown): unknown {
     return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, redactStrings(entry)]));
 }
 
-// Cheap when nothing changed: one stat for each of the two files.
+// Cheap when nothing changed: one stat for each file.
 export function loadSecrets(): HomeSecrets {
     const home = selectedVeraHome();
     let secrets = homes.get(home);
     if (secrets === undefined) {
-        secrets = { names: new Map(), env: { stamp: undefined }, auth: { stamp: undefined }, longestFirst: [] };
+        secrets = { names: new Map(), env: { stamp: undefined }, auth: { stamp: undefined }, mcpLogins: { stamp: undefined }, longestFirst: [] };
         homes.set(home, secrets);
     }
     const before = secrets.names.size;
     const machine = veraMachineDirectoryIn(home);
     readIfChanged(join(machine, "env"), secrets.env, (text) => addEnvSecrets(text, secrets.names));
     readIfChanged(join(machine, "auth.json"), secrets.auth, (text) => addAuthSecrets(JSON.parse(text), secrets.names));
+    readIfChanged(mcpLoginsPathIn(machine), secrets.mcpLogins, (text) => addAuthSecrets(JSON.parse(text), secrets.names));
     if (secrets.names.size !== before) {
         secrets.longestFirst = [...secrets.names].sort(([left], [right]) => right.length - left.length);
     }
@@ -167,9 +169,12 @@ export function secretSearchGlobs(searched: string): SecretSearchGlobs {
         if (isBelow(searched, join(machine, "auth.json"))) {
             anchored.push(`${ripgrepExclusion(searched, join(machine, "auth.json"))}*`);
         }
+        if (isBelow(searched, mcpLoginsPathIn(machine))) {
+            anchored.push(`${ripgrepExclusion(searched, mcpLoginsPathIn(machine))}*`);
+        }
     }
     return {
-        globs: ["!**/.vera*/machine/env", "!**/.vera*/machine/auth.json*", ...anchored],
+        globs: ["!**/.vera*/machine/env", "!**/.vera*/machine/auth.json*", "!**/vera.mcp/tokens.json*", ...anchored],
         anchored: anchored.length > 0,
     };
 }

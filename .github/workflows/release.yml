@@ -37,6 +37,9 @@ jobs:
   validate-request:
     name: Confirm release intent
     runs-on: ubuntu-24.04
+    # Every later job builds this commit. A tag can be moved while the run is going.
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
 
     steps:
       - name: Explain and validate selected operation
@@ -110,6 +113,10 @@ jobs:
             exit 1
           }
 
+      - name: Name the validated commit
+        id: source
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -134,7 +141,7 @@ jobs:
       - name: Check out tagged source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: refs/tags/v${{ inputs.version }}
+          ref: ${{ needs.validate-request.outputs.commit }}
           fetch-depth: 0
 
       - name: Set up Bun
@@ -176,7 +183,7 @@ jobs:
 
   platform-smoke:
     name: Smoke test npm package on ${{ matrix.platform }}/${{ matrix.arch }}
-    needs: build-package
+    needs: [validate-request, build-package]
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -199,7 +206,7 @@ jobs:
       - name: Check out tagged source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: refs/tags/v${{ inputs.version }}
+          ref: ${{ needs.validate-request.outputs.commit }}
           fetch-depth: 1
 
       - name: Set up portable Bun for Linux x64
@@ -269,7 +276,7 @@ jobs:
       - name: Check out tagged source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: refs/tags/v${{ inputs.version }}
+          ref: ${{ needs.validate-request.outputs.commit }}
           fetch-depth: 1
 
       - name: Set up portable Bun for Linux x64
@@ -381,7 +388,7 @@ jobs:
       - name: Check out tagged source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: refs/tags/v${{ inputs.version }}
+          ref: ${{ needs.validate-request.outputs.commit }}
           fetch-depth: 1
 
       - name: Pack in a Bun container, install and run in Debian without Bun
@@ -390,7 +397,7 @@ jobs:
   github-release:
     name: Draft GitHub release with tarballs
     if: inputs.release_mode == 'publish-public'
-    needs: [release-tarballs, linux-release-smoke]
+    needs: [validate-request, release-tarballs, linux-release-smoke]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -399,7 +406,7 @@ jobs:
       - name: Check out tagged source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: refs/tags/v${{ inputs.version }}
+          ref: ${{ needs.validate-request.outputs.commit }}
           fetch-depth: 0
 
       - name: Download release tarballs
@@ -436,14 +443,14 @@ jobs:
 
   container-smoke:
     name: Smoke test curl installer and faux model
-    needs: build-package
+    needs: [validate-request, build-package]
     runs-on: ubuntu-24.04
 
     steps:
       - name: Check out tagged source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: refs/tags/v${{ inputs.version }}
+          ref: ${{ needs.validate-request.outputs.commit }}
           fetch-depth: 1
 
       - name: Download npm tarball

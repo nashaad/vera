@@ -1,6 +1,8 @@
 import { lstat, readlink } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 
+import { namesNetworkShare } from "./windows-paths.ts";
+
 const MAX_SYMLINKS = 40;
 
 // Walks the path the way the kernel opens it. `realpath` is not used because
@@ -8,7 +10,7 @@ const MAX_SYMLINKS = 40;
 export async function resolveRealTarget(
     requestedPath: string,
 ): Promise<string | undefined> {
-    if (!isAbsolute(requestedPath)) {
+    if (!isAbsolute(requestedPath) || namesNetworkShare(requestedPath)) {
         return undefined;
     }
     const pending = requestedPath.split(sep).reverse();

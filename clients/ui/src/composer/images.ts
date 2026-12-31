@@ -38,6 +38,11 @@ export function imageState(image: ComposerImage, replies: readonly ImageReply[])
         : { kind: "rejected", error: reply.error };
 }
 
+export function attachedId(image: ComposerImage, replies: readonly ImageReply[]): string | undefined {
+    const state = imageState(image, replies);
+    return state.kind === "attached" ? state.attachmentId : undefined;
+}
+
 export function nextImageNumber(images: readonly ComposerImage[]): number {
     return (images.at(-1)?.number ?? 0) + 1;
 }

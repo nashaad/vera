@@ -17,6 +17,7 @@ import type {
     TimelineBoundary,
     TimelineCommand,
     TimelineReplyUpdate,
+    SessionFolderCommand,
     UpdateSessionNameCommand,
 } from "./protocol.ts";
 
@@ -43,6 +44,12 @@ export interface OwnedSessionNameCommand {
     readonly command: UpdateSessionNameCommand;
 }
 
+export interface OwnedSessionFolderCommand {
+    readonly type: "owned_session_folder_command";
+    readonly ownerId: string;
+    readonly command: SessionFolderCommand;
+}
+
 export interface OwnedOneshotCommand {
     readonly type: "owned_oneshot_command";
     readonly ownerId: string;
@@ -53,6 +60,7 @@ export type EngineCommand =
     | (ClientCommand & { readonly toolOwner?: string })
     | OwnedTimelineCommand
     | OwnedSessionNameCommand
+    | OwnedSessionFolderCommand
     | OwnedOneshotCommand
     | TimelineOwnerDetachedCommand
     | TriggerDeliveryTurnCommand;
