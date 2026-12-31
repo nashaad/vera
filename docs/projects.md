@@ -594,9 +594,10 @@ failed reload keeps them. A reload requested during another runs once after
 it. Collapsing the Projects group drops it to the first 50 projects; the
 pinned rows stay, and a reload cancelled by the collapse runs when the group
 opens again. The
-most recently updated project starts expanded. An expanded project shows up to
-25 thread rows, and `Show more` adds 25. Project pins persist; expansion and
-the thread page size last for the window run.
+first time, the most recently updated project starts expanded. An expanded
+project shows up to 25 thread rows, and `Show more` adds 25. Project pins,
+expanded projects and whether the Projects group is closed persist; the thread
+page size lasts for the window run.
 
 A project row shows the project icon at the left edge, then the title, status,
 time, an expand caret and a Pin or Unpin button. The time sits in the same
