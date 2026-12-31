@@ -191,10 +191,28 @@ export function cycleLiveSession(rt: TuiRuntime, direction: 1 | -1): void {
     });
 }
 
+// One list read at a time per client. Changes that arrive meanwhile share one more.
+const rosterReads = new WeakMap<TuiRuntime, { again: boolean }>();
+
 export function refreshWorkspaceSidebarRoster(rt: TuiRuntime): void {
     if (rt.dependencies.listAgents === undefined) return;
+    const running = rosterReads.get(rt);
+    if (running !== undefined) {
+        running.again = true;
+        return;
+    }
+    const read = { again: false };
+    rosterReads.set(rt, read);
+    void readWorkspaceSidebarRoster(rt).finally(() => {
+        rosterReads.delete(rt);
+        if (read.again && !rt.shuttingDown) refreshWorkspaceSidebarRoster(rt);
+    });
+}
+
+async function readWorkspaceSidebarRoster(rt: TuiRuntime): Promise<void> {
     const generation = rt.clientGeneration;
-    void listAgentPageForTui(rt).then((page) => {
+    try {
+        const page = await listAgentPageForTui(rt);
         if (rt.shuttingDown || generation !== rt.clientGeneration) return;
         const open = rt.workspaceSidebar;
         if (open === undefined) return;
@@ -207,8 +225,9 @@ export function refreshWorkspaceSidebarRoster(rt: TuiRuntime): void {
             ? listed
             : applyWorkspaceWorkIndex(listed, rt.workIndex);
         renderState(rt);
-    }).catch(() => {
-    });
+    } catch {
+        // The sidebar keeps the rows it has until the next change.
+    }
 }
 
 export function applyWorkspaceRail(rt: TuiRuntime): void {
