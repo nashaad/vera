@@ -206,6 +206,8 @@ export const PROMPT_QUEUE_WITHDRAW_CORRELATED = "prompt-queue.withdraw-correlate
 export const HOST_CAPABILITY_AGENT_OVERVIEW = "agent.overview.v1";
 // A host without this closes the attachment on a folder command.
 export const HOST_CAPABILITY_SESSION_FOLDERS = "session.folders.v1";
+// Mirrors HOST_CAPABILITY_AGENT_IMAGE_READ.
+export const HOST_CAPABILITY_IMAGE_READ = "agent.image-read.v1";
 
 export const MAX_WITHDRAWAL_EVENTS = 8;
 

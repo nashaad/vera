@@ -253,6 +253,9 @@ export function reduceWatch(state: SessionWatch, message: SessionMessage): Sessi
             return prependPage(state, entriesToBlocks(message.entries, `p${state.olderBefore ?? ""}:`), message.page);
         case "history_page_failed":
             return { ...state, loadingOlder: false };
+        case "image_attachment":
+        case "image_attachment_read_failed":
+            return state;
         case "session_title":
             return { ...state, title: message.title };
         case "session_show":

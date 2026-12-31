@@ -1,3 +1,4 @@
+import { ImageReadRequests, type ImageAttachmentBytes } from "./image-read-requests.ts";
 import { HOST_CAPABILITY_CLIENT_TOOLS } from "./capabilities.ts";
 import type { ProvidedClientTool } from "./client-tool-wire.ts";
 import { randomUUID } from "node:crypto";
@@ -33,6 +34,7 @@ import {
     HOST_CAPABILITY_AGENT_ATTACH_RESUME,
     HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT,
     HOST_CAPABILITY_AGENT_HISTORY_PAGING,
+    HOST_CAPABILITY_AGENT_IMAGE_READ,
     parseHostCapabilities,
 } from "./capabilities.ts";
 import {
@@ -110,6 +112,14 @@ export interface AttachedAgentClient {
         before: string,
         signal?: AbortSignal,
     ): Promise<HistoryPageResponse>;
+    /**
+     * Bytes of an image attached to this session. Rejects with `ImageReadRequestError`.
+     * Check `supportsHostCapability("agent.image-read.v1")` first.
+     */
+    readImageAttachment(
+        attachmentId: string,
+        signal?: AbortSignal,
+    ): Promise<ImageAttachmentBytes>;
     /** The attached agent's own live background command count, read from the process that serves it. */
     readBackgroundCommandCount(signal?: AbortSignal): Promise<number>;
     listExtensionCommands(): Promise<readonly ExtensionCommandDescriptor[]>;
@@ -373,6 +383,7 @@ function createAttachedClient(
     let pendingHistoryPage: PendingHistoryPage | undefined;
     let nextBackgroundCommandCountRequestId = 1;
     const backgroundCommandCounts = new Map<string, PendingBackgroundCommandCount>();
+    const imageReads = new ImageReadRequests();
     const promptAdmissions = new Map<string, {
         readonly resolve: () => void;
         readonly reject: (error: Error) => void;
@@ -398,6 +409,7 @@ function createAttachedClient(
         failExtensionRequests(error);
         failHistoryPage(error);
         failBackgroundCommandCounts(error);
+        imageReads.failAll(error);
         rejectDetached?.(error);
         rejectReleased?.(error);
     });
@@ -552,6 +564,21 @@ function createAttachedClient(
                 });
             });
         },
+        readImageAttachment(attachmentId, signal): Promise<ImageAttachmentBytes> {
+            if (!negotiatedCapabilities.includes(HOST_CAPABILITY_AGENT_IMAGE_READ)) {
+                return Promise.reject(new Error("Host connection does not support image reads"));
+            }
+            if (isClosed || connection.closed || isDetaching) {
+                return Promise.reject(new Error("Agent attachment is closed"));
+            }
+            resumeReading?.();
+            resumeReading = undefined;
+            return imageReads.start((requestId) => connection.send({
+                type: "read_image_attachment",
+                request_id: requestId,
+                attachment_id: attachmentId,
+            }), signal);
+        },
         readBackgroundCommandCount(signal): Promise<number> {
             if (!negotiatedCapabilities.includes(
                 HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT,
@@ -640,6 +667,7 @@ function createAttachedClient(
             isDetaching = true;
             failHistoryPage(new DOMException("Agent attachment is released", "AbortError"));
             failBackgroundCommandCounts(new DOMException("Agent attachment is released", "AbortError"));
+            imageReads.failAll(new DOMException("Agent attachment is released", "AbortError"));
             resumeReading?.();
             resumeReading = undefined;
             releasePromise = connection.send({
@@ -658,6 +686,7 @@ function createAttachedClient(
             isDetaching = true;
             failHistoryPage(new DOMException("Agent attachment is detached", "AbortError"));
             failBackgroundCommandCounts(new DOMException("Agent attachment is detached", "AbortError"));
+            imageReads.failAll(new DOMException("Agent attachment is detached", "AbortError"));
             resumeReading?.();
             resumeReading = undefined;
             detachPromise = connection.send({ type: "detach" }).then(
@@ -681,6 +710,7 @@ function createAttachedClient(
                     && extensionRequests.size === 0
                     && promptAdmissions.size === 0
                     && backgroundCommandCounts.size === 0
+                    && imageReads.size === 0
                     && pendingUpdateCount >= maxPendingUpdates
                 ) {
                     await new Promise<void>((resolve) => resumeReading = resolve);
@@ -715,6 +745,7 @@ function createAttachedClient(
                         failExtensionRequests(releaseError);
                         failHistoryPage(releaseError);
                         failBackgroundCommandCounts(releaseError);
+                        imageReads.failAll(releaseError);
                         updates.fail(releaseError, { discardBuffered: true });
                         connection.close();
                         rejectReleased?.(releaseError);
@@ -762,6 +793,9 @@ function createAttachedClient(
                     continue;
                 }
                 if (receiveHistoryPage(value)) {
+                    continue;
+                }
+                if (imageReads.receive(value)) {
                     continue;
                 }
                 if (receiveBackgroundCommandCount(value)) {
@@ -869,6 +903,7 @@ function createAttachedClient(
         failExtensionRequests(error);
         failHistoryPage(error);
         failBackgroundCommandCounts(error);
+        imageReads.failAll(error);
         rejectDetached?.(error);
         rejectReleased?.(error);
         connection.close();

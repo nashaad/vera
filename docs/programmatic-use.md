@@ -181,6 +181,21 @@ signatures and encrypted reasoning are not included.
 Clients should skip unrecognized history entry kinds and reject malformed
 entries whose kind they know.
 
+Read the bytes of an image attached to the conversation with a
+`read_image_attachment` request. `attachment_id` is the `id` of an attachment in
+a prompt, a history entry or an `image_attached` reply:
+
+```text
+{"type":"read_image_attachment","request_id":"image-1","attachment_id":"<id>"}
+```
+
+The reply is an `image_attachment` message with the same `request_id`, the
+`attachment_id`, a `media_type` and the file in `data_base64`. Otherwise it is
+`image_attachment_read_failed` with a `reason`: `not_found` (this conversation
+has no such attachment), `missing_file`, `too_large`, `unavailable`, or `busy`.
+Four reads can be open at once. The request needs the `agent.image-read.v1`
+capability.
+
 Ask how many background commands the attached conversation is running with a
 `read_background_command_count` request:
 

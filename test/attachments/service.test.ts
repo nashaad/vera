@@ -7,9 +7,11 @@ import {
     hydrateImageAttachments,
     ImageAttachmentService,
     OMITTED_IMAGE_TEXT,
+    readSessionImage,
     sessionAttachmentSource,
 } from "../../src/attachments/service.ts";
 import type { InspectedImage } from "../../src/attachments/image.ts";
+import { createSessionBranch } from "../../src/store/session-branch.ts";
 import { SessionStore } from "../../src/store/session-store.ts";
 
 const directories: string[] = [];
@@ -41,6 +43,39 @@ test("image attachment service stores bytes before durable metadata", async () =
         join(`${session.path}.attachments`, attached.id),
     ))).toEqual([1, 2, 3]);
     expect(attached.name).toBe("screenshot.png");
+});
+
+test("a session image is read back, also from a fork", async () => {
+    const root = await temporaryDirectory();
+    const session = await SessionStore.create(join(root, "session.jsonl"), {
+        sessionId: "session-1",
+        cwd: root,
+    });
+    const service = new ImageAttachmentService(
+        session,
+        limits,
+        async () => ({ mediaType: "image/png", width: 2, height: 3 }),
+    );
+    const attached = await service.attach(Uint8Array.from([1, 2, 3]), "a.png");
+    await session.appendMessage({
+        role: "user",
+        content: [{ type: "image_attachment", attachmentId: attached.id }],
+    });
+    const fork = await createSessionBranch({
+        source: session,
+        destinationPath: join(root, "fork.jsonl"),
+        sessionId: "fork",
+        position: "at",
+    });
+
+    for (const store of [session, fork.store]) {
+        const read = await readSessionImage(store, attached.id);
+        expect(read.kind).toBe("image");
+        if (read.kind === "image") expect(Array.from(read.data)).toEqual([1, 2, 3]);
+    }
+    expect(await readSessionImage(session, attached.id, 2)).toEqual({ kind: "too_large" });
+    await writeFile(join(`${session.path}.attachments`, attached.id), "replaced");
+    expect(await readSessionImage(session, attached.id)).toEqual({ kind: "unavailable" });
 });
 
 test("image attachment service owns a selected regular file", async () => {

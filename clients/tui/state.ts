@@ -135,6 +135,8 @@ export interface TuiTextTranscriptEntry {
     // Rows derived from a session's import facts; rebuilt, never stored.
     readonly importRow?: true;
     readonly attachments?: readonly string[];
+    // Parallel to attachments.
+    readonly attachmentIds?: readonly string[];
     readonly header?: string;
     readonly tool?: string;
     readonly active?: boolean;
@@ -3504,7 +3506,9 @@ function userEntry(
     return {
         kind: "user",
         text,
-        ...(labels.length === 0 ? {} : { attachments: labels }),
+        ...(labels.length === 0
+            ? {}
+            : { attachments: labels, attachmentIds: (attachments ?? []).map((item) => item.id) }),
         ...(dimmedPrefix === undefined || dimmedPrefix <= 0
             ? {}
             : { dimmedPrefix }),

@@ -140,6 +140,11 @@ export function createTuiUserEntry(
     return band;
 }
 
+/** The column inside the band, where image thumbnails are appended. */
+export function tuiUserEntryBody(node: BoxRenderable): BoxRenderable | undefined {
+    return themeParts.get(node)?.grounds[1];
+}
+
 export function markTuiUserEntry(node: BoxRenderable): boolean {
     const parts = themeParts.get(node);
     if (parts === undefined) return false;
