@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
+import { ImagesProvider } from "../images/ImagesContext.tsx";
 import { FIND_SHORTCUT } from "../commands/keys.ts";
 import { showTarget } from "../commands/show-target.ts";
 import { Composer } from "../composer/Composer.tsx";
@@ -85,7 +86,7 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
     }, [run]);
     // Only the primary session opens page tabs for live notices.
     const noticePage = useNoticePage();
-    const { watch, loadOlder, loadAround, send, ended: closedByHost, reattach, start } = useSessionWatch(bridge, agentId, connected, pane, onShow, primary ? noticePage : undefined);
+    const { watch, images, loadOlder, loadAround, send, ended: closedByHost, reattach, start } = useSessionWatch(bridge, agentId, connected, pane, onShow, primary ? noticePage : undefined);
     const agentStart = useStartAgent(bridge, agentId, watch.phase === "attached", send, pane);
     const helpRefused = agentStart.name === HELP_AGENT ? agentStart.refused : undefined;
     // The host ended this session's watch while it moved; open it again and read the row's new folder.
@@ -288,39 +289,41 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
     );
 
     return (
-        <div className="session-page" data-pane={pane} data-center={center} hidden={!visible} onKeyDown={onKeyDown}>
-            <div className="session-body">
-                <TranscriptDrop agentId={agentId} enabled={transcriptDropEnabled(attachEnabled, connected, ended, false, watch.agentId === agentId)}>
-                    {body}
-                </TranscriptDrop>
-                {rail}
+        <ImagesProvider store={images} blocks={blocks} visible={visible}>
+            <div className="session-page" data-pane={pane} data-center={center} hidden={!visible} onKeyDown={onKeyDown}>
+                <div className="session-body">
+                    <TranscriptDrop agentId={agentId} enabled={transcriptDropEnabled(attachEnabled, connected, ended, false, watch.agentId === agentId)}>
+                        {body}
+                    </TranscriptDrop>
+                    {rail}
+                </div>
+                <MessageActionDialog actions={messageActions} busy={actionsBusy} />
+                {threadResolved
+                    ? <ThreadResolvedBar reopening={reopening} onReopen={() => void reopen()} />
+                    : null}
+                <div className="composer-wrap">
+                    <div data-discover-agent={agentId} />
+                    <Composer
+                        key={agentId}
+                        mode="session"
+                        bridge={bridge}
+                        agentId={agentId}
+                        contentId={contentId}
+                        pane={pane}
+                        primary={primary}
+                        watch={watch}
+                        send={send}
+                        folder={folder}
+                        chat={chat}
+                        onMoved={onMoved}
+                        onMoveRefused={onMoveRefused}
+                        agentStart={agentStart}
+                        onAttachEnabled={setAttachEnabled}
+                    />
+                    {discoverShown ? <p className="composer-discover-note">No scores or prices in the chat. Compare models in Discover.</p> : null}
+                </div>
             </div>
-            <MessageActionDialog actions={messageActions} busy={actionsBusy} />
-            {threadResolved
-                ? <ThreadResolvedBar reopening={reopening} onReopen={() => void reopen()} />
-                : null}
-            <div className="composer-wrap">
-                <div data-discover-agent={agentId} />
-                <Composer
-                    key={agentId}
-                    mode="session"
-                    bridge={bridge}
-                    agentId={agentId}
-                    contentId={contentId}
-                    pane={pane}
-                    primary={primary}
-                    watch={watch}
-                    send={send}
-                    folder={folder}
-                    chat={chat}
-                    onMoved={onMoved}
-                    onMoveRefused={onMoveRefused}
-                    agentStart={agentStart}
-                    onAttachEnabled={setAttachEnabled}
-                />
-                {discoverShown ? <p className="composer-discover-note">No scores or prices in the chat. Compare models in Discover.</p> : null}
-            </div>
-        </div>
+        </ImagesProvider>
     );
 }
 

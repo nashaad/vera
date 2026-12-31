@@ -15,6 +15,8 @@ import { useNoteInsert } from "./useNoteInsert.ts";
 import { ContextChips } from "./ContextChips.tsx";
 import { pathsOfFiles } from "./files.ts";
 import { ImageChips } from "./ImageChips.tsx";
+import { forgetDroppedImage } from "../images/droppedFiles.ts";
+import { ImagesProvider } from "../images/ImagesContext.tsx";
 import { PageCaptureChip } from "./PageCaptureChip.tsx";
 import { PaneContextChips } from "./PaneContextChips.tsx";
 import { appendPaneContexts, usePaneOffers, type PaneTextContext } from "./usePaneOffers.ts";
@@ -233,6 +235,7 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
         if (owner !== undefined) transferOwner(owner);
         setText("");
         setContextItems([]);
+        for (const image of imageRef.current) forgetDroppedImage(image.path);
         imageRef.current = [];
         capturesRef.current = [];
         setImages([]);
@@ -314,12 +317,16 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
         label: `Image ${image.number}`,
         name: image.name,
         attaching: false,
+        image: { path: image.path },
     })), ...fileChips];
 
     return (
         <div className="composer-inner">
             <PaneContextChips items={contextItems} onRemove={(id) => setContextItems((items) => items.filter((item) => item.id !== id))} />
-            <ImageChips chips={chips} onRemove={(path) => { removeFile(path); imageRef.current = imageRef.current.filter((image) => image.path !== path); setImages(imageRef.current); }} />
+            {/* No session yet, so the large view shows only the images in the box. */}
+            <ImagesProvider>
+                <ImageChips chips={chips} onRemove={(path) => { removeFile(path); imageRef.current = imageRef.current.filter((image) => image.path !== path); setImages(imageRef.current); }} />
+            </ImagesProvider>
             {captures.length === 0 ? null : <div className="context-chips attached">
                 {captures.map((capture) => {
                     const image = images.find((item) => item.path === capture.path);

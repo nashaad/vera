@@ -295,3 +295,47 @@ test("@core held queue withdrawal takes priority over sent-prompt recall", async
         expect(input.value).toBe("Hoist the sail");
     });
 });
+
+test("@core Escape and arrows in the large image view never reach the session", async () => {
+    const previousDecoder = Object.getOwnPropertyDescriptor(globalThis, "createImageBitmap");
+    Object.defineProperty(globalThis, "createImageBitmap", { configurable: true, writable: true, value: async () => ({ width: 8, height: 8, close: () => {} }) });
+    try {
+        await fixture(async (f) => {
+            const canvas = f.window.HTMLCanvasElement.prototype as unknown as { getContext: () => object; toDataURL: () => string };
+            canvas.getContext = () => ({ drawImage: () => {} });
+            canvas.toDataURL = () => "data:image/webp;base64,AA";
+            const { input, tab } = await openSession(f, "crow-a", "main");
+            await f.frame("main", "crow-a", { type: "attached", capabilities: ["agent.image-read.v1"] });
+            await f.frame("main", "crow-a", { type: "history", status: "working", entries: [{ kind: "user", text: "Look", attachments: [{ id: "att-1" }, { id: "att-2" }] }] });
+            const reads = f.commands.filter((command) => command.type === "read_image_attachment") as unknown as { request_id: string; attachment_id: string }[];
+            expect(reads.map((read) => read.attachment_id)).toEqual(["att-1", "att-2"]);
+            for (const read of reads) {
+                await f.frame("main", "crow-a", { type: "image_attachment", request_id: read.request_id, attachment_id: read.attachment_id, media_type: "image/png", data_base64: "AA" });
+            }
+            const thumb = f.window.document.querySelector(`[data-live-content="${tab}"] .sent-image-card .image-thumb`) as unknown as HTMLElement;
+            await act(async () => { input.focus(); thumb.click(); });
+            const viewer = (): Element | null => f.window.document.querySelector(".image-viewer") as unknown as Element | null;
+            const press = async (type: "keydown" | "keyup", value: string): Promise<void> => {
+                await act(async () => {
+                    input.dispatchEvent(new f.window.KeyboardEvent(type, { key: value, bubbles: true, cancelable: true }) as unknown as Event);
+                });
+            };
+            expect(viewer()?.getAttribute("aria-label")).toBe("Image 1");
+            const interrupts = (): number => f.commands.filter((command) => command.type === "abort").length;
+            await press("keydown", "ArrowRight");
+            expect(viewer()?.getAttribute("aria-label")).toBe("Image 2");
+            await press("keydown", "ArrowLeft");
+            expect(viewer()?.getAttribute("aria-label")).toBe("Image 1");
+            await press("keydown", "Escape");
+            await press("keydown", "Escape");
+            await press("keyup", "Escape");
+            expect(viewer()).toBeNull();
+            expect(interrupts()).toBe(0);
+            await press("keydown", "Escape");
+            expect(interrupts()).toBe(1);
+        });
+    } finally {
+        if (previousDecoder === undefined) Reflect.deleteProperty(globalThis, "createImageBitmap");
+        else Object.defineProperty(globalThis, "createImageBitmap", previousDecoder);
+    }
+});

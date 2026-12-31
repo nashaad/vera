@@ -339,6 +339,7 @@ import { loadTuiActivityAnimationPreference, loadTuiAnimationLevelPreference, lo
 import { createTuiKeysCardView } from "./keys-card.ts";
 import { createTuiDiff, repaintTuiDiff } from "./diff.ts";
 import { createTuiUserEntry, repaintTuiUserEntry } from "./user-entry.ts";
+import { createMainComposerStrip, createSideComposerStrip, disposeImages } from "./main/images.ts";
 import { updateTuiToolHeader, updateTuiToolRow } from "./tool-row.ts";
 import { type ExtensionInvocation, type PoolChangeUndo, type TuiAgentCatalog, type TuiRuntime } from "./main/runtime.ts";
 import { applyTerminalTitle, fallbackSessionTitle, adoptFallbackSessionTitle, refreshTerminalTitle, toggleMainHeader, toggleSidebarHeader, readStandingNudgeRules, adoptStandingNudgesState, isSearchLanding, markSearchLanding, clearSearchLanding, refreshKeymap, coreHelpCommands, registeredPaletteEntries, workerFreeAction, createMarkdownStyle, clearSidebarEntryNodes, closeSidebarPane, composerSlotHeight, setSurfaceBottomInsets, setComposerMargin, positionCommandSuggestions, resizeComposer } from "./main/chrome.ts";
@@ -346,6 +347,7 @@ import { closeRetainedQueueRecalls, finishRetainedQueueRecall, isRetainingQueueR
 import { openExtensionAgent, focusedAgentClient, isCurrentExtensionComposeTarget, focusedAgentState, modelSettingsForAgent, modelSettingsForOpenPicker, dialPool, committedDialPair, openDials, openAgentPicker, describeAgentRow, selectAgent, requestAgentCatalog, stopAutoModeAnimation, startAutoModeAnimation, closeDials, closeTransientOverlaysForUiRequest, commitDials, setSidebarFocused, focusedUiRequest, focusedAbortRequested, focusedAgentCanAbort, abortFocusedAgent, releaseFocusedQueuedPrompts, hostOwnsPromptQueue, visibleMentions } from "./main/agents-dials.ts";
 import { hostedAgentAddressing, sidebarTranscriptWidth, mainTranscriptWidth, rememberOpenPaneGroup, forgetPersistedAgentPane, createTuiEntryNode, renderSidebarAgent, repaintSidebarForTheme, handleSidebarAgentUpdate, sidebarTheme } from "./main/sidebar-pane.ts";
 import { applyTranscriptScroll, handleKeypress } from "./main/keypress.ts";
+import { handleImageViewerPaste } from "./main/image-viewer.ts";
 import { guardInput } from "./main/input-guard.ts";
 import { pressKey, rowPointer, requestAgentSettings, retryMissingAgentSettings, isSettingsRetryTrigger, requestSessionSettings, restorePersistedAgentPane, diagnosticsSnapshot, renderDiagnostics, abortProviderHealthCheck, paintDiagnosticsDialog, startProviderHealthCheck, noticeRepeatedModelFailure, writeFailureReportFile } from "./main/diagnostics-ops.ts";
 import { submitPrompt } from "./main/submit-prompt.ts";
@@ -2501,7 +2503,8 @@ export async function startTui(
             applySideComposerTheme(draft);
         },
     });
-    rt.sidebar.setMainComposer(rt.composerBox, [rt.heldAddressText, rt.agentNoticeText]);
+    rt.sidebar.setMainComposer(rt.composerBox, [rt.heldAddressText, rt.agentNoticeText, createMainComposerStrip(rt)]);
+    rt.sidebar.setComposerImages?.(createSideComposerStrip(rt));
 
     /** Keep a side agent's running pair while accepting the main host's fresh global shortlist. */
 
@@ -2870,6 +2873,7 @@ export async function startTui(
         rt.pendingExtensionSettings.clear();
         rt.sidebar.setComposer(undefined);
         disposeComposerContexts(rt);
+        disposeImages(rt);
         const attachedSidebars = rt.hostedSidebar.releaseAll();
         for (const attached of attachedSidebars) attached.prepareForShutdown();
         void rt.clientExtensionHost.close()
@@ -3035,6 +3039,7 @@ export async function startTui(
             renderStatus(rt);
         }
         rt.lastIdleEscapeAt = undefined;
+        if (handleImageViewerPaste(rt, event)) return;
         const uiRequest = focusedUiRequest(rt);
         const pasted = (): string =>
             stripAnsiSequences(decodePasteBytes(event.bytes));

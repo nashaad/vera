@@ -66,6 +66,20 @@ and in a side pane.
 If a client falls behind, Vera can skip an intermediate transcript refresh and
 show the newer history. Recovered unsent prompts remain available.
 
+## See attached images
+
+The terminal shows a small picture of each image waiting in a composer and of
+each image in a sent message, next to its name. Removing an image from the
+composer removes its picture. Click a picture to see it large over the
+transcript. Left and Right step through the images in the loaded transcript and
+then the ones waiting in the composer. Escape or a click closes the view. While
+it is open, other keys and paste do nothing except Ctrl+C, so nothing reaches
+the conversation. If Vera asks for an answer meanwhile, the view stays open and
+you can answer after closing it.
+
+Pictures use the terminal's image support where it has one and coloured blocks
+otherwise. If an image cannot be loaded, only its name is shown.
+
 ## Stop, park, or exit
 
 | Action | Result |

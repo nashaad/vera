@@ -73,7 +73,7 @@ function collect(hidesReasoning: () => boolean = () => false): { events: Desktop
 const ATTACH_AGENT_A = `${JSON.stringify({
     type: "attach",
     agent_id: "agent-a",
-    requested_capabilities: ["agent.history-paging.v1", "agent.overview.v1", "prompt-queue.withdraw-correlated.v1", "session.title.v1", "host.stop-wait.v1", "session.folders.v1"],
+    requested_capabilities: ["agent.history-paging.v1", "agent.image-read.v1", "agent.overview.v1", "prompt-queue.withdraw-correlated.v1", "session.title.v1", "host.stop-wait.v1", "session.folders.v1"],
 })}\n`;
 
 test("@core watch attaches with the history and stop-wait capabilities and emits each host line", async () => {
@@ -106,6 +106,7 @@ test("@core only the main pane and Chat tabs ask for screen opens, project sessi
     await until(() => events.length === 1);
     expect(JSON.parse(fake.received[0] ?? "{}").requested_capabilities).toEqual([
         "agent.history-paging.v1",
+        "agent.image-read.v1",
         "agent.overview.v1",
         "prompt-queue.withdraw-correlated.v1",
         "session.title.v1",
@@ -128,6 +129,22 @@ test("@core only the main pane and Chat tabs ask for screen opens, project sessi
     expect(JSON.parse(attachLine("agent-a", false, "subagent")).requested_capabilities).not.toContain("session.show-window.v1");
     expect(JSON.parse(attachLine("agent-a", false, "subagent")).requested_capabilities).not.toContain("projects.sessions.v1");
 });
+
+test("@core a line arriving in many chunks is emitted whole, with the lines around it", async () => {
+    const large = `${JSON.stringify({ type: "image_attachment", data_base64: "a".repeat(27 * 1024 * 1024) })}\n`;
+    const host = serve((socket) => {
+        socket.write(`${ATTACH_AGENT_A}${large.slice(0, 10)}`);
+        socket.write(large.slice(10));
+        socket.write('{"type":"status"}\n');
+    });
+    const { events, pipe } = collect();
+    pipe.connect(host.path);
+    pipe.watch("agent-a");
+
+    await until(() => events.length === 3);
+    expect(events.map((event) => event.type === "session_frame" ? event.text.length : 0))
+        .toEqual([ATTACH_AGENT_A.length, large.length, '{"type":"status"}\n'.length]);
+}, 10_000);
 
 test("@core a host restart notice reaches the page as a session frame before the watch closes", async () => {
     const notice = `${JSON.stringify({ type: "host_restarting", build_id: "build-2" })}\n`;
@@ -236,7 +253,7 @@ test("a replaced watch emits nothing from its old socket", async () => {
     pipe.watch("agent-b");
     await until(() => fake.received.length === 2);
     expect(fake.received[1]).toBe(
-        `${JSON.stringify({ type: "attach", agent_id: "agent-b", requested_capabilities: ["agent.history-paging.v1", "agent.overview.v1", "prompt-queue.withdraw-correlated.v1", "session.title.v1", "host.stop-wait.v1", "session.folders.v1"] })}\n`,
+        `${JSON.stringify({ type: "attach", agent_id: "agent-b", requested_capabilities: ["agent.history-paging.v1", "agent.image-read.v1", "agent.overview.v1", "prompt-queue.withdraw-correlated.v1", "session.title.v1", "host.stop-wait.v1", "session.folders.v1"] })}\n`,
     );
     fake.sockets[0]?.write(`${JSON.stringify({ type: "stale" })}\n`);
     await settle();
@@ -259,11 +276,11 @@ test("@core a watch asks for reasoning progress only while reasoning is hidden",
     pipe.connect(fake.path);
     pipe.watch("agent-a");
     await until(() => fake.received.length === 1);
-    expect(capabilitiesOf(fake.received[0])).toEqual(["agent.history-paging.v1", "agent.overview.v1", "prompt-queue.withdraw-correlated.v1", "session.title.v1", "host.stop-wait.v1", "session.folders.v1", "agent.reasoning-progress.v1"]);
+    expect(capabilitiesOf(fake.received[0])).toEqual(["agent.history-paging.v1", "agent.image-read.v1", "agent.overview.v1", "prompt-queue.withdraw-correlated.v1", "session.title.v1", "host.stop-wait.v1", "session.folders.v1", "agent.reasoning-progress.v1"]);
     hidden = false;
     pipe.watch("agent-a");
     await until(() => fake.received.length === 2);
-    expect(capabilitiesOf(fake.received[1])).toEqual(["agent.history-paging.v1", "agent.overview.v1", "prompt-queue.withdraw-correlated.v1", "session.title.v1", "host.stop-wait.v1", "session.folders.v1"]);
+    expect(capabilitiesOf(fake.received[1])).toEqual(["agent.history-paging.v1", "agent.image-read.v1", "agent.overview.v1", "prompt-queue.withdraw-correlated.v1", "session.title.v1", "host.stop-wait.v1", "session.folders.v1"]);
 });
 
 test("@core a redirected watch reads the reasoning choice again when it attaches", async () => {
@@ -280,7 +297,7 @@ test("@core a redirected watch reads the reasoning choice again when it attaches
     pipe.watch("agent-a");
     await until(() => target.received.length === 1);
     expect(capabilitiesOf(origin.received[0])).toContain("agent.reasoning-progress.v1");
-    expect(capabilitiesOf(target.received[0])).toEqual(["agent.history-paging.v1", "agent.overview.v1", "prompt-queue.withdraw-correlated.v1", "session.title.v1", "host.stop-wait.v1", "session.folders.v1"]);
+    expect(capabilitiesOf(target.received[0])).toEqual(["agent.history-paging.v1", "agent.image-read.v1", "agent.overview.v1", "prompt-queue.withdraw-correlated.v1", "session.title.v1", "host.stop-wait.v1", "session.folders.v1"]);
 });
 
 test("@core reattach opens the same agent again with the current choice and drops the old socket", async () => {

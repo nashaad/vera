@@ -77,6 +77,8 @@ export interface TuiSidebar {
     setComposerStatus(text: string): void;
     setComposer(composer: Renderable | undefined): void;
     setPicker(picker: Renderable | undefined): void;
+    /** Shown over the side composer while that composer is shown. */
+    setComposerImages?(images: Renderable): void;
     pickerBounds(): { x: number; y: number; width: number; height: number };
     /** `above` rows sit directly over the composer in the main column. */
     setMainComposer(composer: Renderable, above?: readonly Renderable[]): void;
@@ -259,6 +261,15 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
     });
     sidebarColumn.add(pickerHost);
     let mountedPicker: Renderable | undefined;
+    const composerImagesHost = new BoxRenderable(renderer, {
+        id: "sidebar-composer-images",
+        width: "100%",
+        flexShrink: 0,
+        paddingLeft: 1,
+        paddingRight: 1,
+        visible: false,
+    });
+    sidebarColumn.add(composerImagesHost);
     const composerHost = new BoxRenderable(renderer, {
         id: "sidebar-composer-host",
         width: "100%",
@@ -485,7 +496,11 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
             mountedComposer = composer;
             if (composer !== undefined) composerHost.add(composer);
             composerStatus.visible = composerHost.visible = composer !== undefined && mountedPicker === undefined;
+            composerImagesHost.visible = composerHost.visible;
             options.onLayoutChanged?.();
+        },
+        setComposerImages(images): void {
+            composerImagesHost.add(images);
         },
         setPicker(picker): void {
             if (mountedPicker === picker) return;
@@ -495,6 +510,7 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
             pickerHost.visible = picker !== undefined;
             panel.visible = picker === undefined;
             composerStatus.visible = composerHost.visible = mountedComposer !== undefined && picker === undefined;
+            composerImagesHost.visible = composerHost.visible;
             paintTabs();
             options.onLayoutChanged?.();
         },
