@@ -178,7 +178,7 @@ function fakeWindow(): FakeWindow {
     return window;
 }
 
-function harness(options: { onFailed?: (reason: string) => void; forwardShortcut?: (command: string, source: unknown) => void } = {}): { readonly window: FakeWindow; readonly panel: InstanceType<typeof ProjectPanelView> } {
+function harness(options: Partial<ConstructorParameters<typeof ProjectPanelView>[1]> = {}): { readonly window: FakeWindow; readonly panel: InstanceType<typeof ProjectPanelView> } {
     const window = fakeWindow();
     const panel = new ProjectPanelView(window as never, {
         preload: "/tmp/vera-panel-preload.cjs",
@@ -208,6 +208,21 @@ const validSnapshot = {
     },
 };
 
+// A page that commits in a view already inside the active window takes the keyboard from the window.
+test("@core panel view joins the window only after its page has loaded", () => {
+    createdViews.length = 0;
+    const { window, panel } = harness();
+    panel.open(bounds);
+    panel.setBounds({ x: 1, y: 2, width: 3, height: 4 });
+    const view = createdViews[0]!;
+    expect(window.contentView.children).toHaveLength(0);
+    expect(panel.isOpen).toBe(true);
+    view.webContents.emit("did-finish-load");
+    expect(window.contentView.children).toEqual([view]);
+    expect(view.bounds).toEqual({ x: 1, y: 2, width: 3, height: 4 });
+    panel.destroy();
+});
+
 test("@core panel view creates a sandboxed view with the preload and attaches it with bounds", () => {
     createdViews.length = 0;
     const { window, panel } = harness();
@@ -221,6 +236,7 @@ test("@core panel view creates a sandboxed view with the preload and attaches it
     expect(options.webPreferences.nodeIntegration).toBe(false);
     expect(options.webPreferences.sandbox).toBe(true);
     expect(view.webContents.loadCalls).toEqual([PAGE]);
+    view.webContents.emit("did-finish-load");
     expect(window.contentView.children).toContain(view);
     expect(panel.attachedView).toBe(true);
     expect(view.bounds).toEqual(bounds);
@@ -234,6 +250,7 @@ test("@core panel view moves bounds without reattaching and hides for overlays",
     const { window, panel } = harness();
     panel.open(bounds);
     const view = createdViews[0]!;
+    view.webContents.emit("did-finish-load");
     panel.setBounds({ x: 1, y: 2, width: 3, height: 4 });
     expect(view.bounds).toEqual({ x: 1, y: 2, width: 3, height: 4 });
     expect(window.contentView.children).toHaveLength(1);
@@ -249,6 +266,7 @@ test("@core panel view destroy detaches, closes the renderer and is safe to repe
     const { window, panel } = harness();
     panel.open(bounds);
     const view = createdViews[0]!;
+    view.webContents.emit("did-finish-load");
     panel.destroy();
     expect(window.contentView.children).toHaveLength(0);
     expect(view.webContents.isDestroyed()).toBe(true);
@@ -262,6 +280,7 @@ test("@core panel view destroys itself when its window closes", () => {
     const { window, panel } = harness();
     panel.open(bounds);
     const view = createdViews[0]!;
+    view.webContents.emit("did-finish-load");
     window.emit("closed");
     expect(view.webContents.isDestroyed()).toBe(true);
     expect(window.contentView.children).toHaveLength(0);
@@ -415,4 +434,37 @@ test("@core panel allow-list admits only files under its root", () => {
     expect(panelRequestAllowed("https://example.test/", ROOT)).toBe(false);
     expect(panelRequestAllowed("data:text/html,hi", ROOT)).toBe(false);
     expect(panelRequestAllowed("not a url", ROOT)).toBe(false);
+});
+
+test("@core panel view forwards Cmd/Ctrl+1..9, which the window's own page handles", () => {
+    createdViews.length = 0;
+    const forwarded: string[] = [];
+    const { panel } = harness({ forwardShortcut: (command) => forwarded.push(command) });
+    panel.open(bounds);
+    const key = createdViews[0]!.webContents.handlers.get("before-input-event")![0]!;
+    const mac = process.platform === "darwin";
+    const input = { type: "keyDown", code: "Digit3", alt: false, shift: false, control: !mac, meta: mac, isAutoRepeat: false };
+    key({ preventDefault() {} }, input);
+    expect(forwarded).toEqual(["go.session.3"]);
+    panel.destroy();
+});
+
+test("@core panel view reports focus and the primary modifier going down and up", () => {
+    createdViews.length = 0;
+    const held: boolean[] = [];
+    let focused = 0;
+    const { panel } = harness({ onPrimaryModifier: (down) => held.push(down), onFocus: () => focused++ });
+    panel.open(bounds);
+    const handlers = createdViews[0]!.webContents.handlers;
+    handlers.get("focus")![0]!();
+    expect(focused).toBe(1);
+    const key = handlers.get("before-input-event")![0]!;
+    const name = process.platform === "darwin" ? "Meta" : "Control";
+    const event = { prevented: false, preventDefault() { this.prevented = true; } };
+    key(event, { type: "keyDown", key: name, code: `${name}Left` });
+    key(event, { type: "keyUp", key: name, code: `${name}Left` });
+    key(event, { type: "keyDown", key: "Shift", code: "ShiftLeft" });
+    expect(held).toEqual([true, false]);
+    expect(event.prevented).toBe(false);
+    panel.destroy();
 });

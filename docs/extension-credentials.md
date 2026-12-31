@@ -104,8 +104,10 @@ Only the exact lowercase `{env:NAME}` form resolves. Malformed forms such as
 
 A plugin's MCP servers take literal `env` and `headers`. A server with
 `{env:NAME}` anywhere in its configuration is skipped, because the host would
-expand the reference from its own environment, and a server that declares
-OAuth fields is skipped. A literal credential warning can name a plugin MCP
+expand the reference from its own environment. An HTTP server can sign in with
+OAuth instead: declare `auth: "oauth"`, then use the plugin page or
+`/mcp-login`, and the token is kept under `machine/extension-data/vera.mcp/`
+rather than in the plugin. A literal credential warning can name a plugin MCP
 value, but replacing it in the plugin declaration with a reference skips the
-server. Put the server in the home `vera.mcp` configuration to use a
-reference.
+server. Put any other credential in the home `vera.mcp` configuration to keep
+the reference support described above.

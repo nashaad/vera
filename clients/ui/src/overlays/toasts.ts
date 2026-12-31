@@ -6,6 +6,8 @@ export interface Toast {
     readonly id: number;
     readonly text: string;
     readonly tone: ToastTone;
+    // What the toast is about, so a later one about the same thing takes its place.
+    readonly about?: string;
 }
 
 // Older toasts leave first when more than this many are showing.
@@ -22,10 +24,11 @@ function set(next: readonly Toast[]): void {
 }
 
 // A short note that something finished. Anything the person must act on belongs in the page instead.
-export function showToast(text: string, tone: ToastTone = "info"): number {
+export function showToast(text: string, tone: ToastTone = "info", about?: string): number {
     const id = nextId;
     nextId += 1;
-    set([...toasts, { id, text, tone }].slice(-TOAST_LIMIT));
+    const others = about === undefined ? toasts : toasts.filter((toast) => toast.about !== about);
+    set([...others, { id, text, tone, ...(about === undefined ? {} : { about }) }].slice(-TOAST_LIMIT));
     setTimeout(() => dismissToast(id), TOAST_MS);
     return id;
 }

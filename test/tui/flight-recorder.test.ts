@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createTuiFlightRecorder } from "../../clients/tui/flight-recorder.ts";
+import { createTuiFlightRecorder, serializeError, serializeErrorWithStack } from "../../clients/tui/flight-recorder.ts";
 
 const roots: string[] = [];
 
@@ -75,4 +75,18 @@ test("@core recorder shutdown flushes once and is idempotent", async () => {
     expect(entries.filter((entry) => entry.type === "client_exited")).toEqual([
         expect.objectContaining({ reason: "relaunch" }),
     ]);
+});
+
+test("only the stack-carrying serializer records frames, without the message and within a cap", () => {
+    const error = new Error("cargo manifest\n    at the secret cove");
+    error.stack = `Error: ${error.message}\n` + "    at haul (/ship/hold.ts:1:1)\n".repeat(1_000);
+
+    const { stack } = serializeErrorWithStack(error);
+
+    expect(stack).toStartWith("at haul (/ship/hold.ts:1:1)\n");
+    expect(stack).not.toContain("cargo");
+    expect(stack).not.toContain("secret cove");
+    expect(stack!.length).toBe(4_000);
+    expect(serializeError(error)).not.toHaveProperty("stack");
+    expect(serializeErrorWithStack("not an error")).not.toHaveProperty("stack");
 });

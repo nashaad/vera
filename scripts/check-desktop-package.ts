@@ -85,6 +85,7 @@ export function checkDesktopPackage(input: string): void {
             "model-assignments.cjs": { kind: "read", home: env.VERA_HOME },
             "extension-install.cjs": { kind: "install", packagePath: archive, staging: join(scratch, "staging") },
             "plugin-install.cjs": { kind: "preview", source: plugin("crow-success", "crow.unique") },
+            "mcp-login.cjs": { kind: "sign-out", server: "crow" },
             "extension-catalog.cjs": { kind: "list", url: "https://example.invalid/catalog", engine: "vera-gui@^1" },
             "update.cjs": { kind: "mode", home: env.VERA_HOME },
             "git.cjs": { kind: "state", folder: gitFolder },
@@ -101,6 +102,7 @@ export function checkDesktopPackage(input: string): void {
             if (task.file === "update.cjs" && (reply.kind !== "mode" || typeof reply.mode !== "string" || reply.problem !== undefined)) throw new Error(`Update mode failed: ${JSON.stringify(reply)}`);
             if (task.file === "git.cjs" && (reply.ok !== true || reply.kind !== "state" || !reply.state)) throw new Error(`Git state failed: ${JSON.stringify(reply)}`);
             if (task.file === "arc-assessment.cjs" && (reply.ok !== false || typeof reply.message !== "string")) throw new Error(`Assessment without a host: ${JSON.stringify(reply)}`);
+            if (task.file === "mcp-login.cjs" && (reply.ok !== false || reply.reason !== "No saved sign-in for crow.")) throw new Error(`Sign-out without a sign-in: ${JSON.stringify(reply)}`);
             if (task.file === "page-server-file-save.cjs" && (reply.ok !== false || typeof reply.reason !== "string")) throw new Error(`File save failed: ${JSON.stringify(reply)}`);
             console.log(`Checked ${task.file}`);
         }

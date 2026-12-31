@@ -1,0 +1,69 @@
+{
+  "id": "deepwiki",
+  "name": "DeepWiki",
+  "publisher": "Vera",
+  "tagline": "Understand any public GitHub repository without leaving the conversation",
+  "description": "DeepWiki answers questions from generated documentation for public GitHub repositories. Use it to learn a codebase, find where something is implemented, compare implementations, or prepare a reading path for a new contributor.",
+  "category": "Developer tools",
+  "version": "0.1.0",
+  "capabilities": [
+    "Read repository wikis",
+    "Ask codebase questions",
+    "List documentation topics"
+  ],
+  "app": {
+    "name": "DeepWiki",
+    "description": "DeepWiki's hosted MCP server for public GitHub repository documentation."
+  },
+  "mcp": [
+    {
+      "name": "deepwiki",
+      "transport": "Streamable HTTP",
+      "signIn": false
+    }
+  ],
+  "skills": [
+    {
+      "name": "deepwiki-repo-overview",
+      "description": "Explain what a GitHub repository does, its main modules and where to start reading."
+    },
+    {
+      "name": "deepwiki-codebase-question",
+      "description": "Answer a specific question about a repository from its DeepWiki documentation."
+    },
+    {
+      "name": "deepwiki-find-implementation",
+      "description": "Locate where a feature, symbol or behavior is implemented in a repository."
+    },
+    {
+      "name": "deepwiki-onboarding-guide",
+      "description": "Build an ordered reading path for someone new to a repository."
+    },
+    {
+      "name": "deepwiki-compare-repos",
+      "description": "Compare two repositories or implementations on one technical question."
+    },
+    {
+      "name": "deepwiki-investigate-error",
+      "description": "Investigate an error or stack trace against a repository's documentation."
+    }
+  ],
+  "prompts": [
+    {
+      "text": "Explain the architecture of [owner/repo]",
+      "accent": "#7ab8ff"
+    },
+    {
+      "text": "Where is [feature] implemented in [owner/repo]?",
+      "accent": "#6ee7b7"
+    },
+    {
+      "text": "Compare [owner/repo] and [owner/repo] on [topic]",
+      "accent": "#c9a7ff"
+    }
+  ],
+  "links": {
+    "website": "https://deepwiki.com"
+  },
+  "notice": "DeepWiki answers come from generated documentation for public GitHub repositories and can be incomplete or out of date. Treat them as a starting point and check the source when it matters."
+}

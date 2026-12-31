@@ -19,13 +19,15 @@ full-width title bar and no status bar.
   that hides the sidebar. Back and forward sit at the right of that row. Other
   platforms keep the system title bar.
 - The main area has its own header: the title of the current page on the left
-  and, at the right, a button that opens and closes the right pane. When the
+  and, at the right, a button that opens and closes the right pane. Both are
+  left out on a full page (see Full pages). When the
   sidebar is hidden, the header leaves room for the window controls and takes
   the button that shows the sidebar again, with back and forward beside it. The
   window is dragged from the sidebar's top row, the main header and the right
-  pane's top row.
-- The sidebar and the main area are separated by one soft line. Other regions
-  are set apart by surface shade.
+  pane's top row. While a project view is open, the project's icon in a rounded
+  tile and its name replace the page title in the main header.
+- The sidebar and the main area are separated by one soft line. The sidebar,
+  main header and right pane are set apart from the center by surface shade.
 - The sidebar's bottom row shows a small colored dot with the connection state
   and, when Host build is shown, the host build, at the right a button that
   toggles the panel when a view is placed there, and a gear that opens Settings. Hovering the state shows the host build, protocol version, host process id and
@@ -90,9 +92,13 @@ window.
   the shortcut that shows or hides the panel. The New note row opens Notes and
   starts a note; it is shown while Notes is available. The composer is described
   under Composer.
-- Search finds sessions by what was said in them and by their titles. The host
-  searches the messages, tool commands and file edits of every session, and the
-  window matches titles of the sessions it has listed. Each result shows the
+- Search finds sessions by what was said in them and by their titles. A search
+  of the messages, tool commands and file edits of every session runs in a
+  separate process that reads the session files in the Vera home and exits when
+  it has answered, so it does not wait on the host or delay it. A newer query
+  stops the older one from the same place: the Search page and Cmd+K do not stop
+  each other. A search that takes longer than a minute says it did not finish.
+  This conversation reads that session's own file, wherever it is. The window matches titles of the sessions it has listed. Each result shows the
   session's title, folder (`Chat` for a chat) and age, and under it the lines
   that matched, with the words you typed marked. Everything searches all sessions; This conversation
   searches only the session last open. A menu limits the search to one folder and
@@ -156,11 +162,14 @@ window.
 - Devices lists the machines this window can reach. Today that is only this
   machine, with the connection state and host build. Picking it shows the host's
   state, its home and the newest sessions on it.
-- A page an extension gives a pane has its own row under the page rows in the
-  sidebar, labelled with the page's label. Pages that set `"place": "library"`
-  (Artifacts and the Whiteboard) are on the Library page instead. The row focuses
-  a matching open tab, or opens a new tab using the page placement rules under
-  Browser. A new Artifacts page lists the artifacts of every session in the
+- A page with a pane that ships with Vera, such as Notes, has its own row under
+  the page rows in the sidebar, labelled with the page's label. A page from an
+  installed plugin is on the Library page and has a row only while you pin it:
+  use the pin button on its Library card, or Pin to sidebar under its Library
+  tab. Unpin it the same way, or right-click its row and pick Unpin from
+  Sidebar. Pages that set `"place": "library"` (Artifacts and the Whiteboard)
+  are on the Library page too. A row focuses a matching open tab, or opens a new
+  tab using the page placement rules under Browser. A new Artifacts page lists the artifacts of every session in the
   home, newest first, in a group for each session, 50 at a time with Show more
   up to 200. The page has Reload and Open in your browser. When the page cannot
   be reached or the host no longer lists it, the page says so.
@@ -168,47 +177,49 @@ window.
   Search or on a workspace or device page. Its title is the session's title, as
   its sidebar row shows it. It is described under Session view. See Layout for
   which tabs return when the desktop window reloads.
-- Plugins shows plugin packages, extensions and skills available for a session
-  in one folder. The folder menu picks the
-  folder; it starts on the folder of the session last open, stays on it until
+- Plugins shows plugins, desktop extensions and skills available for a session
+  in one folder. The folder picker in the Skills tab's In folder heading picks
+  the folder; it starts on the folder of the session last open, stays on it until
   you pick another, and lists no chats. The page asks the host to read the
   folder, so it needs no session: a stopped session is not started and no
   message is sent. With no folder picked it lists what a new chat loads from the
   home, and no repo items. If the host was started before this request existed, the page says
   `Vera needs a restart to read what this folder loads.` with Retry.
-  The toolbar has a search box, a kind control for Plugins, Extensions and
-  Skills, an icon-only Reload button, and Add. On Skills, Add offers Create
-  with Vera, Open your home skills folder, and Open this folder's skills folder
-  when a folder is selected. Create with Vera opens New Chat with `/create-skill`
-  in the composer without sending it. The folder actions create missing skills
-  directories and open them in the file manager; they require the desktop app.
-  The folder menu is in the In this folder section.
-  Reload reads again while the current list stays on screen. Items are grouped
-  under In this folder, Your home and Built in, with
-  a count on each nonempty section. The first six items in each section show in one or two
-  columns; a line naming the next items opens the rest. A row shows the kind's
-  icon, the name and a one-line description. A check marks
-  an item that is present, and the three-dot button opens the row menu.
+  The title row has a search box, an icon-only Reload button, and Add. Search
+  covers every item in the open tab. Reload reads again. Add offers Install a
+  plugin… and Create a skill on both tabs. Create a skill opens New Chat with
+  `/create-skill` in the composer without sending it. On macOS, Install a plugin…
+  opens one picker that accepts a plugin folder or a desktop extension package
+  (`.tgz` or `.gz`). On Windows and Linux, Add has one install item for a folder
+  and one for a file. The folder picker's menu also has Open skills folder, which
+  opens the folder's skills directory in the file manager; it requires the desktop app.
+  The Plugins tab lists the plugins and desktop extensions you installed,
+  together. When the build offers plugins to add, they appear under Add to Vera,
+  and your own appear under Yours; with nothing to offer, neither heading shows.
+  Extensions included with the app are not listed. A plugin that is off says Off.
+  A turned-on plugin with no usable saved sign-in shows a Sign in button on its
+  row. This is read from the sign-ins saved on this computer; no server is contacted,
+  so access the service has cancelled shows only when the plugin is opened.
+  The Skills tab has Yours, In folder <name> when a folder is selected, and
+  Included with Vera. The In folder section says `This folder no longer exists.
+  Choose another one to see its skills.` when its folder has been deleted.
+  Each section shows six rows, and an arrow in its heading opens the rest. Search
+  shows every match. Every plugin, skill and extension has a colour icon; one
+  without its own gets a built-in icon that is the same for the same name.
+  A row shows the item's icon, name and description. A plugin's description is
+  the one in its `plugin.json`, or else a count of what it holds. Remove asks first.
   Picking a row opens a sheet. Overview shows the file rendered as Markdown
-  beside Location, Scope, Loads in, Command and Files. Files shows the one file
-  that was read, with a switch between the rendered file and its numbered
-  source. The menu has Open in editor, Show in Finder (Open folder on other
-  platforms), Copy Markdown and Copy path. Skills also have Try now, which
-  opens a new chat with the skill's command in the composer and does not send
-  it.
-  Extensions included with Vera are not listed; their skills are. An
-  extension the host could not load shows its error. The Plugins kind lists
-  installed plugin packages. Packages and their skills are read-only.
-  The Extensions kind lists the desktop
-  extensions you installed, and a disabled one shows Off with a dimmed icon.
-  An extension's sheet has a switch that turns it on or off and an Uninstall
-  button. Add on this kind opens a menu with Install from file; see Desktop
-  extensions.
-  Yours and Discover switch the page's view; it opens on Yours, which is
-  everything above. Discover lists the themes in the extension catalog and
-  installs one after a preview; see The theme catalog. The web client has no
-  catalog: its Discover says so, names `/extension install <path>` in the
-  terminal, and offers Open Yours.
+  beside Location, Scope, Loads in, Command and Files. Files, which shows only
+  when a file was read, has a switch between the rendered file and its numbered
+  source. The rendered views leave out the file's frontmatter. The menu has Open in editor, Show in Finder (Open folder on other
+  platforms), Copy Markdown and Copy path. Skills also have Try in a new chat,
+  which opens a new chat with the skill's command in the composer and does not send
+  it, replacing an unsent draft that is only a slash command. Plugin skills are
+  read-only. A plugin's sheet has Turn on or Turn off and
+  Remove, and a sign-in for each of its servers that needs one. The Remove
+  question opens over the sheet. An extension the
+  host could not load shows its error.
+  Themes to install are in Settings, Appearance, under More themes; see The theme catalog.
 - Tour lists every screen, sheet and session state in the window as cards, one
   click from each. Session cards open the newest session that is working,
   waiting on you, finished or idle, and say None right now when there is none.
@@ -350,9 +361,13 @@ window.
 
 The sidebar's top rows are the page rows: New Chat, Search, Work and Plugins.
 New Chat is always there; the others show when their part of the window is shown.
-A page an extension gives a pane adds a row under these, unless the page sets
-`"place": "library"`; those pages are listed as cards on the Library page,
-which has one sidebar row, shown when at least one page has that place. A page
+A page with a pane that ships with Vera adds a row under these, unless it sets
+`"place": "library"`. A page from an installed plugin adds a row only while you
+have it pinned, and a plugin cannot pin its own page. Pins are kept in the Vera
+home and are still there after a restart. Removing the plugin also removes its
+pins; turning it off or updating it keeps them. The Library page lists the pages that
+set `"place": "library"` and the pages with a pane from installed plugins. It has
+one sidebar row, shown when it has at least one page. A page
 opens once per window: opening an address that is already open in either pane
 focuses its tab, including a drawing or note the page switched to after it
 opened. A page lives in one pane. When it has a tab there, a request for another
@@ -369,17 +384,15 @@ a page's own sub-tab. Each card shows a preview of the item, its title and
 "Edited <age>" (the date after a week). The preview sits on a framed card as a
 page: the item's drawn shapes, its title and first lines of text, or the page's icon
 when it has none. A drawing with no shapes shows the page's icon on a page in that page's tile fill and pattern. A card opens the
-item in its page, in that page's usual pane. The Library reads 48 items and
+item in its page, in the center unless you keep that page elsewhere. The Library reads 48 items and
 Show more adds 48 at a time, up to the newest 96. Hover or focus a card for a
 star button and a menu with Delete; Delete asks you to confirm and, if it fails,
 shows a short error on the card. A page that does not list its items shows one
-card that opens the page. A sub-tab with no items says so, and a page that
-could not be read gets a Retry line. The sidebar row shows while at least one
-page has that place. The Library opens over the main area without a tab: the
-tab strip stays with no tab marked active, and the sidebar row is marked
-active. The main area's title is empty and its new-tab (+) button is hidden while the Library shows, and both come back when it is left; the new-tab shortcut and command still work. Picking a tab, opening a page or chat in the main area, or going to
-another page hides it, and Back closes it and returns to the previous page and
-its tab. A page that opens in the right pane leaves the Library showing. From an open
+card that opens the page. An installed page with a pane has a pin button on that
+card, and its card is on Recents as well as under its own tab; an installed page
+that lists items has Pin to sidebar beside the Open button under its tab. A sub-tab with no items says so, and a page that
+could not be read gets a Retry line. The sidebar row shows while the Library
+has at least one page. The Library is a full page without a tab, and its sidebar row is marked active while it shows. Opening a page or chat, going to another page or Close Tab leaves it, and Back returns to the previous page and its tab. From an open
 project, the Library also closes the right pane and hides the project's fixed
 tabs and the chat's buttons in the title bar; Back or the project's row brings
 them back. The
@@ -389,8 +402,9 @@ too; with no page placed there it says "No pages are in the Library yet."
 The Arc row follows
 when Arc is shown, with the saved task filters under it. Select Arc to open its
 page, which holds Home, Tasks, Projects, Queue and Todos as tabs. From
-another page it goes back to the Arc tab used last. The window tab is named for the tab shown: Arc on
-Home and Queue on Queue. The arrow beside Arc hides or
+another page it goes back to the Arc page shown last, an open task included.
+From an open task it goes to the Arc tab used last. The window tab is named for
+the tab shown: Arc on Home and Queue on Queue. The arrow beside Arc hides or
 shows the saved filters without leaving the current page. They start shown, and
 the desktop remembers the choice per home. If a saved filter is created while
 they are hidden and focus is still in the save form, they are shown and the new
@@ -423,16 +437,55 @@ the forward pages, as a browser does, and opening the current page adds nothing.
 Pages that record their own places add them too: in Notes, each note, folder and
 Recent you open is a step, and Back returns to it in the same Notes tab.
 
-Cmd+N opens New Chat, Cmd+[ goes back, Cmd+] goes forward and Cmd+, opens
-Settings and focuses its search. The Go menu holds New Chat, Back, Forward, Search, Work, Plugins,
+Cmd+N opens New Chat, Cmd+Shift+[ goes back, Cmd+Shift+] goes forward and Cmd+,
+opens Settings and focuses its search. On macOS, Ctrl+- also goes back and
+Ctrl+Shift+- goes forward. The Go menu holds New Chat, Back, Forward, Search, Work, Plugins,
 Devices, Settings, Tour and Coverage. Cmd+Shift+F opens Search. Work, Plugins,
 Devices, Tour and Coverage have no shortcut; the command palette reaches them. The menus leave out
 the entries of parts that are off. On other platforms the modifier is Ctrl.
 
+### Full pages
+
+Work, Plugins, Notes, the Library and Arc are full pages in the center: the page
+fills the whole area right of the sidebar. Arc's lists, Arc Home and a task
+opened as a page count. A note or task dragged into a pane as its own tab, other
+extension pages, Search, Settings, Devices, Tour, Coverage and New Chat do not.
+
+On a full page there is no tab strip or `+` button, the header has no title,
+background task list, session tools or right pane button, and the right pane is
+not drawn. The pane comes back, open or closed as it was, when you leave the
+page, and the shortcut that toggles it does nothing meanwhile. The exception is
+a task previewed from Arc: the right pane shows that one tab, with its close and
+move to center controls.
+
+Notes shows no Reload or Open in your browser buttons as a full page. Reload
+Page still reloads it.
+
+Pages stay open behind a chat but are left out of the center's tab strip and of
+Next Tab and Previous Tab. Opening a page from the sidebar, a command or a
+shortcut shows it in the center. The center keeps one tab for each of Work,
+Plugins, Notes, the Arc lists and an Arc task; these do not count toward the
+center tab limit and do not replace another tab. Close Tab on a full page closes
+it and returns to the most recent center tab that is not a page, or New Chat.
+Closing a center tab never lands on a page. With text typed in Arc's New task
+form, Close Tab asks before it discards the text. When the form is a window over
+the page, so do its close button, Cancel, Escape, a click outside it, and opening
+the command palette or another window, which then stays closed.
+
+Going Back or Forward off a page puts away what was open on it. A menu closes.
+A window, such as New task or a plugin's details, is there again with what you
+typed when the page is shown. While a window is asking you to confirm, such as "Leave task?", shortcuts, menu items and the command palette do nothing until you answer. Clicking Arc in the sidebar from the Library brings back the Arc view you were on. A new note counts as open in Notes before it is first saved.
+
+Opening something in the right pane from a full page, such as a link, a Help
+chat or a web address, leaves the page: the center returns to its most recent
+tab that is not a page, or New Chat, and the pane opens. Pages opened in the
+background, and tabs the window restores by itself, leave you on the page. A
+Library card opens its item in the center.
+
 ## Notes
 
 Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
-From the sidebar, Notes always opens in the middle with the right pane closed, and moves there if it was in the right pane. The app sidebar stays as it is. Leaving Notes brings the right pane back. If you open the right pane while in Notes it stays open, and choosing Notes again closes it. Quitting in Notes does not leave it closed the next time Vera opens.
+From the sidebar, Notes always opens in the middle as a full page, and moves there if it was in the right pane. You can still open or drag Notes into the right pane beside a chat. The app sidebar stays as it is. Leaving Notes brings the right pane back. If you open the right pane while in Notes it stays open, and choosing Notes again closes it. Quitting in Notes does not leave it closed the next time Vera opens.
 
 In the tree, drag a note or a folder onto a folder to move it there; dropping on a note moves it to that note's folder. Option-click adds a note to a selection and Shift-click selects a range; dragging any selected note moves them all, and Escape clears the selection. Undo appears after the move. The Notes home has a New note button. Delete in a note or folder menu, or the Delete key, removes it after you confirm (the whole selection when several are picked), and leaves a Markdown copy in the Notes `.trash` folder in your Vera home. Images are not copied. New note opens a blank editor. Notes saves it when you first enter a title or text. Leaving it untouched adds nothing to Recent, the tree, search or Back.
 
@@ -588,9 +641,11 @@ Escape, its close button or a click outside it.
 
 One sheet shows at a time. Opening the command palette, a sheet or Background
 tasks replaces the one that is open, and anything typed in it is dropped. A
-confirmation, such as the quit warning, and the Connect a provider dialog open
-on top instead. While one is up the palette and other sheets do not open, and
-Escape closes only the dialog on top.
+New task sheet with typed text is the exception: it asks before it closes, and
+the palette or sheet that was asked for stays closed. A confirmation, such as
+the quit warning, and the Connect a provider dialog open on top instead. While
+one is up the palette and other sheets do not open, and Escape closes only the
+dialog on top.
 
 A confirmation opens with one of its buttons focused, so Enter answers it. That
 button confirms, except in these, where it is `Cancel` or `Keep editing`:
@@ -684,13 +739,16 @@ Cmd+W (Ctrl+W on other platforms), or View > Close Tab, closes the shown tab in
 the focused center or right pane. Clicking a tab or its contents selects the pane,
 including a click on the transcript. Repeated closes started in a pane stay in
 that pane. When focus and the last click are outside both panes, the command
-closes the most recently active shown tab in a visible pane. With no visible tab,
+closes the most recently active shown tab in a visible pane. A tab covered by a
+project's Threads or Context is not shown, so it is never the one closed. With no visible tab,
 no tab in a selected pane, or the selected right pane hidden, it does nothing and
 never closes the window. A view with its own tabs gets the command first: Files
 closes its active file tab, and Notes closes its active note tab. Notes with only
 an empty tab left passes the command to its pane. Closing a conversation tab keeps
-its history. Closing the last tab in the right pane brings its tiles back;
-closing the center's last tab brings back the New Chat screen.
+its history. In a project's right pane, the command does nothing while Threads or
+Context is shown, and a thread opened from Threads closes back to that list. The
+thread keeps running and its history is kept. Closing the last tab in the right pane brings its tiles back;
+closing the center's last tab brings back the New Chat screen. On a full page, see Full pages.
 
 The desktop keeps up to six ordinary conversation views resident across both
 panes, including visible views. A hidden view is released after ten minutes, or
@@ -698,14 +756,24 @@ earlier when another visible conversation needs its slot. Its tab and unsent
 draft remain while the window is open; selecting it attaches the view again.
 Sidekicks keep their existing lifecycle.
 
-Cmd+Shift+[ and Cmd+Shift+] select the previous or next top-level tab in the
-same pane, wrapping at either end. Cmd+Shift+T reopens the most recently closed
-top-level tab in that pane at its former position. When focus is outside both
-panes, these shortcuts use the most recently active visible pane. Reopen keeps
-up to 16 closed tabs per pane for the current window and does not carry them
-across restarts. Tab and kind limits still apply. Use Ctrl instead of Cmd on
-Windows and Linux. These shortcuts do not cycle or reopen tabs within Files or
-Notes.
+Cmd+[ and Cmd+] are Previous Tab and Next Tab. With the right pane shown and
+focused, or last clicked, they move through everything its switcher offers,
+including a project's Threads and Context, and wrap at either end. With only one
+entry there they do nothing. They never leave the pane for the center or the
+sidebar, and a click or a key pressed inside the project panel counts as focus
+on the pane. Otherwise they step through the center's tabs when the center holds more than one, and
+through the sidebar when it does not: projects and top-level sessions, in the
+order they are listed. Threads under a project are skipped. Both tabs and
+sidebar rows wrap at either end. With the sidebar hidden or nothing in it to
+step to, they select the previous or next tab in the focused or most recently
+active pane.
+
+Cmd+Shift+T reopens the most recently closed top-level tab in a pane at its
+former position. When focus is outside both panes, it uses the most recently
+active visible pane. Reopen keeps up to 16 closed tabs per pane for the current
+window and does not carry them across restarts. Tab and kind limits still apply.
+Use Ctrl instead of Cmd on Windows and Linux. These shortcuts do not cycle or
+reopen tabs within Files or Notes.
 
 When a tool in the open session returns a notice with a link to a page that has
 its own pane, as `artifact_write` does, the window makes sure that page has a tab
@@ -733,6 +801,17 @@ Nine views ship with the app:
   then `Folder` and `None`; the chosen one has a check. Folder groups the list by
   folder. The choice is kept per home in `machine/desktop/sidebar.json` and
   survives a restart.
+
+  Cmd+1 to Cmd+9 open the first nine projects and top-level sessions in the
+  sidebar, counted from the top: pinned projects, pinned sessions, the projects
+  in an open Projects group, then the other sessions. Threads and rows in closed
+  groups are not counted. A project coordinator is never listed among the other
+  sessions, so closing the Projects group leaves no row for it unless the
+  coordinator itself is pinned. Holding Cmd alone shows each row's number on the row,
+  also while the project panel or a Browser page has focus, until Cmd is released
+  or the app loses focus. The keys work from both.
+  The keys do nothing while the sidebar is hidden. On Windows and Linux the
+  modifier is Ctrl.
 
   Unless `vera.projects` is disabled in Home config, a Projects group sits
   above the session groups and lists the most recently updated
@@ -770,8 +849,8 @@ Nine views ship with the app:
   coordinator and threads, and their subagents, appear under it and not in the
   sessions list while its row is drawn: with Projects open (a project past the
   loaded pages is reached with Show more) or while it is pinned. With Projects
-  closed, an unpinned project's sessions appear in the sessions list, as do
-  those of a project past the 200 cap and a second or later coordinator. A
+  closed, an unpinned project's threads appear in the sessions list, as do the
+  threads of a project past the 200 cap. A coordinator does not appear there. A
   session you pinned yourself stays under Pinned, with its subagents, and also
   shows under its project; only the sessions list leaves it out. A
   project with more than 100 sessions is left out of the list, pinned
@@ -786,7 +865,9 @@ Nine views ship with the app:
   A reload asked for during another runs once after it. Collapsing the
   Projects group drops it to the first 50 projects and cancels a reload; the
   pinned rows stay, and a reload the collapse cancelled runs when the group
-  opens again. The most recently updated project starts expanded. An expanded
+  opens again. The first time, the most recently updated project starts
+  expanded; after that the window keeps which projects are expanded and whether
+  the Projects group is closed, across launches. An expanded
   project shows up to 25 thread rows, and `Show more` adds 25. A project is
   Waiting on you when any of its sessions waits, otherwise Working when any
   works, otherwise Idle. Thread rows show the session title, status and time,
@@ -801,8 +882,11 @@ Nine views ship with the app:
   window is open.
 
   Clicking a project opens its first coordinator in the center, with the
-  project's Threads and Context tabs in the right pane. Clicking a thread
-  opens that thread's Chat in the right pane beside the coordinator. A tab
+  project's Threads and Context tabs in the right pane. The Threads tab has a
+  list icon and the thread count in a badge, and the Context tab has a layers
+  icon; the open Threads tab's badge uses the accent fill. Hiding the sidebar
+  keeps the project view, its fixed tabs and its center limit. Clicking a
+  thread opens that thread's Chat in the right pane beside the coordinator. A tab
   already showing that session is focused instead of duplicated. A Chat tab
   already open in the center stays where it sits and is not brought to the
   front, while one in the right pane is. A project with no coordinator opens
@@ -815,7 +899,9 @@ Nine views ship with the app:
   message wrap, and the chat does not scroll sideways. A session-only Artifacts page shows the session's
   newest artifact and switches among that session's artifacts; with none it
   shows `No artifacts yet. An artifact appears here when an agent writes one
-  with artifact_write.`
+  with artifact_write.` and opens the first one written. An Artifacts page
+  waiting for its first answer shows `Loading...`, and one that cannot load
+  its artifacts shows `Can't load artifacts right now.` and tries again.
 
   Under Folder, a group's heading is the last segment of the folder path, or
   `No folder` when a session has none. Hovering the heading shows the full path.
@@ -832,12 +918,14 @@ Nine views ship with the app:
   after the chat's folder. A pinned session carries its whole subtree into
   Pinned; a stale pin on a subagent does not list it on its own. Subagents start
   collapsed beneath their parent. The number after a parent's title counts its
-  direct children, and the chevron beside it shows or hides them. A group and a
-  parent collapse and expand while the window stays open; neither state is kept
-  across launches.
+  direct children, and the chevron beside it shows or hides them. The Chats
+  group stays open or closed as you left it across launches. A parent collapses
+  and expands while the window stays open, and that state is not kept.
 
   Archived sessions and their subagents leave Pinned, Chats and their folder
-  groups for an `Archived` group at the bottom. It starts collapsed. Opening an
+  groups for an `Archived` group at the bottom. It starts collapsed, stays as
+  you left it across launches, and starts collapsed again after it leaves the
+  list. Opening an
   archived session from that group or Go to Session does not unarchive it. Each
   top-level row shows the session's title, its time since the last activity
   (`now`, `5m`, `3h`, `2d`, `1mo`, `1y`) and a Pin or Unpin button. A working
@@ -924,8 +1012,8 @@ Nine views ship with the app:
   tabs, follow the open session. Files follows the open session or the folder
   picked on New Chat; see Session tools. Each can be shown or hidden in
   Settings > Show.
-- Context window, in its own right pane tab, shows the open session's environment and
-  context usage; see Session tools.
+- Context window, in its own right pane tab, shows the open session's environment,
+  linked folders and context usage; see Session tools.
 - Browser, in its own container that opens as right pane tabs, holds websites;
   see Browser.
 - Chat, in its own container that opens as right pane tabs, shows one session's
@@ -979,7 +1067,8 @@ You can:
 - Hide or show a location with Cmd+B (sidebar), Cmd+J (panel) and Cmd+Alt+B
   (right pane), or with the same items in the View menu. On other platforms the
   modifier is Ctrl. View > Reset Layout puts every view, container, size and
-  visibility back to its default.
+  visibility back to its default. It leaves the sidebar's open and closed groups
+  and projects as they are.
 
 Each of these is a command. The commands are `layout.toggleSidebar`,
 `layout.toggleRightPane`, `layout.togglePanel`, `layout.closeTab`, `layout.previousTab`,
@@ -1024,9 +1113,8 @@ dropped.
 
 ### Center tab limit
 
-The center holds at most 4 tabs, and 1 tab while the center shows a project's
-coordinator. Chat tabs count. Set the limits in Home config, as whole numbers from
-1 to 16:
+The center holds 1 tab, both in a project and outside one. Chat tabs count. Set
+the limits in Home config, as whole numbers from 1 to 16:
 
 ```json
 "desktop": { "centerTabs": { "max": 4, "projectMax": 1 } }
@@ -1036,6 +1124,8 @@ coordinator. Chat tabs count. Set the limits in Home config, as whole numbers fr
 that is missing or is not a whole number from 1 to 16 takes its default. The host
 starts anyway and names the field in a config warning, and the desktop uses the
 default for that key. The desktop reads the setting when it starts.
+
+Full pages do not count toward either limit and are never the tab replaced.
 
 A full center is not a refusal. A new tab, a navigation to another page or session,
 a reopened tab or a tab moved in from the right pane takes the place of the least
@@ -1056,12 +1146,14 @@ kind. For Browser, the tile and launcher row are disabled and a page a site trie
 open is refused. Close a tab of that kind to open another.
 
 The window counts as in a project while the center shows the coordinator chat of a
-project that the sidebar has loaded. There, once the center holds its limit, a new tab
-or navigation opens in the right pane, opening it if it was hidden, and the center
-keeps its page. A session that belongs to no loaded project leaves the project: it
-takes the center under the normal limit, and the fixed project tabs go away. Settings
-opens only in the center, so it takes the place of the center tab. Moving a tab to a
-full project center does nothing.
+project the window has loaded. Hiding the sidebar does not leave the project: the
+project view, its center limit and its fixed Threads and Context tabs stay. There,
+once the center holds its limit, a new tab or navigation opens in the right pane,
+opening it if it was hidden, and the center keeps its page. A session that belongs
+to no project the window has loaded leaves the project: it takes the center under
+the normal limit, and the fixed project tabs go away. Settings opens only in the
+center, so it takes the place of the center tab. Moving a tab to a full project
+center does nothing.
 
 When the center limit is 1 and the center holds one tab, the center shows no tab
 strip and no `+` button. A saved layout whose center still holds more tabs than the
@@ -1295,14 +1387,29 @@ the command's arguments.
 
 ### Writing and sending
 
-The composer is a box for your message with a row of chips above it and a bar
-below it. The chips show where the session runs: `This Mac`, the folder by its
-last path segment, and the folder's git branch when it has one. A chat shows
-`Chat` in place of the folder and no branch; on a chat the chip is a menu whose
-one item, `Move to folder…`, moves the chat into a folder. Hovering a chip shows
+The composer is a box for your message with a round `+` button and the send
+button, and a quiet row below it. The row shows where the session runs at the
+left: `This Mac`, the folder by its last path segment, and the folder's git
+branch when it has one. The model and effort controls are at its right. A chat
+shows `Chat` in place of the folder and no branch. The folder control opens a
+menu with `Add folder…` (see [Linked folders](#linked-folders)); on a chat it
+also has `Move to folder…`, which moves the chat into a folder. When the session
+has linked folders, the control counts them, as in `vera +1`. Hovering it shows
 the full value. The branch is read from the folder's `.git` without
-running git; a detached checkout shows the short commit id. The bar has a round
-`+` button at the left that attaches files and the send button at the right.
+running git; a detached checkout shows the short commit id. While the approval
+mode is `Full access`, a `Full access` button in the row says so and opens the
+mode menu.
+
+The `+` button opens a menu:
+
+- `Add files or photos` opens the file picker; `⌘U` on macOS and `Ctrl+U`
+  elsewhere do the same.
+- `Add folder` links more folders.
+- `Slash commands` starts a command in the box.
+- `Plugins` opens a list with a search field, a switch for each plugin, the
+  skills (in a session only), and `Manage plugins`, which opens the Plugins page. A switch turns a
+  plugin on or off for every chat. Vera reconnects once running chats finish.
+- `Permission mode` shows the current mode and opens the list of modes.
 
 On New Chat or in a session, begin a message with the exact prefix `@all ` to
 send its text as Work's Message all. The prefix is removed, and the composer
@@ -1345,6 +1452,37 @@ In a session:
   folder. A `Move to folder…` button beside the line moves the session to
   another folder.
 
+### Linked folders
+
+A session can work in more folders than the one it started in. `Add folder` in
+the `+` menu, `Add folder…` in the folder control's menu, or the `+` under
+Folders in the Context window tab opens the system folder picker, which can pick
+several folders. Each is added or refused on its own.
+
+On New Chat, choose a folder first; `Add folder` is disabled until then. The
+picked folders are counted beside the folder's name, can be removed from its
+menu, and are added before the first message is sent, so the first turn can use
+them. If one is refused, the message is not sent: it goes back into the box with
+the reason. The Folders section lists each
+linked folder with its name, `This computer` and a `Remove` button, which asks
+before it removes. Removing a folder leaves its files in place.
+
+A linked folder works like the session's own folder: the file tools and shell
+commands can read and write there, and the [sandbox](sandbox.md) allows writes.
+Deny and ask rules and the checks on `.git` still apply, and Vera refuses a shell
+command that would recursively delete a linked folder or a folder above it. If a
+linked folder is replaced by a symlink, it stays listed and gives no access;
+remove it and add it again. You can add a folder
+while a turn is running; it applies from the next tool call, and the next
+message to the model says which folder was added or removed. Linked folders
+stay after a resume or a restart, and subagents started afterwards get them.
+A folder added this way brings no instructions or settings of its own.
+
+A session can have 16. The host refuses the whole disk, your home folder, a
+folder that holds your home folder, and a folder that holds Vera's home or sits
+inside it, and the window says why. Only you can add or remove folders: no tool,
+skill or extension can.
+
 `Move to folder…`, from a chat's chip or from the missing-folder line, opens the
 system folder picker. Cancelling the picker changes nothing. Once you pick a
 folder the host moves the session there. For a chat the host moves the files in
@@ -1379,7 +1517,7 @@ the box says so, and the text you typed stays in the box.
 
 Files and images:
 
-- The `+` button opens the system file picker. You can also drop files on the
+- `Add files or photos` in the `+` menu opens the system file picker. A message can carry files and the session can gain folders in either order. You can also drop files on the
   composer or transcript, paste files, or paste a line of absolute paths. While
   files are dragged over the transcript, it shows a drop target. A pasted
   non-image file needs a path on disk.
@@ -1409,8 +1547,15 @@ Files and images:
   range, selected code and note.
 - On New Chat the images are attached once the new session is open, and the
   message is sent when they are all attached. If one is refused, the message
-  stays in the box. Sent images appear as numbered cards with the message,
+  stays in the box. Sent images appear as thumbnails with the message,
   including in reopened conversations.
+- Click a thumbnail on a chip or a sent message to see the image over the whole
+  window. Left and Right step through the sent images of the loaded
+  conversation, then the images still in the box. Click or Escape closes it,
+  and neither key reaches the session while it is open.
+- A sent image shows its number instead of a thumbnail when the host cannot
+  return it. On New Chat, an image chosen with the file picker or pasted as a
+  path has no thumbnail until it is sent.
 
 Slash commands:
 
@@ -1436,8 +1581,8 @@ Slash commands:
   browser). `/rewind` and `/fork` open the Rewind or Fork sheet, `/compact`
   compacts the conversation as `Compact` in the session menu does, and
   `/subagents` shows the Subagents tab.
-- `/model`, `/effort` and `/permissions` drive the composer's pills. With no
-  argument each opens its pill's menu. `/model scout` runs the one available
+- `/model`, `/effort` and `/permissions` drive the composer's model, effort and permission controls. With no
+  argument each opens its menu. `/model scout` runs the one available
   model that `scout` names and otherwise opens the model menu already searching
   for it. `/effort high` sets that level and `/effort default` returns to the
   model's default; an unknown level lists the levels. `/permissions ask` sets the
@@ -1552,8 +1697,8 @@ for this chat`, `Always allowed`, `Allowed, now in Approve for me` or `Not
 allowed` in place of the buttons, for up to ten answers. An answered question
 or setup card stays until Vera closes it.
 
-The approval pill at the left of the composer's bar shows the session's mode
-and opens a menu:
+`Permission mode` in the composer's `+` menu shows the session's mode and opens
+a list:
 
 - The modes: `Ask for approval`, `Approve for me` (a reviewer clears the safe
   calls and asks you about the rest) and `Read only`, then any mode defined in
@@ -1567,18 +1712,19 @@ and opens a menu:
   `Every session allows` lists what `Always allow` has allowed, each with an
   `x` that removes it.
 
-When Vera refuses a change, the pill's menu says so. On New Chat the pill shows
+When Vera refuses a change, the list and a line above the box say so. On New
+Chat the row shows
 the home's current default approval mode, and `Use the default` returns to it.
 Picking another mode applies to the session about to start, not the saved default.
 The default can show as loading or unavailable until the host reports it.
 
 Settings > Approvals has the `Offer Full access` switch, off at first. Turning
-it on asks you to confirm, then lists `Full access` in both approval pills and
+it on asks you to confirm, then lists `Full access` in both mode lists and
 lets `/permissions full_access` choose it; while it is off, `/permissions`
 says to turn it on first. Turning it off does not ask. The switch is kept in the
 window's storage under the home. The page shows the home's default approval mode
 even without an open session, and says where to change it. Standing permissions
-are listed and removed through a session's approval pill.
+are listed and removed through a session's `Permission mode` list.
 
 ## Chat tabs
 
@@ -1650,7 +1796,7 @@ treated as off until a later read works.
 
 ## Models
 
-The model pill at the right of the composer's bar shows the model the session
+The model pill at the right of the row below the composer shows the model the session
 runs; on New Chat, the model the new session will start with. The pill, its
 menu, the effort popover and the Models browser drop the vendor prefix a
 provider puts on a model's name, so OpenRouter's "OpenAI: GPT-5.6 Luna" reads
@@ -1727,10 +1873,8 @@ room there up to about 70% of the window height, or below when there is more
 room below, and never covers the pill; the list scrolls above the search and
 the footer.
 
-When the composer is too narrow for every pill, the approval pill shows only its
-hand icon, and if that is not enough the effort pill hides, so the model's name
-keeps its room. Hover the approval pill to see its mode. Both come back when the
-composer widens.
+When the row below the composer is too narrow, the effort pill hides, so the
+model's name keeps its room. It comes back when the composer widens.
 
 Settings > Models has four tabs, in this order: `All models`, `Favorites`,
 `Defaults` and `Help`.
@@ -1936,7 +2080,8 @@ compaction is reflected the next time they are read, and a restarted host
 returns the same lists.
 
 The Context window tab shows the machine, session folder or Chat, and git branch as
-read-only environment information. Above the bar it shows `NN% used` and the
+read-only environment information, then Folders, the session's
+[linked folders](#linked-folders). Above the bar it shows `NN% used` and the
 used and window token counts. It shows context usage by category, with Skills
 as its own category after Instructions, free space until the
 automatic-compaction check, and the unused reserve beyond that point. Without a
@@ -1975,7 +2120,8 @@ does not blank while a turn runs. A section you have paged past the first page
 keeps showing that page through these refreshes. Paging changes it as you ask,
 collapsing releases it, and the turn ending returns it to the first page.
 Context changes during a turn are read about once a second, with one more read
-when the turn ends.
+when the turn ends. In the tab, the used total is updated at the same pace as
+the category rows.
 
 Below the Context section, Session lifetime shows the open session's Input
 tokens, Output tokens, Model calls and Compactions, read from its session file.
@@ -1983,7 +2129,8 @@ Input includes cached and cache-write tokens. The counters cover recorded turns
 and compactions, not the current measurement. Include subagents starts off;
 turning it on adds the sessions this one launched, but not forks. Open Usage
 opens the conversation's Usage detail with All selected. The totals are read
-when the tab opens, when a turn ends and when the toggle or session changes. A
+when the tab opens, when a turn ends and when the toggle or session changes.
+The shown totals stay on screen while the same session is read again. A
 session with no calls shows zeros, and a failed read says the totals are
 unavailable. When the Context section is expanded, Compact session stays below
 the lifetime rows and follows the section's collapse behavior.
@@ -2555,8 +2702,8 @@ and `.vsix` files. After a
 successful import the window switches to the theme at once, the theme sits in
 the lists after the built-in themes, and Settings shows
 `Imported "<name>" and switched to it.` Each imported theme is installed as its
-own desktop extension named `imported.<name>`, so it appears under Desktop
-extensions and can be turned off or removed there. Importing the same name
+own desktop extension named `imported.<name>`, so it appears as a row on the
+Plugins tab and can be turned off or removed there. Importing the same name
 again replaces that extension. Each import, and each listing of the installed themes, runs in
 a separate process, named Vera Theme Import, that starts for the request and stops
 once it answers; no such process runs at launch or between requests. Choosing a
@@ -2669,12 +2816,13 @@ is a folder with a `vera.desktop.json` manifest. A plugin can also contain a
 desktop extension. The terminal UI does not use desktop extensions and keeps
 its own themes.
 
-The Extensions kind on Plugins lists them. It also lists the extension folders
+The Plugins tab lists them, with plugins. It also lists the extension folders
 a `config.json` entry names; those rows are read-only. A desktop extension's row
-shows the extension's id and version and the themes it adds. Selecting it opens
-its sheet, which has a switch and Uninstall. When it contributes a task, a
-command naming a task or page script, or a menu entry, the sheet and install
-preview also say
+shows the extension's id written as words (`night-owl` reads `Night Owl`) and a line saying what it adds, such as
+`Adds the theme <name>.`, and `Off` when it is turned off. Its ⋯ menu and its
+sheet offer Turn off or Turn on, and Remove. Remove asks first. The version
+appears in the install preview. When it contributes a task, a command naming a
+task or page script, or a menu entry, the install preview also says
 `Some task, page, or menu contributions are not loaded by this version of Vera.`
 The list note `More extension folders exist than are loaded.` and folder
 diagnostics such as an invalid folder name, a missing or invalid manifest, or a
@@ -2687,8 +2835,8 @@ the app is always on, cannot be removed, and is not listed. Installed extensions
 page-script commands do not run, and their `menus` entries are ignored; only
 included extensions run tasks and page scripts or contribute menu entries.
 
-Add on the Extensions kind opens a menu with Install from file, which opens a
-file picker for a package. The window first shows what
+Add's install item for a file (Install a plugin… on macOS) opens a file picker
+for a package. The window first shows what
 the package holds: its id, its version, its themes, and `Replaces version <v>.`
 when a separately installed extension has the same id. Install puts the
 extension in place; Cancel throws the package away and installs nothing.
@@ -2701,7 +2849,7 @@ Included extensions ship in the app and are not copied there; an included id
 in that file is ignored.
 
 Plugin desktop extensions stay in the plugin folder and follow the plugin's
-on or off state. Their row's switch and Remove refuse and name the plugin
+on or off state. Their Turn off, Turn on and Remove actions refuse and name the plugin
 command to use instead. Use `/plugin enable <name>` or `/plugin disable <name>`
 in the terminal, and `vera plugin remove <name>` to remove the plugin. A new
 extension list reads the current plugin state; reload the desktop extensions or
@@ -2709,7 +2857,7 @@ restart the app to replace running extension code. A plugin desktop extension
 has the same worker commands, keybindings and themes as a separately installed
 extension, while tasks, page commands and menu entries remain included-only.
 After the desktop store is migrated, desktop extension installs and VS Code
-theme imports stay separately installed, with their own switch and Remove.
+theme imports stay separately installed, with their own Turn off or Turn on and Remove.
 An included extension takes precedence over a plugin extension with the same
 id. A plugin extension takes precedence over a separately installed extension
 with the same id, including while the plugin is off.
@@ -2809,7 +2957,7 @@ the next run. A worker failure can be retried by running one of its commands
 again, which starts a fresh worker. A handler error leaves the worker active. A
 missed ping stops it and reports that it stopped responding. Closing the
 window ends every worker. An extension over the runtime limits keeps its
-themes, switch and Remove, but its worker commands are not registered and no
+themes, its Turn off or Turn on action and Remove, but its worker commands are not registered and no
 worker starts. The limits are 500 worker commands and command ids of 200
 characters. The runtime records a reason in its extension registry, but this
 version does not show the over-limit reason.
@@ -2910,23 +3058,24 @@ Staging folders left by a closed window are cleared the next time the app starts
 
 ### The theme catalog
 
-Plugins > Discover lists the themes in a catalog. A card shows the theme's
-name, its version, five swatches of its colors and Install. A theme the catalog
-has withdrawn, or one built for another version of Vera, is not listed. A theme
-already installed at the listed version shows Installed instead of Install.
+Settings > Appearance lists the themes in a catalog, under More themes. A
+card shows the theme's name over a small preview of its surface, text and accent
+colors. Choosing a card downloads the theme and starts a preview. A theme the
+catalog has withdrawn, or one built for another version of Vera, is not listed.
+A theme already installed at the listed version is not listed either.
 
 Install downloads the package, checks it, and applies the theme in the window
 before anything is kept. A bar offers Install and Cancel and reads
 `Previewing <name> <version>.`, followed by `Replaces version <v>.` when an
 installed extension has the same id. Install keeps the extension and switches to
 its theme. Cancel or Escape puts back the theme the window had and throws the
-download away. Leaving Discover does the same.
+download away. Leaving Appearance does the same.
 
-The catalog is read when Discover opens, never at launch, and is not saved on
-disk; closing Discover drops it. Reading it and downloading a package run in a
+The catalog is read when Appearance opens, never at launch, and is not saved on
+disk; leaving Appearance drops it. Reading it and downloading a package run in a
 separate process, named Vera Extension Catalog, that starts for the request and
 stops once it has answered. Unpacking and installing the package are the steps
-of Install from file, in Vera Extension Install, and the extension is written
+of installing a package from a file, in Vera Extension Install, and the extension is written
 the same way.
 
 The catalog is at most 1 MiB and lists at most 500 extensions; an entry that is
@@ -2936,9 +3085,9 @@ lists, within the package limit above, and its sha256 must match the catalog's
 before anything is unpacked.
 
 The catalog's address is written into the app when it is built. The app reads
-no environment variable or setting for it. A build with no address shows `The
-catalog is not available in this build.` in Discover. When the catalog or a
-package cannot be fetched or fails a check, Discover shows the reason and the
+no environment variable or setting for it. A build with no address shows no More
+themes section. When the catalog or a
+package cannot be fetched or fails a check, More themes shows the reason and the
 installed extensions and the window's theme stay as they were; Retry reads the
 catalog again.
 
@@ -3178,7 +3327,7 @@ The approve test runs a local provider that asks to run one shell command per
 prompt in a session started in ask mode. It allows the first request with the 1
 key from an empty composer and checks the key did not reach the composer, denies
 the second from the card and checks the command did not run, and changes the
-session's mode from the approval-mode pill.
+session's mode from the composer's `+` menu.
 
 The models test serves two local models with the second not a favorite. From
 New Chat it searches for a model, adds it to favorites, picks it and sends; in
@@ -3266,8 +3415,8 @@ It stops the host it started.
 The pages test finds a session by a word said in it from Search, watches a slow
 turn finish in Work while another page is open, opens a folder's Workspace page
 from the sidebar and checks its session count, checks Devices, reads Vera's help
-skill on Plugins and opens its detail, checks that Discover says the catalog
-is not available in this build, goes from Tour to Coverage and back and opens the session
+skill on Plugins and opens its detail, checks that Settings > Appearance shows
+no More themes section in this build, goes from Tour to Coverage and back and opens the session
 from its Tour card, runs Settings from the command palette, counts the session
 in Settings > Data, finds the palette's keys in Settings > Keyboard and the
 shortcuts sheet, and opens a session from Go to Session.

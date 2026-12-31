@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { configureFauxHome, until } from "../faux-home.mjs";
+import { activeCenter, openModelBrowser } from "./chat.mjs";
 
 const raven = {
     id: "crow-1", label: "Raven", context_window: 32000, tool_support: true,
@@ -11,9 +12,12 @@ const raven = {
 
 async function openDefaults(page) {
     await page.waitForSelector('.app[data-sessions]', { timeout: 45_000 });
-    await until("model pill", async () => /crow|raven/i.test(await page.locator(".model-pill").innerText()));
-    await page.locator(".model-pill").click();
-    await page.getByRole("button", { name: /More models/ }).click();
+    // A relaunch restores the Settings tab; New Chat holds the model pill.
+    await page.locator('nav.sidebar-nav [data-page="home"]').click();
+    const modelPill = activeCenter(page).locator(".home-composer .model-pill");
+    await until("model pill", async () => /crow|raven/i.test(await modelPill.innerText()));
+    await modelPill.click();
+    await openModelBrowser(page);
     await page.locator(".models-tab", { hasText: "Defaults" }).click();
     await page.locator('.slot-row-name:text-is("Compaction")').waitFor({ timeout: 20_000 });
 }

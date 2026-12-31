@@ -1,5 +1,7 @@
 import type { PageKind, Route, RouterAction } from "../pages/routes.ts";
 import { sessionSearchFocus, settingsSearchFocus } from "../pages/focusSearch.ts";
+import { clearProjectView, projectViewState } from "../projects/selection.ts";
+import { togglePagePin } from "../state/usePins.ts";
 import { FIND_CLOSE_COMMAND } from "./keys.ts";
 import type { CommandRegistry } from "./registry.ts";
 
@@ -16,6 +18,9 @@ export const NAVIGATION_COMMANDS = {
     back: "go.back",
     forward: "go.forward",
 } as const;
+
+// Takes a page key, "<extension id>/<page id>".
+export const TOGGLE_PAGE_PIN_COMMAND = "pages.togglePin";
 
 const PAGES: ReadonlyArray<readonly [string, string, PageKind]> = [
     [NAVIGATION_COMMANDS.newChat, "New Chat", "home"],
@@ -47,9 +52,19 @@ export function registerNavigationCommands(
                     registry.execute(FIND_CLOSE_COMMAND);
                     sessionSearchFocus.request();
                 }
+                // A project without a coordinator stays open on Home, so the command has to drop its view itself.
+                if (id === NAVIGATION_COMMANDS.newChat && projectViewState()?.coordinatorless === true) clearProjectView();
                 dispatch({ type: "navigate", route: { kind } });
             },
         })),
+        registry.register({
+            id: TOGGLE_PAGE_PIN_COMMAND,
+            title: "Pin or Unpin Page",
+            needsArgs: true,
+            run: (key) => {
+                if (typeof key === "string") togglePagePin(key);
+            },
+        }),
         registry.register({ id: NAVIGATION_COMMANDS.back, title: "Back", run: () => dispatch({ type: "back" }) }),
         registry.register({ id: NAVIGATION_COMMANDS.forward, title: "Forward", run: () => dispatch({ type: "forward" }) }),
     ];

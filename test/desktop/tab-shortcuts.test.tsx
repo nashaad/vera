@@ -14,6 +14,7 @@ import { pageKinds } from "../../clients/ui/src/pagepane/kinds.ts";
 import { pageTabs } from "../../clients/ui/src/pagepane/store.ts";
 import { registerArcDraft } from "../../clients/ui/src/pages/arc/draft-guard.ts";
 import { RouterProvider, useRouter, type Router } from "../../clients/ui/src/pages/router.tsx";
+import { registerSidebarSessionCycle } from "../../clients/ui/src/views/sidebar-session-cycle.ts";
 import { ContributionRegistry } from "../../clients/ui/src/registry/contributions.ts";
 import { CORE_CONTAINERS, registerCoreContributions } from "../../clients/ui/src/registry/core.ts";
 import { ClosedTabs } from "../../clients/ui/src/workbench/closed-tabs.ts";
@@ -26,16 +27,17 @@ function apply(state: LayoutState, ...actions: LayoutAction[]): LayoutState {
     return actions.reduce((current, action) => reduceLayout(current, action, snapshot), state);
 }
 
-test("@core tab shortcuts match shifted physical keys without changing Back and Forward", () => {
+test("@core bracket shortcuts step previous/next while shifted brackets walk history", () => {
     const key = (code: string, shift: boolean, platform = "darwin") => shortcutCommand({
         type: "keyDown", code, shift, alt: false, meta: platform === "darwin", control: platform !== "darwin", isAutoRepeat: false,
     }, platform);
-    expect(key("BracketLeft", true)).toBe("layout.previousTab");
-    expect(key("BracketRight", true)).toBe("layout.nextTab");
+    expect(key("BracketLeft", false)).toBe("layout.previousTab");
+    expect(key("BracketRight", false)).toBe("layout.nextTab");
     expect(key("KeyT", true)).toBe("layout.reopenTab");
-    expect(key("BracketLeft", false)).toBe("go.back");
-    expect(key("BracketRight", false)).toBe("go.forward");
-    expect(key("BracketLeft", true, "linux")).toBe("layout.previousTab");
+    expect(key("BracketLeft", true)).toBe("go.back");
+    expect(key("BracketRight", true)).toBe("go.forward");
+    expect(key("BracketLeft", false, "linux")).toBe("layout.previousTab");
+    expect(key("BracketLeft", true, "linux")).toBe("go.back");
     expect(key("KeyT", true, "win32")).toBe("layout.reopenTab");
 });
 
@@ -85,6 +87,7 @@ test("@core closed-tab history is bounded and independent for each pane", () => 
 async function fixture(
     run: (router: () => Router, controller: () => LayoutController) => Promise<void>,
     browser?: (command: string, value?: unknown) => Promise<BrowserState | undefined>,
+    centerTabs?: { readonly max: number; readonly projectMax: number },
 ): Promise<void> {
     const window = new Window({ url: "https://example.test/" });
     const globals: Record<string, unknown> = {
@@ -100,6 +103,7 @@ async function fixture(
     }
     Object.defineProperty(window, "veraDesktop", { configurable: true, value: {
         loadLayout: async () => undefined, saveLayout: async () => {}, onEvent: () => () => {}, browser,
+        ...(centerTabs === undefined ? {} : { centerTabs }),
     } });
     let router: Router;
     let controller: LayoutController;
@@ -167,7 +171,7 @@ test("@core a tab that a full center replaced reopens like a closed tab", async 
         expect(agents()).not.toContain("second");
         await act(async () => controller().commands.execute("layout.reopenTab", { area: "center" }));
         expect(agents()).toContain("second");
-    });
+    }, undefined, { max: 4, projectMax: 1 });
 });
 
 test("@core reopen after the last tab closes stays in its pane", async () => {
@@ -301,4 +305,64 @@ test("@core reopen retains its entry when the kind is at capacity", async () => 
         await act(async () => controller().commands.execute("layout.reopenTab", { area: "rightPane" }));
         expect(router().workbench.layout.panes.rightPane.tabs[0]?.container).toBe(CORE_CONTAINERS.subagents);
     });
+});
+
+// A sidebar with one item, counting how often Previous or Next reached it.
+function sidebarProbe(): { readonly opened: () => number; readonly dispose: () => void } {
+    let opened = 0;
+    const dispose = registerSidebarSessionCycle({
+        getTargets: () => [{ key: "session:probe", open: () => { opened += 1; }, isCurrent: () => false }],
+    });
+    return { opened: () => opened, dispose };
+}
+
+test("@core next steps the sidebar when the center's only other tab is a page", async () => {
+    await fixture(async (router, controller) => {
+        await act(async () => router().navigate({ kind: "customize" }));
+        await act(async () => router().navigate({ kind: "home" }));
+        expect(router().workbench.layout.panes.center.tabs.map((tab) => tab.container)).toHaveLength(2);
+        const sidebar = sidebarProbe();
+        try {
+            await act(async () => controller().commands.execute("layout.nextTab", { area: "center" }));
+            expect(sidebar.opened()).toBe(1);
+        } finally {
+            sidebar.dispose();
+        }
+    }, undefined, { max: 4, projectMax: 1 });
+});
+
+test("@core next leaves a right pane that was clicked and then hidden", async () => {
+    await fixture(async (router, controller) => {
+        await act(async () => router().dispatchLayout({ type: "openTab", container: CORE_CONTAINERS.files, tab: "right", area: "rightPane" }));
+        const target = document.createElement("button");
+        target.setAttribute("data-placement", "rightPane");
+        document.body.appendChild(target);
+        await act(async () => target.focus());
+        await act(async () => target.blur());
+        await act(async () => router().dispatchLayout({ type: "toggleLocation", location: "rightPane" }));
+        target.setAttribute("hidden", "");
+        const sidebar = sidebarProbe();
+        try {
+            await act(async () => controller().commands.execute("layout.nextTab"));
+            expect(sidebar.opened()).toBe(1);
+        } finally {
+            sidebar.dispose();
+            target.remove();
+        }
+    });
+});
+
+test("@core next steps several center tabs when neither pane has focus", async () => {
+    await fixture(async (router, controller) => {
+        await act(async () => router().navigate({ kind: "session", agentId: "first", title: "First", chat: true }));
+        await act(async () => router().navigate({ kind: "session", agentId: "second", title: "Second", chat: true }));
+        const sidebar = sidebarProbe();
+        try {
+            await act(async () => controller().commands.execute("layout.nextTab"));
+            expect(sidebar.opened()).toBe(0);
+            expect(router().route).toMatchObject({ kind: "home" });
+        } finally {
+            sidebar.dispose();
+        }
+    }, undefined, { max: 4, projectMax: 1 });
 });

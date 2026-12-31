@@ -1,25 +1,31 @@
-import { Fragment, useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 
 import { CodeIcon, EyeIcon, MoreIcon } from "../components/Icons.tsx";
-import { KindIcon } from "./KindIcon.tsx";
-import { KIND_LABELS } from "../customize/catalog.ts";
+import { ItemIcon } from "./ItemIcon.tsx";
+import type { InstalledPluginActions } from "./installedActions.ts";
 import { SOURCE_TEXT_LIMIT } from "../customize/wire.ts";
 import { OverlaySheet } from "../overlays/OverlaySheet.tsx";
 import { Markdown } from "../session/Markdown.tsx";
-import type { DesktopExtensionsState } from "../customize/useDesktopExtensions.ts";
 import {
     pluginFacts,
     pluginName,
     pluginOff,
     pluginSheetMeta,
+    type PluginFact,
     type PluginItem,
 } from "./items.ts";
+import { itemName } from "./itemNames.ts";
 import { PluginMenu } from "./PluginMenu.tsx";
+import { rowDescription } from "./sections.ts";
+import { TabList } from "./TabList.tsx";
 
 export interface PluginSheetProps {
     readonly item: PluginItem;
     readonly folderLabel: string | undefined;
-    readonly extensions: DesktopExtensionsState;
+    // Set for a plugin or extension the window can turn off or remove.
+    readonly installed?: InstalledPluginActions;
+    // The sign-ins of an installed plugin's servers.
+    readonly signIn?: ReactNode;
     readonly onClose: () => void;
     readonly onTryNow: (item: PluginItem) => void;
 }
@@ -27,126 +33,92 @@ export interface PluginSheetProps {
 type Tab = "overview" | "files";
 type FileView = "rendered" | "source";
 
-export function PluginSheet({ item, folderLabel, extensions, onClose, onTryNow }: PluginSheetProps) {
+const SHEET_TABS: readonly { readonly id: Tab; readonly label: string }[] = [
+    { id: "overview", label: "Overview" },
+    { id: "files", label: "Files · 1" },
+];
+
+export function PluginSheet({ item, folderLabel, installed, signIn, onClose, onTryNow }: PluginSheetProps) {
     const [tab, setTab] = useState<Tab>("overview");
     const [fileView, setFileView] = useState<FileView>("rendered");
     const [menu, setMenu] = useState<{ readonly x: number; readonly y: number } | undefined>(undefined);
     const content = item.source?.content ?? "";
     const path = item.source?.path;
-    const files = path === undefined ? 0 : 1;
-    const extension = item.extension;
-    const isExtension = extension !== undefined;
+    const rendered = withoutFrontmatter(content);
     const canTry = item.kind === "skills" && !item.failed;
 
-    const foot = isExtension || canTry ? (
+    const foot = canTry || installed !== undefined ? (
         <>
-            {extension === undefined ? null : (
-                <button
-                    type="button"
-                    className="plugin-danger"
-                    disabled={extensions.busy}
-                    data-desktop-extension-remove={extension.id}
-                    onClick={() => extensions.remove(extension.id)}
-                >
-                    Uninstall
-                </button>
+            {installed === undefined ? null : (
+                <>
+                    <button type="button" className="plugin-danger" data-plugin-remove onClick={installed.onRemove}>Remove</button>
+                    <button type="button" className="ghost-btn" data-plugin-toggle onClick={installed.onToggle}>
+                        {installed.off ? "Turn on" : "Turn off"}
+                    </button>
+                </>
             )}
             {canTry ? (
                 <button type="button" className="plugin-try" data-plugin-try onClick={() => onTryNow(item)}>
-                    Try now
+                    Try in a new chat
                 </button>
             ) : null}
         </>
     ) : undefined;
 
     const head = (
-        <div className="plugin-sheet-tools">
-            {extension === undefined ? null : (
-                <button
-                    type="button"
-                    role="switch"
-                    className="appearance-switch"
-                    aria-checked={extension.enabled}
-                    aria-label={extension.id}
-                    title={extension.enabled ? "Turn off" : "Turn on"}
-                    disabled={extensions.busy}
-                    data-desktop-extension-switch={extension.id}
-                    onClick={() => extensions.toggle(extension.id, !extension.enabled)}
-                >
-                    <span className="appearance-switch-knob" />
-                </button>
-            )}
-            <button
-                type="button"
-                className="icon-button plugin-sheet-more"
-                aria-label="More actions"
-                aria-haspopup="menu"
-                data-plugin-menu
-                onClick={(event) => {
-                    const box = event.currentTarget.getBoundingClientRect();
-                    setMenu({ x: box.right - 8, y: box.bottom + 4 });
-                }}
-            >
-                <MoreIcon />
-            </button>
-        </div>
+        <button
+            type="button"
+            className="icon-button plugin-sheet-more"
+            aria-label="More actions"
+            aria-haspopup="menu"
+            data-plugin-menu
+            onClick={(event) => {
+                const box = event.currentTarget.getBoundingClientRect();
+                setMenu({ x: box.right - 8, y: box.bottom + 4 });
+            }}
+        >
+            <MoreIcon />
+        </button>
     );
 
     return (
         <OverlaySheet
-            title={<>{pluginName(item)} <span className="plugin-sheet-kind">{KIND_LABELS[item.kind].singular}</span></>}
-            lead={<span className="plugin-sheet-tile" data-off={pluginOff(item)}><KindIcon kind={item.kind} /></span>}
+            title={pluginName(item)}
+            lead={<ItemIcon name={item.name} size="sheet" dimmed={pluginOff(item)} />}
             onClose={onClose}
             head={head}
             foot={foot}
             className="plugins-sheet"
             name="plugin-detail"
+            holdFocus
         >
-            <p className="plugin-sheet-meta">{pluginSheetMeta(item, folderLabel).join(" · ")}</p>
-            <p className="plugin-sheet-description">{item.description}</p>
+            <p className="plugin-sheet-meta">{pluginSheetMeta(item).join(" · ")}</p>
+            <p className="plugin-sheet-description">{rowDescription(item)}</p>
+            {signIn}
             {item.kind === "plugins" ? (
                 <div className="plugin-overview">
                     <div className="plugin-markdown" data-plugin-contents>
                         <PluginParts title="Skills" names={item.pluginContents?.skills ?? []} />
                         <PluginParts title="Agents" names={item.pluginContents?.agents ?? []} />
-                        <p className="plugin-note">
-                            Change this plugin with <code>vera plugin disable {item.name}</code>,{" "}
-                            <code>vera plugin remove {item.name}</code>, or <code>/plugins</code> in the terminal.
-                        </p>
                     </div>
                     <Facts item={item} folderLabel={folderLabel} />
                 </div>
             ) : (<>
-            <div className="plugin-tabs" role="tablist" aria-label="Plugin details">
-                <button
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === "overview"}
-                    className="plugin-tab"
-                    data-plugin-tab="overview"
-                    onClick={() => setTab("overview")}
-                >
-                    Overview
-                </button>
-                <button
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === "files"}
-                    className="plugin-tab"
-                    data-plugin-tab="files"
-                    onClick={() => setTab("files")}
-                >
-                    Files · {files}
-                </button>
-            </div>
+            {path === undefined ? null : (
+                <TabList
+                    tabs={SHEET_TABS}
+                    selected={tab}
+                    onPick={setTab}
+                    label="Plugin details"
+                    className="plugin-tabs"
+                    tabClassName="plugin-tab"
+                    idAttribute="data-plugin-tab"
+                />
+            )}
             {tab === "overview" ? (
                 <div className="plugin-overview">
                     <div className="plugin-markdown">
-                        {content.length === 0 ? (
-                            <p className="plugin-empty">No file content was read for this item.</p>
-                        ) : (
-                            <Markdown text={content} />
-                        )}
+                        {rendered.length === 0 ? null : <Markdown text={rendered} />}
                         {content.length >= SOURCE_TEXT_LIMIT ? (
                             <p className="plugin-note">
                                 Shown up to {SOURCE_TEXT_LIMIT.toLocaleString("en-US")} characters. The file holds the rest.
@@ -157,53 +129,47 @@ export function PluginSheet({ item, folderLabel, extensions, onClose, onTryNow }
                 </div>
             ) : (
                 <div className="plugin-files">
-                    {path === undefined ? (
-                        <p className="plugin-empty">No file was read for this item.</p>
-                    ) : (
-                        <>
-                            <div className="plugin-file-head">
-                                <code className="plugin-file-path">{path}</code>
-                                <span className="plugin-file-toggle" role="group" aria-label="File view">
-                                    <button
-                                        type="button"
-                                        className="plugin-icon-button"
-                                        aria-label="Rendered"
-                                        aria-pressed={fileView === "rendered"}
-                                        data-plugin-file-view="rendered"
-                                        onClick={() => setFileView("rendered")}
-                                    >
-                                        <EyeIcon />
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className="plugin-icon-button"
-                                        aria-label="Source"
-                                        aria-pressed={fileView === "source"}
-                                        data-plugin-file-view="source"
-                                        onClick={() => setFileView("source")}
-                                    >
-                                        <CodeIcon />
-                                    </button>
-                                </span>
+                    <div className="plugin-file-head">
+                        <code className="plugin-file-path">{path}</code>
+                        <span className="plugin-file-toggle" role="group" aria-label="File view">
+                            <button
+                                type="button"
+                                className="plugin-icon-button"
+                                aria-label="Rendered"
+                                aria-pressed={fileView === "rendered"}
+                                data-plugin-file-view="rendered"
+                                onClick={() => setFileView("rendered")}
+                            >
+                                <EyeIcon />
+                            </button>
+                            <button
+                                type="button"
+                                className="plugin-icon-button"
+                                aria-label="Source"
+                                aria-pressed={fileView === "source"}
+                                data-plugin-file-view="source"
+                                onClick={() => setFileView("source")}
+                            >
+                                <CodeIcon />
+                            </button>
+                        </span>
+                    </div>
+                    {fileView === "rendered" ? (
+                        content.length === 0 ? (
+                            <p className="plugin-empty">The file is empty.</p>
+                        ) : (
+                            <div className="plugin-markdown">
+                                <Markdown text={rendered} />
                             </div>
-                            {fileView === "rendered" ? (
-                                content.length === 0 ? (
-                                    <p className="plugin-empty">The file is empty.</p>
-                                ) : (
-                                    <div className="plugin-markdown">
-                                        <Markdown text={content} />
-                                    </div>
-                                )
-                            ) : (
-                                <SourceView text={content} />
-                            )}
-                            {content.length >= SOURCE_TEXT_LIMIT ? (
-                                <p className="plugin-note">
-                                    Shown up to {SOURCE_TEXT_LIMIT.toLocaleString("en-US")} characters. The file holds the rest.
-                                </p>
-                            ) : null}
-                        </>
+                        )
+                    ) : (
+                        <SourceView text={content} />
                     )}
+                    {content.length >= SOURCE_TEXT_LIMIT ? (
+                        <p className="plugin-note">
+                            Shown up to {SOURCE_TEXT_LIMIT.toLocaleString("en-US")} characters. The file holds the rest.
+                        </p>
+                    ) : null}
                 </div>
             )}
             </>)}
@@ -212,13 +178,17 @@ export function PluginSheet({ item, folderLabel, extensions, onClose, onTryNow }
     );
 }
 
+// The name and description block at the top of a skill file is for Vera, not the reader.
+function withoutFrontmatter(text: string): string {
+    return text.replace(/^---\r?\n[\s\S]*?\r?\n---(\r?\n|$)/, "");
+}
+
 function PluginParts({ title, names }: { readonly title: string; readonly names: readonly string[] }) {
+    if (names.length === 0) return null;
     return (
         <section>
             <h3>{title}</h3>
-            {names.length === 0 ? <p className="plugin-empty">None loaded.</p> : (
-                <ul>{names.map((name) => <li key={name}>{name}</li>)}</ul>
-            )}
+            <ul>{names.map((name) => <li key={name}>{itemName(name)}</li>)}</ul>
         </section>
     );
 }
@@ -229,10 +199,35 @@ function Facts({ item, folderLabel }: { readonly item: PluginItem; readonly fold
             {pluginFacts(item, folderLabel).map((fact) => (
                 <Fragment key={fact.label}>
                     <dt>{fact.label}</dt>
-                    <dd className={fact.code ? "plugin-code" : undefined}>{fact.value}</dd>
+                    <dd
+                        className={factClass(fact)}
+                        title={fact.code ? fact.value : undefined}
+                    >
+                        {fact.breaksAtSlash ? <BreakAfterSlashes text={fact.value} /> : fact.value}
+                    </dd>
                 </Fragment>
             ))}
         </dl>
+    );
+}
+
+function factClass(fact: PluginFact): string | undefined {
+    if (fact.breaksAtSlash) return "plugin-code plugin-fact-path";
+    return fact.code ? "plugin-code plugin-fact-command" : undefined;
+}
+
+// Each part is its own box, so a line ends inside a name only when the name is wider than the line.
+function BreakAfterSlashes({ text }: { readonly text: string }) {
+    const parts = text.split("/");
+    return (
+        <>
+            {parts.map((part, index) => (
+                <Fragment key={index}>
+                    <span className="plugin-path-part">{index === parts.length - 1 ? part : `${part}/`}</span>
+                    <wbr />
+                </Fragment>
+            ))}
+        </>
     );
 }
 

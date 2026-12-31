@@ -67,10 +67,10 @@ export function UserMessage({ block, first, busy, controls, state: current, acti
                     {current.error === undefined ? null : <p className="session-notice session-notice-error" role="alert">{current.error}</p>}
                 </div>
             ) : first ? (
-                <div className="user-turn" data-find-entry={block.entryId}>{forwardedLabel(block.forwardedFrom)}{block.text}<SentImageCards attachments={block.attachments ?? []} /></div>
+                <div className="user-turn" data-find-entry={block.entryId}>{forwardedLabel(block.forwardedFrom)}{block.text}<SentImageCards attachments={block.attachments ?? []} blockKey={block.key} /></div>
             ) : (
                 <div className="user-bubble-row">
-                    <div className="user-bubble" data-find-entry={block.entryId}>{forwardedLabel(block.forwardedFrom)}{block.text}<SentImageCards attachments={block.attachments ?? []} /></div>
+                    <div className="user-bubble" data-find-entry={block.entryId}>{forwardedLabel(block.forwardedFrom)}{block.text}<SentImageCards attachments={block.attachments ?? []} blockKey={block.key} /></div>
                 </div>
             )}
             {controls === undefined || editing || messageBoundaryId(block.entryId) === undefined ? null : (

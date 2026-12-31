@@ -117,24 +117,34 @@
 
 /* These tabs have no close button, so they keep the normal side padding. */
 .switcher[data-variant="pills"] .project-switcher-pill > .switcher-item {
-    gap: calc(var(--vera-space) * 0.75);
+    gap: calc(var(--vera-space) * 1.5);
     padding-right: calc(var(--vera-space) * 2.25);
 }
 
+.project-switcher-pill .project-tab-icon {
+    width: calc(var(--vera-space) * 3.75);
+    height: calc(var(--vera-space) * 3.75);
+}
+
 .project-tab-count {
-    min-width: calc(var(--vera-space) * 3.5);
-    padding: 0 calc(var(--vera-space) * 0.75);
+    display: inline-grid;
+    min-width: calc(var(--vera-space) * 4.5);
+    height: calc(var(--vera-space) * 4.5);
+    padding: 0 calc(var(--vera-space) * 1.25);
     color: var(--vera-text-dim);
     font-size: calc(var(--vera-font-size-label) * 0.95);
-    line-height: 1.55;
+    font-weight: 500;
+    line-height: 1;
     text-align: center;
     background: var(--vera-surface-raised);
-    border-radius: calc(var(--vera-space) * 2);
+    border-radius: calc(var(--vera-space) * 4.5);
+    place-items: center;
 }
 
 .project-switcher-pill[data-active="true"] .project-tab-count {
-    color: var(--vera-text);
-    background: var(--vera-surface-hover);
+    color: var(--vera-accent-text);
+    background: var(--vera-accent);
+    font-weight: 600;
 }
 
 .project-follow-bar {
@@ -142,7 +152,7 @@
     flex: 0 0 auto;
     align-items: center;
     min-height: calc(var(--vera-space) * 8);
-    padding: 0 calc(var(--vera-space) * 2);
+    padding: 0 calc(var(--vera-space) * 3);
     color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
     border-bottom: thin solid var(--vera-border);
@@ -151,7 +161,7 @@
 .project-breadcrumb {
     display: flex;
     flex: 1 1 auto;
-    gap: calc(var(--vera-space));
+    gap: calc(var(--vera-space) * 1.5);
     align-items: center;
     min-width: 0;
 }
@@ -186,6 +196,7 @@
     min-width: 0;
     overflow: hidden;
     color: var(--vera-text);
+    font-size: var(--vera-font-size-body);
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -270,7 +281,7 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    background: var(--vera-surface);
+    background: transparent;
 }
 
 .threads-panel,
@@ -295,11 +306,11 @@
     top: 0;
     z-index: 1;
     margin: 0;
-    padding: calc(var(--vera-space) * 2.5) 0 calc(var(--vera-space));
+    padding: calc(var(--vera-space) * 3.5) 0 calc(var(--vera-space) * 1.5);
     color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
     font-weight: 500;
-    background: var(--vera-surface);
+    background: color-mix(in srgb, var(--vera-surface) 97.5%, var(--vera-text));
 }
 
 .thread-group-count {
@@ -386,7 +397,7 @@
     gap: calc(var(--vera-space) * 1.5);
     align-items: flex-start;
     min-width: 0;
-    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 1.5) calc(var(--vera-space));
+    padding: calc(var(--vera-space) * 2) calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2) calc(var(--vera-space));
     color: inherit;
     font: inherit;
     text-align: left;

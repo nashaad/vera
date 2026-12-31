@@ -7,6 +7,7 @@ import {
     readdirSync,
     rmSync,
     symlinkSync,
+    chmodSync,
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,12 +18,16 @@ import {
     listPlugins,
     pluginStorePaths,
     removePlugin,
+    pluginManager,
     setPluginEnabled,
     showPlugin,
 } from "../../src/plugins/manager.ts";
 import {
+    AGENT_MCP_SCHEMA,
     AGENT_PLUGIN_SCHEMA,
 } from "../../src/plugins/naming.ts";
+import { TokenStore } from "../../extensions/mcp/tokens.ts";
+import { runPluginCommand } from "../../clients/tui/main/plugin-ops.ts";
 import { PluginManagerError } from "../../src/plugins/registry.ts";
 import {
     pluginDataDirectoryIn,
@@ -359,13 +364,30 @@ test("a dry run previews without creating the plugin store", () => {
     }
 });
 
+function directorySymlink(target: string, path: string): void {
+    symlinkSync(target, path, process.platform === "win32" ? "junction" : undefined);
+}
+
 test("@core a symlink in the package is refused", () => {
     const { root, home } = temporaryHome();
     try {
         const source = agentPluginSource(root);
         const outside = join(root, "outside.ts");
         writeFileSync(outside, "export default {};\n");
-        symlinkSync(outside, join(source, "linked.ts"));
+        try {
+            symlinkSync(outside, join(source, "linked.ts"));
+        } catch (error) {
+            // A file symlink needs elevation on Windows; a directory junction
+            // still exercises the package symlink refusal without it.
+            const code = (error as NodeJS.ErrnoException).code;
+            if (process.platform !== "win32" || (code !== "EPERM" && code !== "EACCES")) {
+                throw error;
+            }
+            const outsideDirectory = join(root, "outside-directory");
+            mkdirSync(outsideDirectory);
+            writeFileSync(join(outsideDirectory, "outside.ts"), "export default {};\n");
+            directorySymlink(outsideDirectory, join(source, "linked-directory"));
+        }
         expect(() => installPlugin(source, { home }))
             .toThrow("Symlinks are not supported in package sources");
         expect(listPlugins({ home }).plugins).toEqual([]);
@@ -379,7 +401,7 @@ test("a symlinked source folder is refused", () => {
     try {
         const source = agentPluginSource(root);
         const link = join(root, "source-link");
-        symlinkSync(source, link);
+        directorySymlink(source, link);
         expect(() => installPlugin(link, { home }))
             .toThrow("Plugin source is a symlink");
     } finally {
@@ -680,7 +702,7 @@ test("a symlinked plugin data directory is refused", () => {
         writeFileSync(join(outside, "state.txt"), "state");
         const dataDirectory = pluginDataDirectoryIn(veraHome, "sample-plugin");
         mkdirSync(dirname(dataDirectory), { recursive: true });
-        symlinkSync(outside, dataDirectory);
+        directorySymlink(outside, dataDirectory);
         expect(() => showPlugin("sample-plugin", { home }))
             .toThrow("Plugin data directory is a symlink");
         expect(() => removePlugin("sample-plugin", { home, purge: true }))
@@ -699,11 +721,165 @@ test("a symlinked lock file is refused", () => {
         const lockPath = `${pluginStorePaths({ home }).registry_path}.lock`;
         mkdirSync(dirname(lockPath), { recursive: true });
         const target = join(root, "lock-target");
-        writeFileSync(target, "");
-        symlinkSync(target, lockPath);
+        mkdirSync(target);
+        directorySymlink(target, lockPath);
         expect(() => installPlugin(source, { home }))
             .toThrow("Lock file is a symlink");
     } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("removing a plugin drops its MCP tokens unless another plugin keeps the name", () => {
+    const { root, home, veraHome } = temporaryHome();
+    try {
+        const first = agentPluginSource(join(root, "first"), "plugin-first");
+        writeFileSync(join(first, "mcp.json"), JSON.stringify({
+            $schema: AGENT_MCP_SCHEMA,
+            mcpServers: {
+                gull: { type: "stdio", command: ["bun", "gull.ts"] },
+                shared: { type: "stdio", command: ["bun", "shared.ts"] },
+            },
+        }));
+        const second = agentPluginSource(join(root, "second"), "plugin-second");
+        writeFileSync(join(second, "mcp.json"), JSON.stringify({
+            $schema: AGENT_MCP_SCHEMA,
+            mcpServers: {
+                shared: { type: "stdio", command: ["bun", "shared.ts"] },
+            },
+        }));
+        installPlugin(first, { home });
+        installPlugin(second, { home });
+
+        const store = new TokenStore(join(veraHome, "machine", "extension-data", "vera.mcp"));
+        const token = {
+            accessToken: "access",
+            refreshToken: "refresh",
+            expiresAt: Date.now() + 60_000,
+            tokenEndpoint: "https://example.test/token",
+            clientId: "client",
+            resource: "https://example.test/mcp",
+        };
+        store.write("gull", token);
+        store.write("shared", token);
+        store.write("elsewhere", token);
+
+        removePlugin("plugin-first", { home });
+
+        expect(store.read("gull")).toBeUndefined();
+        expect(store.read("shared")).toBeDefined();
+        expect(store.read("elsewhere")).toBeDefined();
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+function revokeServer(status = 200) {
+    const authorizations: (string | null)[] = [];
+    const server = Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        fetch: (request) => {
+            authorizations.push(request.headers.get("authorization"));
+            return new Response(null, { status });
+        },
+    });
+    return { url: `${server.url}revoke`, authorizations, stop: () => server.stop(true) };
+}
+
+function signedInPlugin(root: string, home: string, veraHome: string, revokeUrl: string) {
+    const source = agentPluginSource(root, "revocable-plugin");
+    writeFileSync(join(source, "mcp.json"), JSON.stringify({
+        $schema: AGENT_MCP_SCHEMA,
+        mcpServers: { revocable: { type: "http", url: "https://example.test/mcp" } },
+    }));
+    installPlugin(source, { home });
+    const store = new TokenStore(join(veraHome, "machine", "extension-data", "vera.mcp"));
+    store.write("revocable", {
+        accessToken: "abc",
+        tokenEndpoint: "https://example.test/token",
+        clientId: "client",
+        resource: "https://example.test/mcp",
+        serverUrl: "https://example.test/mcp",
+        revokeUrl,
+    });
+    return { store, source };
+}
+
+test("removing a plugin revokes the tokens it alone owns", async () => {
+    const { root, home, veraHome } = temporaryHome();
+    const server = revokeServer();
+    try {
+        const { store } = signedInPlugin(root, home, veraHome, server.url);
+        const removal = removePlugin("revocable-plugin", { home });
+
+        expect(store.read("revocable")).toBeUndefined();
+        expect(await removal.revocation).toEqual([]);
+        expect(server.authorizations).toEqual(["Bearer abc"]);
+    } finally {
+        server.stop();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("a token another owner still uses is neither revoked nor deleted", async () => {
+    const { root, home, veraHome } = temporaryHome();
+    const server = revokeServer();
+    try {
+        const { store } = signedInPlugin(root, home, veraHome, server.url);
+        writeFileSync(join(veraHome, "config.json"), JSON.stringify({
+            extensions: [{
+                path: "/unused",
+                config: { servers: { revocable: { url: "https://example.test/mcp" } } },
+            }],
+        }));
+        const removal = removePlugin("revocable-plugin", { home });
+
+        await removal.revocation;
+        expect(store.read("revocable")).toBeDefined();
+        expect(server.authorizations).toEqual([]);
+    } finally {
+        server.stop();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test.skipIf(process.platform === "win32")("a removal that fails revokes nothing", async () => {
+    const { root, home, veraHome } = temporaryHome();
+    const server = revokeServer();
+    try {
+        const { store } = signedInPlugin(root, home, veraHome, server.url);
+        // The installed folder cannot be moved out of a read-only directory.
+        chmodSync(join(veraHome, "plugins"), 0o500);
+        try {
+            expect(() => removePlugin("revocable-plugin", { home })).toThrow();
+        } finally {
+            chmodSync(join(veraHome, "plugins"), 0o700);
+        }
+        await Bun.sleep(50);
+        expect(store.read("revocable")).toBeDefined();
+        expect(server.authorizations).toEqual([]);
+    } finally {
+        server.stop();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("a refused revoke is reported and the plugin is still removed", async () => {
+    const { root, home, veraHome } = temporaryHome();
+    const server = revokeServer(500);
+    try {
+        signedInPlugin(root, home, veraHome, server.url);
+        const outcome = runPluginCommand(
+            { operation: "remove", name: "revocable-plugin", purge: false },
+            { ...pluginManager, remove: (name, options) => removePlugin(name, { ...options, home }) },
+        );
+
+        expect(outcome.text).toContain("Removed revocable-plugin.");
+        expect(await outcome.followUp).toContain("revocable");
+        expect(listPlugins({ home }).plugins).toEqual([]);
+    } finally {
+        server.stop();
         rmSync(root, { recursive: true, force: true });
     }
 });

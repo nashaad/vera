@@ -1,5 +1,7 @@
 import { RecordStatusPicker } from "./RecordStatusPicker.tsx";
-import { ArcRecordContext } from "./ArcRecordSheet.tsx";
+import { ArcRecordContext, useAskBeforeSheetCloses } from "./ArcRecordSheet.tsx";
+import { createPortal } from "react-dom";
+import { ArcDraftWarning } from "./ArcDraftWarning.tsx";
 import { useContext, useEffect, useRef, useState, type ReactNode, type FormEvent } from "react";
 
 import type { TaskScope } from "../routes.ts";
@@ -19,6 +21,8 @@ import type { ArcTaskCreateSource } from "./create-source.ts";
 import { prepareArcTaskCreate, submitArcCreateOnEnter } from "./create-validation.ts";
 import type { ArcRequestBudget } from "./request-budget.ts";
 import { useArcCreateRequest } from "./use-create-request.ts";
+import { notifyArcDraft, registerArcDraft } from "./draft-guard.ts";
+import { usePaneTab } from "../../workbench/tab-context.tsx";
 
 export interface ArcNewTaskFormProps {
     readonly source: ArcTaskCreateSource;
@@ -187,6 +191,22 @@ function TaskRecordFields({ fields, change, project, inherited, epicName, place,
     </>;
 }
 
+// Typed text that is not yet a task makes closing or leaving the tab ask first.
+function useNewTaskDraft(dirty: boolean, phase: ArcCreateState["phase"], discard: () => void): () => void {
+    const tab = usePaneTab();
+    const created = useRef(false);
+    const current = useRef({ dirty, phase, discard });
+    current.current = { dirty, phase, discard };
+    useEffect(() => registerArcDraft({
+        tab,
+        isDirty: () => current.current.dirty && !created.current,
+        isSaving: () => current.current.phase === "sending",
+        discard: () => current.current.discard(),
+    }), [tab]);
+    useEffect(() => notifyArcDraft(), [phase]);
+    return () => { created.current = true; };
+}
+
 export function ArcNewTaskForm({ source, initialGroup, initialFilter, initialScope, initialTitle, onCreated, onRefresh, onCancel, budget }: ArcNewTaskFormProps) {
     const desktop = useArcDesktop();
     const { arc } = useArcSources();
@@ -220,6 +240,7 @@ export function ArcNewTaskForm({ source, initialGroup, initialFilter, initialSco
         send: (input) => source.createTask(input),
         validResult: (result) => typeof result?.id === "string" && result.id.length > 0,
         onCreated: (result) => {
+            settleDraft();
             stopFocusWatch.current();
             onCreated(result.id, !focusMoved.current);
         },
@@ -227,6 +248,22 @@ export function ArcNewTaskForm({ source, initialGroup, initialFilter, initialSco
     useEffect(() => {
         if (state.phase !== "waiting" && state.phase !== "sending") stopFocusWatch.current();
     }, [state.phase]);
+    const cancel = (): void => {
+        if (request.getState().phase === "sending") return;
+        request.stop();
+        onCancel();
+    };
+    const typed = [title, body, topic].some((text) => text.trim() !== "");
+    const settleDraft = useNewTaskDraft(typed, state.phase, cancel);
+    const [asking, setAsking] = useState(false);
+    const record = useContext(ArcRecordContext);
+    // In a sheet, one stray key or click would otherwise drop the typed text.
+    const askFirst = (): boolean => {
+        const ask = record && typed;
+        if (ask) setAsking(true);
+        return ask;
+    };
+    useAskBeforeSheetCloses(askFirst);
     const submit = (): void => {
         if (request.getState().phase !== "idle") {
             return;
@@ -246,8 +283,7 @@ export function ArcNewTaskForm({ source, initialGroup, initialFilter, initialSco
             ...(fields.dueAt && { dueAt: taskDueTimestamp(fields.dueAt) }),
             ...(fields.epic != null && { epic: fields.epic }), ...(assignee && { assignee }), ...(topic.trim() && { topic: topic.trim() }) });
     };
-    const record = useContext(ArcRecordContext);
-    return <ArcTaskCreateView hideHeading={record}
+    return <><ArcTaskCreateView hideHeading={record}
         source={source}
         title={title}
         body={body}
@@ -281,10 +317,7 @@ export function ArcNewTaskForm({ source, initialGroup, initialFilter, initialSco
         }}
         onSubmit={submit}
         onRefresh={() => { void request.refresh(onRefresh); }}
-        onCancel={() => {
-            if (request.getState().phase === "sending") return;
-            request.stop();
-            onCancel();
-        }}
-    />;
+        onCancel={() => { if (!askFirst()) cancel(); }}
+    />
+    {asking && createPortal(<ArcDraftWarning title="Discard task?" onCancel={() => setAsking(false)} onDiscard={cancel} />, document.body)}</>;
 }

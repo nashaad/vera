@@ -77,7 +77,7 @@ export function BrowserSync() {
             );
             for (const { page, area } of placeBrowserPages(plan.adopt, held.native.tabs, bound, areas, capacity)) {
                 const id = newBrowserTabId();
-                flushSync(() => latest.current.dispatch({ type: "openTab", container: BROWSER_CONTAINER, tab: id, area }));
+                flushSync(() => latest.current.dispatch({ type: "openTab", container: BROWSER_CONTAINER, tab: id, area, automatic: true }));
                 if (latest.current.layout.panes[area].tabs.some((tab) => tab.id === id)) browserSlots.bind(id, page);
                 else {
                     await nativeCommand("close", page);

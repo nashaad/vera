@@ -82,13 +82,23 @@ button {
 }
 
 :root[data-window-translucent="true"] .app,
-:root[data-window-translucent="true"] .stage,
-:root[data-window-translucent="true"] .location[data-location="rightPane"] {
+:root[data-window-translucent="true"] .stage {
     background: color-mix(in srgb, var(--vera-surface) calc(100% - var(--window-translucency)), transparent);
 }
 
 :root[data-window-translucent="true"] .location[data-location="sidebar"] {
-    background: color-mix(in srgb, var(--vera-surface-sidebar) calc(100% - var(--window-translucency)), transparent);
+    background: color-mix(in srgb,
+        color-mix(in srgb, var(--vera-surface-sidebar) 94%, var(--vera-text)) calc(100% - var(--window-translucency)), transparent);
+}
+
+:root[data-window-translucent="true"] .location[data-location="rightPane"] {
+    background: color-mix(in srgb,
+        color-mix(in srgb, var(--vera-surface) 97.5%, var(--vera-text)) calc(100% - var(--window-translucency)), transparent);
+}
+
+:root[data-window-translucent="true"] .titlebar {
+    background: color-mix(in srgb,
+        color-mix(in srgb, var(--vera-titlebar) 97%, var(--vera-text)) calc(100% - var(--window-translucency)), transparent);
 }
 
 .spacer {

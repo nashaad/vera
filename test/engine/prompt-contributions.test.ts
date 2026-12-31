@@ -50,6 +50,7 @@ test("built-in prompt contributors return attributed plain data in order", () =>
         { id: "core.identity", owner: "core", target: "stable", title: "Identity" },
         { id: "core.vocabulary", owner: "core", target: "stable", title: "Vocabulary" },
         { id: "core.narration", owner: "core", target: "stable", title: "Narration" },
+        { id: "core.finishing", owner: "core", target: "stable", title: "Finishing work" },
         { id: "core.tools", owner: "core", target: "stable", title: "Tools" },
         { id: "core.workspace", owner: "core", target: "stable", title: "Workspace" },
         { id: "core.date", owner: "core", target: "contextual", title: "Date" },
@@ -77,6 +78,7 @@ test("an empty optional contribution does not disturb built-in order", () => {
         "core.identity",
         "core.vocabulary",
         "core.narration",
+        "core.finishing",
         "core.tools",
         "core.workspace",
         "core.date",
@@ -147,9 +149,10 @@ test("prompt contribution metadata records final order, bytes, and hashes", () =
         { id: "core.identity", order: 0 },
         { id: "core.vocabulary", order: 1 },
         { id: "core.narration", order: 2 },
-        { id: "core.tools", order: 3 },
-        { id: "core.workspace", order: 4 },
-        { id: "core.date", order: 5 },
+        { id: "core.finishing", order: 3 },
+        { id: "core.tools", order: 4 },
+        { id: "core.workspace", order: 5 },
+        { id: "core.date", order: 6 },
     ]);
     expect(metadata.every((entry) => entry.bytes > 0)).toBe(true);
     expect(metadata.every((entry) => /^[a-f0-9]{64}$/.test(entry.sha256)))
@@ -184,6 +187,7 @@ test("a scratch directory adds the scratchpad contribution after the workspace",
         "core.identity",
         "core.vocabulary",
         "core.narration",
+        "core.finishing",
         "core.tools",
         "core.workspace",
         "core.scratchpad",
@@ -305,6 +309,7 @@ test("disabled contribution ids are omitted from both targets", () => {
         "core.identity",
         "core.vocabulary",
         "core.narration",
+        "core.finishing",
         "core.tools",
         "core.workspace",
     ]);
@@ -378,6 +383,23 @@ test("a saved order from before the vocabulary section gets it after identity", 
         "core.identity",
         "core.vocabulary",
         "core.narration",
+    ]);
+});
+
+test("a saved order from before the finishing section gets it before tools", () => {
+    const saved = DEFAULT_PROMPT_CONTRIBUTION_ORDER.filter((id) => id !== "core.finishing");
+    expect(() => validatePromptContributionOrder(saved)).not.toThrow();
+    const contributions = collectBuiltInPromptContributions({
+        tools: [],
+        workspace: "/work/vera",
+        date: new Date(2026, 6, 29),
+        projectInstructions: { files: [], warnings: [] },
+        contributionOrder: saved,
+    });
+    expect(contributions.slice(2, 5).map((entry) => entry.id)).toEqual([
+        "core.narration",
+        "core.finishing",
+        "core.tools",
     ]);
 });
 
@@ -646,6 +668,7 @@ test("always-on rules render either side of the repo instructions", () => {
         "core.identity",
         "core.vocabulary",
         "core.narration",
+        "core.finishing",
         "core.tools",
         "core.workspace",
         "core.date",

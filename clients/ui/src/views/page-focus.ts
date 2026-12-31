@@ -23,8 +23,8 @@ export function setPageFocus(workbench: WorkbenchApi, tab: string | undefined, o
     }
     const restore = hidden;
     hidden = undefined;
-    if (restore?.sidebar) dispatch({ type: "setLocationVisible", location: "sidebar", visible: true });
-    if (restore?.rightPane) dispatch({ type: "setLocationVisible", location: "rightPane", visible: true });
+    if (restore?.sidebar) dispatch({ type: "setLocationVisible", location: "sidebar", visible: true, automatic: true });
+    if (restore?.rightPane) dispatch({ type: "setLocationVisible", location: "rightPane", visible: true, automatic: true });
 }
 
 // True once, when the user shows a sidebar this hid: the mode is over and the page should be told.

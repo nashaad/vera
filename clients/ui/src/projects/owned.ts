@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { MAX_OWNED_LOOKUP_IDS, parseOwnedSessions, type ProjectSummary } from "../protocol/projects.ts";
+import { MAX_OWNED_LOOKUP_IDS, parseCoordinatorSessions, parseOwnedSessions, type ProjectSummary } from "../protocol/projects.ts";
 import { MAX_PROJECTS } from "./store.ts";
 
 // Rows past this many are never asked about, so a very long session list costs at most 10 requests.
@@ -21,6 +21,18 @@ interface Answers {
     flight: Set<string>;
     failed: Map<string, number>;
     owned: Set<string>;
+    coordinators: Set<string>;
+}
+
+export interface OwnedSessionSets {
+    readonly owned: ReadonlySet<string>;
+    readonly coordinators: ReadonlySet<string>;
+}
+
+const NOTHING: OwnedSessionSets = { owned: NONE, coordinators: NONE };
+
+function sameIds(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+    return left.size === right.size && [...right].every((id) => left.has(id));
 }
 
 export interface OwnedLookup {
@@ -29,6 +41,8 @@ export interface OwnedLookup {
     readonly rowIds: readonly string[];
     // Ids the loaded project pages already name; they are never asked about.
     readonly known: ReadonlySet<string>;
+    // Coordinator ids the loaded project pages name; they are never asked about either.
+    readonly knownCoordinators: ReadonlySet<string>;
     // From ownershipStamp. A different stamp means a session may have joined or left a project.
     readonly stamp: string;
 }
@@ -47,12 +61,13 @@ export function ownershipStamp(projects: readonly ProjectSummary[]): string {
     return `${newest}|${atNewest.join(",")}`;
 }
 
-// Session ids among the loaded rows that belong to one of the MAX_PROJECTS most recently updated
-// projects, which Projects can list. A project past the loaded pages is reached with Show more.
+// `owned` holds the ids among the loaded rows that belong to one of the MAX_PROJECTS most recently
+// updated projects, which Projects can list. A project past the loaded pages is reached with Show more.
+// `coordinators` holds the loaded rows that coordinate any project.
 // Answers are kept per session id across reloads. A change in the stamp marks them stale: they stay
 // published, so a session never flashes into the flat list, and each is asked again.
-export function useOwnedSessions({ active, rowIds, known, stamp }: OwnedLookup): ReadonlySet<string> {
-    const [owned, setOwned] = useState<ReadonlySet<string>>(NONE);
+export function useOwnedSessions({ active, rowIds, known, knownCoordinators, stamp }: OwnedLookup): OwnedSessionSets {
+    const [sets, setSets] = useState<OwnedSessionSets>(NOTHING);
     const [retry, setRetry] = useState(0);
     const answers = useRef<Answers>({
         stamp,
@@ -62,6 +77,7 @@ export function useOwnedSessions({ active, rowIds, known, stamp }: OwnedLookup):
         flight: new Set(),
         failed: new Map(),
         owned: new Set(),
+        coordinators: new Set(),
     });
     useEffect(() => {
         const state = answers.current;
@@ -79,20 +95,23 @@ export function useOwnedSessions({ active, rowIds, known, stamp }: OwnedLookup):
             state.answered.delete(id);
             state.fresh.delete(id);
             state.owned.delete(id);
+            state.coordinators.delete(id);
         }
         for (const id of [...state.failed.keys()]) if (!present.has(id)) state.failed.delete(id);
         // A loaded project's own list is an answer, so collapsing the loaded pages does not unhide its sessions.
         for (const id of rowIds) {
-            if (!known.has(id)) continue;
+            const coordinator = knownCoordinators.has(id);
+            if (!known.has(id) && !coordinator) continue;
             state.answered.add(id);
             state.fresh.add(id);
-            state.owned.add(id);
+            if (known.has(id)) state.owned.add(id);
+            if (coordinator) state.coordinators.add(id);
         }
         const publish = (): void => {
-            setOwned((previous) => (
-                previous.size === state.owned.size && [...state.owned].every((id) => previous.has(id))
+            setSets((previous) => (
+                sameIds(previous.owned, state.owned) && sameIds(previous.coordinators, state.coordinators)
                     ? previous
-                    : new Set(state.owned)
+                    : { owned: new Set(state.owned), coordinators: new Set(state.coordinators) }
             ));
         };
         publish();
@@ -120,9 +139,13 @@ export function useOwnedSessions({ active, rowIds, known, stamp }: OwnedLookup):
                 for (let start = 0; start < pending.length; start += MAX_OWNED_LOOKUP_IDS) {
                     const chunk = pending.slice(start, start + MAX_OWNED_LOOKUP_IDS);
                     let found: readonly string[] | undefined;
+                    let coordinators: readonly string[] | undefined;
                     try {
                         const result = await bridge("owned-sessions", { session_ids: chunk, within: MAX_PROJECTS });
-                        if (result.ok) found = parseOwnedSessions(result.value, chunk);
+                        if (result.ok) {
+                            found = parseOwnedSessions(result.value, chunk);
+                            coordinators = parseCoordinatorSessions(result.value, chunk);
+                        }
                     } catch {
                         found = undefined;
                     }
@@ -131,9 +154,9 @@ export function useOwnedSessions({ active, rowIds, known, stamp }: OwnedLookup):
                     for (const id of chunk) {
                         state.flight.delete(id);
                         // A failed chunk stays visible and waits out OWNED_RETRY_MS before it is asked again.
-                        if (found === undefined) state.failed.set(id, failedAt);
+                        if (found === undefined || coordinators === undefined) state.failed.set(id, failedAt);
                     }
-                    if (found === undefined) {
+                    if (found === undefined || coordinators === undefined) {
                         failedAny = true;
                         continue;
                     }
@@ -141,8 +164,10 @@ export function useOwnedSessions({ active, rowIds, known, stamp }: OwnedLookup):
                         state.answered.add(id);
                         state.fresh.add(id);
                         state.owned.delete(id);
+                        state.coordinators.delete(id);
                     }
                     for (const id of found) state.owned.add(id);
+                    for (const id of coordinators) state.coordinators.add(id);
                     publish();
                 }
                 // Runs the effect once more so it schedules the retry for when the wait ends.
@@ -152,6 +177,6 @@ export function useOwnedSessions({ active, rowIds, known, stamp }: OwnedLookup):
         return () => {
             if (timer !== undefined) clearTimeout(timer);
         };
-    }, [active, rowIds, known, stamp, retry]);
-    return active ? owned : NONE;
+    }, [active, rowIds, known, knownCoordinators, stamp, retry]);
+    return active ? sets : NOTHING;
 }

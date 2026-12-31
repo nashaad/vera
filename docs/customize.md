@@ -5,88 +5,111 @@ description: "Browse the instructions, definitions, skills, and extensions avail
 
 # Plugins page
 
-The desktop Plugins page lists plugin packages, extensions and skills. The
+The desktop Plugins page lists plugins, desktop extensions and skills. The
 terminal's `/plugins` browser also lists agents, instruction files and memory
 files.
 
 ## The desktop page
 
 Open Plugins from the sidebar, the Go menu, or the command palette. The page
-reads what a session in the selected folder loads.
+reads what a session in the selected folder loads. It has two tabs, Plugins and
+Skills.
 
-The toolbar holds a search field, a kind control, an icon-only Reload button,
-and Add. The kind control lists Plugins, Extensions and Skills, and the search
-field follows the selected kind. The page opens on Skills.
+The title row holds a search field, an icon-only Reload button, and Add. Search
+covers every item in the open tab. Reload reads the lists again.
 
-On Skills, Add offers Create with Vera, which opens a new chat with
-`/create-skill` in the composer without sending it. It also opens the home's
-skills folder or the selected folder's `.vera/skills` directory in the file
-manager, creating the directory if needed. The selected folder's option appears
-only when a folder is selected. Opening folders requires the desktop app.
-On Plugins, Add offers Install from folder. On Extensions, it offers Install
-from file.
+Add offers Install a plugin… and Create a skill on both tabs. On macOS, Install a
+plugin… opens one picker that accepts a plugin folder or a desktop extension
+package (`.tgz` or `.gz`). On Windows and Linux, Add has two install items, one
+for a folder and one for a file. Create a skill opens a new chat with
+`/create-skill` in the composer without sending it.
 
-The list stacks its scopes as sections. In this folder comes first, with its
-count, a note naming the folder, and the folder menu on the right. The menu
-chooses which folder to read, and Reload reads it again. Your home follows with
-its count and a note that it loads in every folder. Built in sits last, starts
-collapsed, and opens from its chevron; a kind with no items in that section has
-no Built in section. Included extensions' skills appear there. The
-Plugins kind has only Your home because plugins are installed in the home.
+Installing a plugin shows a preview of the package first. The preview shows its
+name, version, skills, agents, and MCP servers. Each server shows its transport
+and URL, and for a server that needs sign-in, its sign-in hosts and scopes. The
+preview also shows extension parts, ignored parts, and warnings. Choose Install
+or Cancel. If the manager refuses the preview, the sheet shows the reason and
+only offers Close. Install reports the result, then refreshes the list so the
+plugin and its items appear. When the plugin's host parts need a restart, Vera
+reconnects once running chats finish. If the package includes a desktop
+extension, the report says to reload desktop extensions or restart the app. When
+a server needs a sign-in, the report says to sign in from the plugin's row;
+turning on a plugin that is not signed in says the same. Preview and install run
+in a separate task process, not the desktop main process.
 
-Each section shows its first six rows in one or two columns, then a line naming the
-next items; the line opens the rest of that section only. An empty In this
-folder says so and notes that items from your home load there too. An empty
-Your home says so. The empty Plugins kind says that no plugins are installed
-and points to Add. With no folder selected, the folder menu reads `No folder`
-and the section says there are none there.
+### Plugins tab
 
-Search filters every section. A section with no match hides, Built in opens
-while it has a match, and when nothing matches the page says so.
+The Plugins tab lists the plugins and desktop extensions you installed, together,
+and the extension folders named in `config.json`. When this build offers plugins
+to add, they appear under Add to Vera, and your own appear under Yours. With nothing to offer, neither heading shows. Extensions
+included with Vera are not listed.
 
-Each row shows the kind's icon, the name and a one-line description. A plugin
-package also shows a summary of its parts. Items traced to an installed extension
-or plugin appear under Your home. A check marks an item that is present, and the
-three-dot button opens the row menu. A disabled desktop extension or plugin
-shows Off and a dimmed tile.
+Each row shows the item's icon, its name and its description. A plugin's
+description is the one in its `plugin.json`. A plugin without one shows a count
+of what it holds, except a plugin made from an installed extension, which shows
+that extension's description. A plugin that is off says Off. Remove asks first.
+
+A turned-on plugin with no usable saved sign-in shows a Sign in button on its
+row. This is read from the sign-ins saved on this computer; no server is contacted.
+Access that the service has cancelled shows only when you open the plugin.
+
+### Skills tab
+
+The Skills tab has up to three sections. Yours lists the skills in your home.
+In folder <name> lists the skills in the selected folder, and it appears only
+when a folder is selected. Its heading has a folder picker, and the picker's menu
+has Open skills folder. A folder that has been deleted is not offered there.
+Included with Vera lists the skills that come with the
+app and from extensions included with Vera.
+
+When the selected folder has been deleted, its section says: `This folder no
+longer exists. Choose another one to see its skills.`
+
+Plugin skill rows are read-only.
+
+### Sections and rows
+
+Each section shows six rows. When a section holds more, an arrow in its heading
+opens the rest of that section. While you search, every matching item shows.
+
+Every plugin, skill and extension has a colour icon. An item without its own
+icon gets a built-in one, which is the same for the same name every time.
+
+A row's three-dot menu offers Show in Finder (Open folder away from macOS). A
+skill also has Try in a new chat, and a plugin or extension you installed also
+has Turn on or Turn off and Remove.
+
+A row's menu stays open until you click, press Escape or scroll.
 
 Selecting an ordinary row opens a sheet. The Overview tab shows the file
 rendered as Markdown beside Location, Scope, Loads in, Command, and Files. The
-Files tab shows the one file that was read, with a toggle between the rendered
-file and its numbered source. The three-dot menu offers Open in editor, Show in
-Finder (Open folder away from macOS), Copy Markdown, and Copy path. Try now
-appears for skills: it opens a new chat with the skill's command in the composer
-and does not send it.
+Files tab, shown only when a file was read, has a toggle between the rendered
+file and its numbered source. Left and Right switch between the two tabs. The
+rendered views leave out the frontmatter. The three-dot menu offers Open in
+editor, Show in Finder (Open folder away from macOS), Copy Markdown, and Copy path. Try in a
+new chat appears for skills: it opens a new chat with the skill's command in the
+composer and does not send it. An unsent draft that is only a slash command is
+replaced.
 
-Plugin skill rows and plugin package rows are read-only. They have no
-Open in editor, Uninstall, or switch action. A plugin package sheet shows its
-name with "Plugin", its On or Off state as a plain label, its parts summary,
-and its skills and agents as lists. Location, State, and Parts appear in its
-facts column; its three-dot menu offers Show in Finder and Copy path only. The
-sheet says to change a plugin with `vera plugin disable <name>`,
-`vera plugin remove <name>`, or `/plugins` in the terminal.
+A plugin's sheet lists its skills and agents, with Location and Includes beside
+them. Includes counts what the plugin holds. The sheet has Turn on or Turn off,
+and Remove, which asks first. Its three-dot menu offers Show in Finder and Copy
+path. After a change, Vera reconnects once running chats finish. If it cannot
+reconnect, it stays connected and says why. The page keeps showing its list
+while that reconnect is under way.
 
-On the Extensions kind, Add opens a menu with Install from file. The kind lists
-the extension folders your `config.json` names and the desktop extensions
-installed in the window. A configured folder's sheet is read-only. A desktop
-extension's sheet has a switch that turns the extension on or off and an
-Uninstall button. The extensions included with Vera are always on and are not
-listed; a configured folder that reuses an included extension's id is listed as
-your own. A configured extension's skills appear under Skills in Your home, and
-an included extension's in Built in.
+A plugin's sheet shows a sign-in for each of its servers that needs one, with
+Sign in and Sign out. While the browser sign-in is open it reads
+`Finish signing in to <name> in your browser.` with Cancel. The sign-in
+continues when the sheet is closed, and the result still appears. Turning off or
+removing the plugin cancels it first. See [Plugins](plugins.md) for package
+details.
 
-On the Plugins kind, Install from folder opens a folder chooser and then a
-preview of the selected package. The preview shows its name, version, skills,
-agents, MCP servers and transport, extension parts, ignored parts, and warnings.
-Choose Install or Cancel. If the manager refuses the preview, the sheet shows
-the reason and only offers Close. Install reports the result, then refreshes
-the list so the plugin and its items appear. If the package includes a desktop
-extension, the report says to reload desktop extensions or restart the app.
-Preview and install run in a separate task process, not the desktop main
-process. See
-[Plugins](plugins.md) for package details.
+### Themes to install
 
-Discover shows the theme catalog. Yours shows the list above.
+Themes to install are in Settings, Appearance, under More themes. Click one to
+try it before installing. Install keeps the theme and switches to it. Cancel puts
+back the theme the window had.
 
 ## In the terminal
 

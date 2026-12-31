@@ -103,8 +103,8 @@ async function openAppearance(app, page, withImport = true) {
     const palette = page.locator("input[aria-label=\"Command palette\"]");
     await palette.waitFor({ timeout: 10_000 });
     await palette.fill("settings");
-    await page.locator(".palette-row[data-command=\"go.settings\"]").waitFor({ timeout: 10_000 });
-    await palette.press("Enter");
+    // Clicked, not entered: a pointer resting where the palette opens highlights whichever row is under it.
+    await page.locator(".palette-row[data-command=\"go.settings\"]").click({ timeout: 10_000 });
     await page.waitForSelector("main[data-page=\"settings\"]", { timeout: 10_000 });
     await page.locator(".rail-row", { hasText: "Appearance" }).click();
     if (withImport) await page.locator(IMPORT_BUTTON).waitFor({ timeout: 10_000 });
@@ -145,8 +145,7 @@ async function timed(work) {
 async function openCustomize(page) {
     await page.locator("[data-page=\"customize\"]").first().click();
     await page.waitForSelector("main[data-page=\"customize\"]", { timeout: 10_000 });
-    await page.locator(".plugins-kinds button[data-kind=\"extensions\"]").click();
-    await page.locator(".plugins-add").waitFor({ timeout: 10_000 });
+    await page.locator("[data-plugins-add]").waitFor({ timeout: 10_000 });
 }
 
 function menuItem(app, id) {
@@ -229,6 +228,67 @@ async function builtinJourney() {
             });
         }
 
+        async function checkSharedStyles(name) {
+            await page.mouse.move(0, 0);
+            const styles = await page.evaluate(() => {
+                const composer = document.querySelector(".composer");
+                const input = document.querySelector(".composer-input");
+                const heading = document.querySelector(".nav-group-title");
+                const navRow = document.querySelector('.nav-row[data-active="false"]');
+                const turn = document.querySelector(".user-turn");
+                if (!composer || !input || !heading || !navRow || !turn) throw new Error("Missing theme trial elements.");
+                const root = getComputedStyle(document.documentElement);
+                const color = (token) => {
+                    const probe = document.createElement("span");
+                    probe.style.color = `var(--vera-${token})`;
+                    document.body.append(probe);
+                    const value = getComputedStyle(probe).color;
+                    probe.remove();
+                    return value;
+                };
+                return {
+                    background: getComputedStyle(composer).backgroundColor,
+                    input: getComputedStyle(input).color,
+                    heading: getComputedStyle(heading).color,
+                    panel: color("surface-panel"),
+                    raised: color("surface-raised"),
+                    sidebar: color("surface-sidebar"),
+                    muted: color("text-muted"),
+                    dim: color("text-dim"),
+                    composerPadding: parseFloat(getComputedStyle(composer).paddingTop),
+                    composerPaddingBottom: parseFloat(getComputedStyle(composer).paddingBottom),
+                    turnPadding: parseFloat(getComputedStyle(turn).paddingTop),
+                    navSize: parseFloat(getComputedStyle(navRow).fontSize),
+                    space: parseFloat(root.getPropertyValue("--vera-space")),
+                    fontSize: parseFloat(root.getPropertyValue("--vera-font-size")),
+                };
+            });
+            expectEqual(styles.background, name === "misanthropic" ? styles.raised : styles.panel, `${name} composer background`);
+            expectEqual(styles.heading, name === "misanthropic" ? styles.dim : styles.muted, `${name} sidebar heading`);
+            if (!Number.isFinite(styles.space) || !Number.isFinite(styles.fontSize)) throw new Error(`${name} has invalid sizing tokens.`);
+            if (Math.abs(styles.composerPadding - styles.space * 3.5) > 0.05) throw new Error(`${name} composer padding: ${styles.composerPadding}`);
+            if (Math.abs(styles.composerPaddingBottom - styles.space * 2.5) > 0.05) throw new Error(`${name} composer bottom padding: ${styles.composerPaddingBottom}`);
+            if (Math.abs(styles.turnPadding - styles.space * 3) > 0.05) throw new Error(`${name} user turn padding: ${styles.turnPadding}`);
+            if (Math.abs(styles.navSize - styles.fontSize * 14 / 13) > 0.05) throw new Error(`${name} navigation size: ${styles.navSize}`);
+            function contrast(first, second) {
+                const luminance = (value) => {
+                    const channels = value.match(/\d+(?:\.\d+)?/g).slice(0, 3).map((part) => {
+                        const channel = Number(part) / 255;
+                        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+                    });
+                    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+                };
+                const [light, dark] = [luminance(first), luminance(second)].sort((a, b) => b - a);
+                return (light + 0.05) / (dark + 0.05);
+            }
+            if (["norton-commander", "nc-navy"].includes(name) && contrast(styles.input, styles.background) < 4.5) {
+                throw new Error(`${name} composer text contrast is below 4.5:1.`);
+            }
+            if (name === "muted-blue" && contrast(styles.heading, styles.sidebar) < 4.5) {
+                throw new Error(`${name} sidebar heading contrast is below 4.5:1.`);
+            }
+        }
+
         async function selectTheme(name, action) {
             const before = await colorState();
             await action();
@@ -247,6 +307,9 @@ async function builtinJourney() {
             const transcript = page.locator(".transcript-scroll").first();
             await transcript.waitFor({ timeout: 10_000 });
             await until(`the real conversation for ${name}`, async () => (await transcript.innerText()).includes("The crow settles on the branch."));
+            if (["misanthropic", "tokyo-night", "muted-blue", "norton-commander", "nc-navy", "high-contrast", "github-light"].includes(name)) {
+                await checkSharedStyles(name);
+            }
             const label = await app.evaluate(({ Menu }, id) => Menu.getApplicationMenu().getMenuItemById(id)?.label, name === "high-contrast" ? "theme.highContrast" : `theme.${name}`);
             const path = join(builtinTrial.trialRoot, `${name}.png`);
             await page.screenshot({ path });
@@ -338,6 +401,33 @@ async function builtinJourney() {
             await selectTheme(name, () => app.evaluate(({ Menu }, id) => Menu.getApplicationMenu().getMenuItemById(id).click(), name === "high-contrast" ? "theme.highContrast" : `theme.${name}`));
             await capture(name);
         }
+
+        await page.locator('.nav-row[data-page="home"]').click();
+        await page.locator(".greeting").waitFor();
+        async function homeLayout(name) {
+            await selectTheme(name, () => app.evaluate(({ Menu }, id) => Menu.getApplicationMenu().getMenuItemById(`theme.${id}`).click(), name));
+            return page.evaluate(() => {
+                const heading = document.querySelector(".greeting");
+                const composer = document.querySelector(".composer");
+                const navRow = document.querySelector('.nav-row[data-active="false"]');
+                if (!heading || !composer || !navRow) throw new Error("Missing home theme trial elements.");
+                return {
+                    headingY: heading.getBoundingClientRect().y,
+                    composerHeight: composer.getBoundingClientRect().height,
+                    navSize: parseFloat(getComputedStyle(navRow).fontSize),
+                };
+            });
+        }
+        const misanthropicHome = await homeLayout("misanthropic");
+        const tokyoHome = await homeLayout("tokyo-night");
+        for (const key of Object.keys(misanthropicHome)) {
+            if (Math.abs(misanthropicHome[key] - tokyoHome[key]) > 0.05) {
+                throw new Error(`Home ${key} differs: Misanthropic ${misanthropicHome[key]}, Tokyo Night ${tokyoHome[key]}.`);
+            }
+        }
+        await page.locator(".session-row").first().click();
+        await selectTheme("imported:crow.onyx", () => app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById("theme.imported.crow.onyx").click()));
+        await checkSharedStyles("imported:crow.onyx");
 
         await press(app, "K", [MODIFIER]);
         await palette.waitFor({ timeout: 10_000 });
@@ -578,14 +668,13 @@ try {
     // Each imported theme is an installed extension of its own. The included importer is not listed, so it has no
     // switch, and a request to turn it off is refused. The command, its menu and palette entries stay.
     await openCustomize(page);
-    await page.locator("[data-desktop-extension=\"imported.pirate-crow\"]").waitFor({ timeout: 10_000 });
-    await page.locator("[data-desktop-extension=\"imported.crow-hold-night\"]").waitFor({ timeout: 10_000 });
-    expectEqual(await page.locator("[data-desktop-extension]").count(), 2, "the extensions listed");
-    expectEqual(await page.locator(`[data-desktop-extension="${IMPORTER}"]`).count(), 0, "the rows of the importer");
-    await page.locator("[data-desktop-extension=\"imported.pirate-crow\"] .plugin-row-main").click();
+    await page.locator(".plugin-row[data-name=\"imported.pirate-crow\"]").waitFor({ timeout: 10_000 });
+    await page.locator(".plugin-row[data-name=\"imported.crow-hold-night\"]").waitFor({ timeout: 10_000 });
+    expectEqual(await page.locator(".plugin-row[data-kind=\"extensions\"]").count(), 2, "the extensions listed");
+    expectEqual(await page.locator(`.plugin-row[data-name="${IMPORTER}"]`).count(), 0, "the rows of the importer");
+    await page.locator(".plugin-row[data-name=\"imported.pirate-crow\"] .plugin-row-main").click();
     await page.locator("[data-overlay=\"plugin-detail\"]").waitFor({ timeout: 10_000 });
-    expectEqual(await page.locator(`[data-desktop-extension-switch="${IMPORTER}"]`).count(), 0, "the switches of the importer");
-    expectEqual(await page.locator("[data-desktop-extension-remove=\"imported.pirate-crow\"]").count(), 1, "the remove button of an imported theme");
+    expectEqual(await page.locator("[data-plugin-remove]").count(), 1, "the remove button of an imported theme");
     await page.keyboard.press("Escape");
     await page.locator("[data-overlay=\"plugin-detail\"]").waitFor({ state: "detached", timeout: 5_000 });
     const refused = await page.evaluate((id) => window.veraDesktop.setDesktopExtensionEnabled(id, false), IMPORTER);

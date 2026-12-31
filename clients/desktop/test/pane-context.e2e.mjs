@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { configureFauxHome, streamChunk, until } from "./faux-home.mjs";
 import { MODIFIER, press, startTrial, waitForServedPages } from "./trial.mjs";
+import { chooseAddRow } from "./add-menu.mjs";
 
 const writes = [];
 const prompts = [];
@@ -146,11 +147,11 @@ try {
     check(prompts.length === before, "Offering a draft sent a prompt.");
 
     await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, file);
-    await page.getByRole("button", { name: "Attach files" }).click();
+    await chooseAddRow(page, /^Add files or photos/);
     await page.waitForSelector('.chip-file:has-text("crow-report.txt")');
     await page.getByRole("button", { name: "Remove crow-report.txt" }).click();
     check(await page.locator('.chip-file:has-text("crow-report.txt")').count() === 0, "The file chip was not removed.");
-    await page.getByRole("button", { name: "Attach files" }).click();
+    await chooseAddRow(page, /^Add files or photos/);
     await page.waitForSelector('.chip-file:has-text("crow-report.txt")');
     check(prompts.length === before, "Attaching a file sent a prompt.");
     await input().press("Enter");

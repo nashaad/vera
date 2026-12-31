@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { HealthReport } from "../../../../../../packages/arc/src/health/report-types.ts";
 import { NOTE_LIMIT } from "../../../../../../src/page-server/note-limit.ts";
@@ -8,6 +8,7 @@ import { useNotesSearch, type NotesSettings } from "../../../overlays/search-sou
 import type { ArcHomeNote } from "../../../protocol/arcHomeSettings.ts";
 import type { DesktopBridge } from "../../../protocol/bridge.ts";
 import type { NotesPreviewResult, NotesSearchNote } from "../../../protocol/palette-sources.ts";
+import { useTabShown } from "../../../workbench/tab-context.tsx";
 import { useReturnFocus } from "./dialog-focus.ts";
 import { lastAssessmentLine, leftOutText } from "./assessment-summary.ts";
 
@@ -50,6 +51,12 @@ export function ConfigureNotes(props: ConfigureNotesProps) {
     const [typed, setTyped] = useState("");
     const [preview, setPreview] = useState<Preview | undefined>();
     const latestPreview = useRef(0);
+    const searchBox = useRef<HTMLInputElement>(null);
+    const shown = useTabShown();
+    // Also runs when the page is shown again, which autofocus would not.
+    useEffect(() => {
+        if (shown) searchBox.current?.focus();
+    }, [shown]);
     const search = useNotesSearch(typed, ALL_NOTES, true);
     const atLimit = chosen.length >= NOTE_LIMIT;
     const chosenIds = new Set(chosen.map((note) => note.id));
@@ -78,7 +85,7 @@ export function ConfigureNotes(props: ConfigureNotesProps) {
                 <p className="arc-home-muted">Save your selection, then click Assess on Home.</p>
                 {props.report === undefined ? null : <LastAssessment report={props.report} />}
             </section>
-            <input type="search" autoFocus aria-label="Search notes" placeholder="Search notes" value={typed}
+            <input type="search" ref={searchBox} aria-label="Search notes" placeholder="Search notes" value={typed}
                 onChange={(event) => setTyped(event.target.value)} />
             <div className="arc-home-configure-count">
                 <span>{`${chosen.length} of ${NOTE_LIMIT} chosen`}</span>

@@ -268,6 +268,12 @@ session launched with it has roots: `vera -p`, `vera -c`, `resume`, `attach`,
 and commands refuse the flag, and a conversation started inside the TUI or
 the desktop app has none.
 
+To add a folder to a conversation that is already running, use
+[Linked folders](desktop.md#linked-folders) in the desktop app. A linked folder
+works like the workspace, including reads, deletes and shell commands, so it
+gives more than `--write-root`. Folders named with `--write-root` are listed
+there too and can be removed.
+
 ## Write a home rule
 
 `permission_rules` in Home `config.json` holds rules that apply beside

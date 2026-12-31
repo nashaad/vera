@@ -1,6 +1,7 @@
 import { SETTINGS_PANE_KIND } from "../pages/pane-route.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
 import { centerLimit, leastRecentCenterTab, trimToCenterLimit } from "./center-tabs.ts";
+import { isPageTab } from "./full-page.ts";
 import { MAX_TABS, type ContentAreaId, type ContentPaneState, type LayoutState, type RegistrySnapshot } from "./model.ts";
 import { pageAreaKeyOfTab, setPageArea } from "./page-areas.ts";
 
@@ -15,10 +16,11 @@ export function kindIsShown(state: LayoutState, registry: RegistrySnapshot, kind
     return registry.views.some((view) => (state.viewContainer[view.id] ?? view.container) === kind && !state.hiddenViews.includes(view.id));
 }
 
-// The tabs that count toward the pane's limit. A preview ends when another tab is selected, so it is left out.
+// The tabs that count toward the pane's limit. A preview ends when another tab is selected, so it is left
+// out, and so are the full pages in the center.
 export function countedTabs(state: LayoutState, area: ContentAreaId): number {
     const temporary = state.preview?.kept === true ? undefined : state.preview?.tab;
-    return state.panes[area].tabs.filter((tab) => tab.id !== temporary).length;
+    return state.panes[area].tabs.filter((tab) => tab.id !== temporary && !(area === "center" && isPageTab(tab))).length;
 }
 
 export function canOpenContent(state: LayoutState, registry: RegistrySnapshot, area: ContentAreaId, kind: string): boolean {
@@ -34,12 +36,15 @@ export function canOpenContent(state: LayoutState, registry: RegistrySnapshot, a
     return count < container.maxTabs;
 }
 
-function withoutTab(pane: ContentPaneState, id: string): ContentPaneState {
+function withoutTab(area: ContentAreaId, pane: ContentPaneState, id: string): ContentPaneState {
     const index = pane.tabs.findIndex((tab) => tab.id === id);
     const tabs = pane.tabs.filter((tab) => tab.id !== id);
     if (pane.active !== id) return { ...pane, tabs };
-    const active = tabs[index]?.id ?? tabs[index - 1]?.id;
-    return active === undefined ? { tabs } : { tabs, active };
+    const open = area === "center" ? tabs.filter((tab) => !isPageTab(tab)) : tabs;
+    const active = (open.find((tab) => tabs.indexOf(tab) >= index) ?? open.at(-1))?.id;
+    // A center left with hidden pages only empties, so New Chat shows.
+    if (active === undefined) return { tabs: [] };
+    return { tabs, active };
 }
 
 export interface MoveContentOptions {
@@ -62,7 +67,8 @@ export function moveContentTab(
     if (tab === undefined || (!registry.containers.some((entry) => entry.id === tab.container) && state.generated[tab.container] === undefined)) return state;
     if (to === "rightPane" && tab.container === SETTINGS_PANE_KIND) return state;
     let exchange = options.exchange;
-    if (exchange === undefined && to === "center" && registry.centerTabs !== undefined && destination.tabs.length >= centerLimit(registry.centerTabs)) {
+    if (exchange === undefined && to === "center" && registry.centerTabs !== undefined && !isPageTab(tab)
+        && countedTabs(state, "center") >= centerLimit(registry.centerTabs)) {
         // A full center swaps its least recently used tab into the pane the tab came from; a project's center takes nothing more.
         if (registry.centerTabs.inProject) return state;
         exchange = leastRecentCenterTab(state, (entry) => from !== "rightPane" || entry.container !== SETTINGS_PANE_KIND)?.id;
@@ -81,7 +87,7 @@ export function moveContentTab(
         nextSource = { tabs: source.tabs.map((entry) => entry.id === id ? displaced : entry), active: displaced.id };
         nextDestination = { tabs: destination.tabs.map((entry) => entry.id === displaced.id ? tab : entry), active: tab.id };
     } else {
-        nextSource = withoutTab(source, id);
+        nextSource = withoutTab(from, source, id);
         const tabs = [...destination.tabs];
         const index = options.index === undefined ? tabs.length : Math.max(0, Math.min(tabs.length, Math.floor(options.index)));
         tabs.splice(index, 0, tab);

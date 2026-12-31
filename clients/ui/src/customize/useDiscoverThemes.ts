@@ -32,8 +32,8 @@ interface Held {
     readonly before: ThemeSnapshot;
 }
 
-// The catalog is read when Discover opens and dropped when it closes. A preview is the theme applied to the window
-// without storing it: Cancel, Escape or leaving Discover restores the previous theme and discards the package.
+// The catalog is read when the themes are shown and dropped when they are not. A preview is the theme applied to the window
+// without storing it: Cancel, Escape or leaving them restores the previous theme and discards the package.
 export function useDiscoverThemes(bridge: DesktopBridge): DiscoverThemesState {
     const [list, setList] = useState<CatalogList>({ phase: "loading" });
     const [fetching, setFetching] = useState<string | undefined>(undefined);

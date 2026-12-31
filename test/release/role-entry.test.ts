@@ -30,6 +30,14 @@ test("the dispatcher runs the import child", () => {
     expect(result.stderr.toString()).toContain("usage: session-import-child <path>");
 });
 
+test("the dispatcher runs the session search child", () => {
+    // No query arrives before stdin ends, so the child stops without an answer.
+    const result = runRole("--vera-role=session-search");
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout.toString()).toBe("");
+    expect(result.stderr.toString()).toBe("");
+});
+
 test("the dispatcher runs the Notes process", async () => {
     expect(runRole("--vera-role=notes").stderr.toString()).toContain("vera-notes needs --profile <directory>");
     const root = mkdtempSync(join(tmpdir(), "vera-notes-role-"));

@@ -60,6 +60,7 @@ import { seedTrialHostEnvironmentFile } from "../src/host/trial-environment.ts";
 import { defaultFactoryHomePath } from "./synthesize-factory-home.ts";
 import { clientLaunchHome, shouldRestoreAfterClientSignal, stopRecordedClient, trackClient, type DevClientProcessInfo } from "./dev-tui-client.ts";
 import { restoreTerminalNow } from "../clients/tui/terminal-restore.ts";
+import { useTrialSampleFolder } from "./trial-sample-folder.ts";
 import { desktopFactorySocket } from "./dev-desktop-socket.ts";
 
 const CLI_ENTRYPOINT = fileURLToPath(
@@ -395,6 +396,7 @@ export async function runDevTui(
         });
     }
     assertDistinctSockets(destinationHome, sourceHome);
+    await useTrialSampleFolder(destinationHome);
 
     const meta = readInstanceMeta(destinationHome);
     if (meta !== undefined && meta.buildId !== buildId) {

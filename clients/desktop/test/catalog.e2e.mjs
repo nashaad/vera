@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 
 import { markDesktopExtensionStoreMigrated } from "./extension-fixtures.mjs";
-import { startTrial } from "./trial.mjs";
+import { MODIFIER, press, startTrial } from "./trial.mjs";
 
 const trial = startTrial();
 const files = join(trial.trialRoot, "files");
@@ -99,6 +99,24 @@ async function themeState(page) {
     });
 }
 
+async function openPlugins(page) {
+    await page.locator("[data-page=\"customize\"]").first().click();
+    await page.waitForSelector("main[data-page=\"customize\"]", { timeout: 10_000 });
+    await page.locator("[data-plugins-add]").waitFor({ timeout: 10_000 });
+}
+
+async function openAppearance(app, page) {
+    await press(app, "K", [MODIFIER]);
+    const palette = page.locator("input[aria-label=\"Command palette\"]");
+    await palette.waitFor({ timeout: 10_000 });
+    await palette.fill("settings");
+    await page.locator(".palette-row[data-command=\"go.settings\"]").waitFor({ timeout: 10_000 });
+    await palette.press("Enter");
+    await page.waitForSelector("main[data-page=\"settings\"]", { timeout: 10_000 });
+    await page.locator(".rail-row", { hasText: "Appearance" }).click();
+    await page.locator("[data-theme-card=\"dark\"]").waitFor({ timeout: 10_000 });
+}
+
 // Counts the catalog processes started since the watch was installed, and the ones still running.
 async function watchCatalogProcesses(app) {
     await app.evaluate(({ utilityProcess }, service) => {
@@ -164,32 +182,27 @@ try {
     expectEqual(hits.length, 0, "the requests made by launching");
     await catalogProcessGone(app, 0);
 
-    // Plugins and its Yours view do not fetch the catalog.
-    await page.locator("[data-page=\"customize\"]").first().click();
-    await page.waitForSelector("main[data-page=\"customize\"]", { timeout: 10_000 });
-    await page.locator(".plugins-kinds button[data-kind=\"extensions\"]").click();
-    await page.locator(".plugins-add").waitFor({ timeout: 10_000 });
+    // Plugins does not fetch the catalog.
+    await openPlugins(page);
     expectEqual(hits.length, 0, "the requests made by opening Plugins");
 
-    // Discover lists the catalog's themes: withdrawn entries and entries for another engine are left out.
+    // Appearance offers the catalog's themes: withdrawn entries and entries for another engine are left out.
     const opened = Date.now();
-    await page.locator(".customize-seg button", { hasText: "Discover" }).click();
-    await page.locator("[data-catalog-theme]").first().waitFor({ timeout: 15_000 });
+    await openAppearance(app, page);
+    await page.locator("[data-more-theme]").first().waitFor({ timeout: 15_000 });
     const listSeconds = seconds(opened);
-    expectEqual(hits.join(","), "/catalog.json", "the requests made by opening Discover");
-    const listed = await page.locator("[data-catalog-theme]").evaluateAll((cards) => cards.map((card) => card.getAttribute("data-catalog-theme")));
+    expectEqual(hits.join(","), "/catalog.json", "the requests made by opening Appearance");
+    const listed = await page.locator("[data-more-theme]").evaluateAll((cards) => cards.map((card) => card.getAttribute("data-more-theme")));
     expectEqual(listed.join(","), "crow.pack,crow.day,crow.bad", "the themes listed");
-    const card = await page.locator("[data-catalog-theme=\"crow.pack\"]").innerText();
-    for (const text of ["Crow Night", "1.0.0"]) if (!card.includes(text)) throw new Error(`The card does not show "${text}": ${card}`);
-    expectEqual(await page.locator("[data-catalog-theme=\"crow.pack\"] .catalog-swatch").count(), 5, "the swatches on a card");
-    expectEqual(await page.locator("[data-catalog-installed]").count(), 0, "the themes marked Installed");
+    const card = await page.locator("[data-more-theme=\"crow.pack\"]").innerText();
+    if (!card.includes("Crow Night")) throw new Error(`The card does not name the theme: ${card}`);
     await catalogProcessGone(app, 1);
 
-    // Install previews the theme in the window; nothing is stored or installed yet.
+    // Choosing a theme previews it in the window; nothing is stored or installed yet.
     const before = await themeState(page);
     expectEqual(before.theme, "dark", "the theme before a preview");
     let clicked = Date.now();
-    await page.locator("[data-catalog-install=\"crow.pack\"]").click();
+    await page.locator("[data-more-theme=\"crow.pack\"]").click();
     await page.locator("[data-catalog-bar=\"crow.pack\"]").waitFor({ timeout: 20_000 });
     const previewSeconds = seconds(clicked);
     const bar = await page.locator("[data-catalog-bar]").innerText();
@@ -213,7 +226,7 @@ try {
     expectEqual(extensionFolders(), "", "the installed extensions after Escape");
 
     // Cancel does the same.
-    await page.locator("[data-catalog-install=\"crow.day\"]").click();
+    await page.locator("[data-more-theme=\"crow.day\"]").click();
     await page.locator("[data-catalog-bar=\"crow.day\"]").waitFor({ timeout: 20_000 });
     await until("the light preview", async () => (await themeState(page)).theme === "imported:crow.day.crow-day");
     await page.locator("[data-catalog-cancel]").click();
@@ -221,22 +234,22 @@ try {
     await until("the previous theme after Cancel", async () => (await themeState(page)).theme === "dark");
     await until("the staging folder after Cancel", () => stagingFolders() === 0);
 
-    // Leaving Discover with a preview open puts the previous theme back too.
-    await page.locator("[data-catalog-install=\"crow.day\"]").click();
+    // Leaving Settings with a preview open puts the previous theme back too.
+    await page.locator("[data-more-theme=\"crow.day\"]").click();
     await page.locator("[data-catalog-bar=\"crow.day\"]").waitFor({ timeout: 20_000 });
-    await page.locator(".customize-seg button", { hasText: "Yours" }).click();
+    await openPlugins(page);
     await until("the previous theme after leaving", async () => (await themeState(page)).theme === "dark");
     await until("the staging folder after leaving", () => stagingFolders() === 0);
-    await page.locator(".customize-seg button", { hasText: "Discover" }).click();
-    await page.locator("[data-catalog-theme]").first().waitFor({ timeout: 15_000 });
-    expectEqual(hits.filter((url) => url === "/catalog.json").length, 2, "the catalog requests after reopening Discover");
+    await openAppearance(app, page);
+    await page.locator("[data-more-theme]").first().waitFor({ timeout: 15_000 });
+    expectEqual(hits.filter((url) => url === "/catalog.json").length, 2, "the catalog requests after reopening Appearance");
 
     // Install from the bar commits the package and keeps the theme.
-    await page.locator("[data-catalog-install=\"crow.pack\"]").click();
+    await page.locator("[data-more-theme=\"crow.pack\"]").click();
     await page.locator("[data-catalog-bar=\"crow.pack\"]").waitFor({ timeout: 20_000 });
     clicked = Date.now();
     await page.locator("[data-catalog-keep]").click();
-    await page.locator("[data-catalog-theme=\"crow.pack\"] [data-catalog-installed]").waitFor({ timeout: 10_000 });
+    await page.locator("[data-more-theme=\"crow.pack\"]").waitFor({ state: "detached", timeout: 10_000 });
     const installSeconds = seconds(clicked);
     await page.locator("[data-catalog-bar]").waitFor({ state: "detached", timeout: 5_000 });
     const kept = await themeState(page);
@@ -244,23 +257,19 @@ try {
     expectEqual(kept.stored, "imported:crow.pack.crow-night", "the stored theme after Install");
     expectEqual(extensionFolders(), "crow.pack", "the installed extensions after Install");
     expectEqual(stagingFolders(), 0, "the staging folders after Install");
-    expectEqual(await page.locator("[data-catalog-install=\"crow.pack\"]").count(), 0, "the Install buttons on an installed theme");
-    await page.locator(".customize-seg button", { hasText: "Yours" }).click();
-    await page.locator("[data-desktop-extension=\"crow.pack\"]").waitFor({ timeout: 10_000 });
-    await page.locator(".customize-seg button", { hasText: "Discover" }).click();
-    await page.locator("[data-catalog-theme=\"crow.pack\"] [data-catalog-installed]").waitFor({ timeout: 15_000 });
 
     // A package whose checksum is not the catalog's is refused before anything is unpacked.
-    await page.locator("[data-catalog-install=\"crow.bad\"]").click();
-    const refusal = await page.locator("[data-catalog-report]").innerText({ timeout: 20_000 });
+    await page.locator("[data-more-theme=\"crow.bad\"]").click();
+    const refusal = await page.locator(".settings-col p[data-tone=\"danger\"]").innerText({ timeout: 20_000 });
     expectEqual(refusal, "The package does not match its expected checksum.", "the refusal");
     expectEqual(await page.locator("[data-catalog-bar]").count(), 0, "the bars after a refusal");
     expectEqual((await themeState(page)).theme, "imported:crow.pack.crow-night", "the theme after a refusal");
     expectEqual(extensionFolders(), "crow.pack", "the installed extensions after a refusal");
     expectEqual(stagingFolders(), 0, "the staging folders after a refusal");
+    await openPlugins(page);
+    await page.locator(".plugin-row[data-name=\"crow.pack\"]").waitFor({ timeout: 10_000 });
 
     // Nothing of the catalog stays on disk or running.
-    await page.locator(".customize-seg button", { hasText: "Yours" }).click();
     const kept_files = filesMentioning(trial.home, origin);
     expectEqual(kept_files.join(","), "", "the files under the home that mention the catalog server");
     const finalCount = hits.filter((url) => url === "/catalog.json").length;

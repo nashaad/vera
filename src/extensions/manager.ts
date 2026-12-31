@@ -36,6 +36,7 @@ import { loadOptionalSetupAwareVeraConfig as loadOptionalVeraConfig } from "../c
 import { includedExtensionIds, includedExtensions } from "./included.ts";
 import { isIncludedExtensionOn } from "./included-state.ts";
 import { installPlugin, listPlugins, removePluginForExtension, type PluginInstallPreview } from "../plugins/manager.ts";
+import { removePagePins } from "../plugins/page-pins.ts";
 import { loadExtensionManifest } from "./manifest.ts";
 import { installedExtensionIdsIn, veraProfileDirectory } from "../profile-paths.ts";
 
@@ -204,6 +205,7 @@ export function removeExtension(
         assertManagedPathSafe(path);
         if (!isManagedDirectoryPresent(path)) {
             removeManagedRecord(directory, registryPath, records, id);
+            removePagePins(veraProfileDirectory(process.env, options.home), id);
             return record;
         }
 
@@ -219,6 +221,7 @@ export function removeExtension(
             throw error;
         }
         rmSync(tombstone, { recursive: true, force: true });
+        removePagePins(veraProfileDirectory(process.env, options.home), id);
         return record;
     });
 }

@@ -1,12 +1,16 @@
 import { listProvidersThroughHost, loginProviderThroughHost, saveProviderThroughHost, selectProviderModelThroughHost } from "../../../src/host/provider-sign-in-client.ts";
 import { searchProviderDirectoryThroughHost } from "../../../src/host/provider-directory-client.ts";
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell, webContents, type IpcMainInvokeEvent, type WebContents } from "electron";
-import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { extname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { requestExtensionThroughHost } from "../../../src/host/extension-request-client.ts";
+import { requestHostIdentity, requestHostStop } from "../../../src/host/host-control.ts";
+import { reconnectWhenIdle } from "./reconnect.ts";
+import { probeMcpServer } from "./mcp-login/probe.ts";
+import { storedSignIn } from "./mcp-login/stored-sign-in.ts";
+import { catalogPluginFolder } from "./plugin-catalog.ts";
 import { AgentStartError, createAgentThroughHost } from "../../../src/host/agent-start-client.ts";
 import { moveSessionThroughHost } from "../../../src/host/session-move-client.ts";
 import { setSessionArchivedThroughHost } from "../../../src/host/session-archive-client.ts";
@@ -15,6 +19,10 @@ import { dismissRestartRecordThroughHost, listRestartRecordsThroughHost } from "
 import { checkFile, prepareFiles } from "../../../src/attachments/files.ts";
 import { FILE_COUNT_LIMIT } from "../../../src/attachments/file-limits.ts";
 import { selectedVeraHome } from "../../../src/profile-paths.ts";
+import {
+    mcpTokenStoreDirectory,
+    TokenStore,
+} from "../../../extensions/mcp/tokens.ts";
 import { findDesktopPackage } from "../../../src/release/desktop-packages.ts";
 import { runningDesktopShell } from "../../../src/release/desktop-shell.ts";
 import { desktopBuildPackagesDirectory } from "../../../src/release/layout.ts";
@@ -31,9 +39,15 @@ import type {
     FolderListing,
     LibraryItemActionResult,
     LibraryItemsResult,
+    IdleReconnectResult,
+    McpLoginResult,
+    McpLoginState,
+    McpSignOutResult,
     OpenSidekickResult,
+    PluginActionAnswer,
     PluginInstallPreviewResult,
     PluginInstallResult,
+    PluginStateResult,
     SyncSidekickResult,
     UsageLifetimeResult,
 } from "../../ui/src/protocol/bridge.ts";
@@ -47,6 +61,7 @@ import type { ExtensionCommandResult } from "../../ui/src/protocol/extension-com
 import { BROWSER_STATE_CHANGED } from "../../ui/src/browser/native-types.ts";
 import { hiddenCommandsFor, parseHiddenIds } from "../../ui/src/state/surfaces.ts";
 import { FILES_SAVE_COMMAND } from "../../ui/src/commands/keys.ts";
+import { LAYOUT_COMMANDS } from "../../ui/src/commands/layout-commands.ts";
 import { DEFAULT_THEME, importedThemeSlug, isThemeChoice, type ThemeChoice } from "../../ui/src/theme/tokens.ts";
 import {
     libraryItemAction,
@@ -62,7 +77,7 @@ import { PageServerSave, PageServerSaveWorker } from "./page-server-save.ts";
 import { PageServerGate } from "./page-server-gate.ts";
 import { PAGE_SERVER_FILE_SAVE_TASK_FILE, PAGE_SERVER_FILE_SAVE_TASK_SERVICE, parsePageServerFileSaveTaskReply } from "./page-server-file-save/task-protocol.ts";
 import { buildMenuTemplate } from "./app-menu.ts";
-import { BrowserPane } from "./browser/pane.ts";
+import { BrowserPane, isSessionCommand } from "./browser/pane.ts";
 import { ProjectPanelView } from "./project-panel/view.ts";
 import { parseProjectPanelBounds, parseProjectPanelCommand, type ProjectPanelBounds, type ProjectPanelState } from "../../ui/src/projects/panel-protocol.ts";
 import { BrowserCdp } from "./browser/cdp.ts";
@@ -80,13 +95,18 @@ import { QuitRequestTracker } from "./quit-request-tracker.ts";
 import { CATALOG_TASK_FILE, CATALOG_TASK_SERVICE, parseCatalogReply, type CatalogTask } from "./extension-catalog/task-protocol.ts";
 import { EXTENSION_TASK_FILE, EXTENSION_TASK_SERVICE, parseInstallReply, type InstallTask } from "./extension-install/task-protocol.ts";
 import { PLUGIN_INSTALL_TASK_FILE, PLUGIN_INSTALL_TASK_SERVICE, parsePluginInstallTaskReply, type PluginInstallTask } from "./plugin-install/task-protocol.ts";
+import { createInstallSources } from "./plugin-install-sources.ts";
+import { registerPluginInstallHandlers } from "./plugins/install-ipc.ts";
+import { previewPluginFolder, type FolderPreviewWiring } from "./plugins/install-preview-folder.ts";
+import { createSignInSlot } from "./mcp-sign-in-slot.ts";
+import { MCP_LOGIN_TASK_DEADLINE_MS, MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE, parseMcpLoginTaskReply, type McpLoginTask } from "./mcp-login/task-protocol.ts";
 import { catalogAddress } from "./extensions/catalog-address.ts";
 import { ExtensionCatalogService } from "./extensions/catalog-service.ts";
 import { registerExtensionHandlers } from "./extensions/ipc.ts";
 import { UPDATE_TASK_FILE, UPDATE_TASK_SERVICE, parseUpdateTaskReply, type UpdateTask } from "./update/task-protocol.ts";
 import { UPDATE_CHECK_TASK_TIMEOUT_MS, UPDATE_RUN_TASK_TIMEOUT_MS, UpdateService } from "./updates.ts";
 import { registerUpdateHandlers } from "./updates-ipc.ts";
-import { resolveUpdateCommand } from "./vera-command.ts";
+import { resolveUpdateCommand, resolveVeraCommand } from "./vera-command.ts";
 import { RESET_STEPS_DIALOG } from "./reset.ts";
 import { migrateSavedThemes } from "./extensions/migrate.ts";
 import { extensionsDirectory, extensionStatePath, includedExtensionsDirectory } from "./extensions/paths.ts";
@@ -107,6 +127,7 @@ import type { GitTaskReply } from "../../shared/git-wire.ts";
 import { HostPipe } from "./host-pipe.ts";
 import { messageSessions, messageSessionsArguments, messageSessionsOrigin, socketExchange } from "./message-sessions.ts";
 import { requestContextReport } from "./context-report.ts";
+import { sessionFoldersSupported } from "./session-folders-support.ts";
 import { readUsageLifetime } from "./usage-lifetime.ts";
 import { LayoutStore, layoutPath } from "./layout-store.ts";
 import { ASSIGNMENT_TASK_FILE, ASSIGNMENT_TASK_SERVICE, changeArgument, parseAssignmentTaskReply, type AssignmentTask } from "./model-assignments/task-protocol.ts";
@@ -136,7 +157,8 @@ import { readNewSessionAgents } from "./agent-requests.ts";
 import { measureStorage, previewStorageCleanup, runStorageCleanup } from "./storage-requests.ts";
 import { isStorageAgeDays, isStorageCleanupArea } from "../../ui/src/protocol/storage.ts";
 import { readFolderCustomizations } from "./customization-requests.ts";
-import { searchArgument, searchSessions } from "./search-requests.ts";
+import { SessionSearches } from "./search-requests.ts";
+import { parseSessionSearchTaskReply, searchArgument, type SessionSearchTask } from "./session-search/task-protocol.ts";
 import {
     listArtifacts,
     listSchedules,
@@ -158,11 +180,12 @@ import { receiveOpenItems } from "../../../src/host/receive-open-items-client.ts
 import { SessionCacheStore, SessionCacheWriter } from "./session-cache-store.ts";
 import { branchSession, cloneSession, closeSession, idArgument } from "./session-requests.ts";
 import { openSidekick, syncSidekick } from "./sidekick-requests.ts";
-import { shortcutCommand } from "./shortcuts.ts";
+import { shortcutCommand, type ShortcutInput } from "./shortcuts.ts";
 import { ARC_ASSESS_TASK_FILE, ARC_ASSESS_TASK_SERVICE, noteIdsArgument, parseArcAssessTaskReply, type ArcAssessTask } from "./arc-assessment/task-protocol.ts";
 import { ArcAssessments } from "./arc-assessment-requests.ts";
 import { ArcHomeSettingsStore, arcHomeSettingsPath } from "./arc-home-settings-store.ts";
 import { startTaskProcess } from "./tasks/process.ts";
+import { startStdioTaskProcess } from "./tasks/stdio-process.ts";
 import { closeTaskDiagnostics } from "./tasks/diagnostic-store.ts";
 import { TaskRunner } from "./tasks/runner.ts";
 import { ExtensionCommandService } from "./extension-commands/service.ts";
@@ -283,6 +306,19 @@ let hiddenCommands: ReadonlySet<string> = hiddenCommandsFor(flagsStore.read());
 const assignmentTasks = new TaskRunner(() => startTaskProcess<AssignmentTask>(ASSIGNMENT_TASK_FILE, ASSIGNMENT_TASK_SERVICE), parseAssignmentTaskReply);
 const assignments = new AssignmentService(selectedVeraHome(), (task) => assignmentTasks.run(task));
 const gitTasks = new TaskRunner(() => startTaskProcess(GIT_TASK_FILE, GIT_TASK_SERVICE), parseGitTaskReply);
+// The search runs on the Vera runtime that boots the host.
+const startSessionSearchProcess = () => {
+    const resolution = resolveVeraCommand(["session-search"]);
+    if ("missing" in resolution) throw new Error(resolution.missing.message);
+    return startStdioTaskProcess<SessionSearchTask>(resolution.command.command, resolution.command.args);
+};
+// The Search page and the palette each have their own, so neither cancels or waits for the other.
+const sessionSearchesForOneSurface = () => {
+    const tasks = new TaskRunner(startSessionSearchProcess, parseSessionSearchTaskReply);
+    return new SessionSearches((task, signal) => tasks.run(task, { signal }));
+};
+const searchPageSearches = sessionSearchesForOneSurface();
+const paletteSearches = sessionSearchesForOneSurface();
 const extensionStore = new ExtensionStore(
     selectedVeraHome(),
     new ExtensionStateStore(extensionStatePath(selectedVeraHome())),
@@ -294,8 +330,18 @@ const MAX_EXTENSION_LOG_CHARS = 8_192;
 const themeService = new ThemeService(extensionStore, themesDirectory(selectedVeraHome()), () => installMenu());
 const installTasks = new TaskRunner(() => startTaskProcess<InstallTask>(EXTENSION_TASK_FILE, EXTENSION_TASK_SERVICE), parseInstallReply);
 const pluginInstallTasks = new TaskRunner(() => startTaskProcess<PluginInstallTask>(PLUGIN_INSTALL_TASK_FILE, PLUGIN_INSTALL_TASK_SERVICE), parsePluginInstallTaskReply);
-const pluginInstallSources = new Map<string, { readonly source: string; readonly expiresAt: number }>();
+const mcpLoginTasks = new TaskRunner(() => startTaskProcess<McpLoginTask>(MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE), parseMcpLoginTaskReply, MCP_LOGIN_TASK_DEADLINE_MS);
+// A separate runner, so signing out does not wait behind an open sign-in.
+const mcpSignOutTasks = new TaskRunner(() => startTaskProcess<McpLoginTask>(MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE), parseMcpLoginTaskReply);
+const mcpSignIn = createSignInSlot();
 const PLUGIN_INSTALL_TOKEN_TTL_MS = 10 * 60_000;
+const pluginInstallSources = createInstallSources({ ttlMs: PLUGIN_INSTALL_TOKEN_TTL_MS });
+const pluginFolderWiring: FolderPreviewWiring = { run: (task) => pluginInstallTasks.run(task), sources: pluginInstallSources };
+// Where a catalog plugin can be: the built package first, then a checkout.
+const PLUGIN_ROOTS = [
+    join(import.meta.dirname, "plugins"),
+    join(import.meta.dirname, "..", "..", "..", "official"),
+];
 const extensionService = new ExtensionService(extensionStore, themeService, (task) => installTasks.run(task), () => installMenu());
 const catalogTasks = new TaskRunner(() => startTaskProcess<CatalogTask>(CATALOG_TASK_FILE, CATALOG_TASK_SERVICE), parseCatalogReply);
 const extensionCatalog = new ExtensionCatalogService(catalogAddress(), extensionStore, extensionService, (task) => catalogTasks.run(task));
@@ -571,6 +617,19 @@ function trafficLightPosition(titleBarHeight: number): { x: number; y: number } 
     };
 }
 
+// Once a key is handled in before-input-event, Chromium drops every keyUp until the next keyDown, so the
+// page would not hear Cmd released. A bare Shift press, still holding that modifier, ends the drop.
+function restoreKeyUps(contents: Electron.WebContents, input: ShortcutInput): void {
+    const modifiers: ("meta" | "control")[] = [];
+    if (input.meta) modifiers.push("meta");
+    if (input.control) modifiers.push("control");
+    setImmediate(() => {
+        if (contents.isDestroyed()) return;
+        contents.sendInputEvent({ type: "keyDown", keyCode: "Shift", modifiers });
+        contents.sendInputEvent({ type: "keyUp", keyCode: "Shift", modifiers });
+    });
+}
+
 function createWindow(): BrowserWindow {
     const created = new BrowserWindow({
         width: 1200,
@@ -596,6 +655,8 @@ function createWindow(): BrowserWindow {
     });
     created.once("ready-to-show", () => created.show());
     const sendShown = (): void => sendEvent({ type: "window_shown", shown: created.isVisible() && !created.isMinimized() });
+    // A key released while another app is in front never arrives.
+    created.on("blur", () => sendEvent({ type: "primary_modifier", down: false }));
     created.on("show", sendShown);
     created.on("hide", sendShown);
     created.on("minimize", sendShown);
@@ -628,6 +689,7 @@ function createWindow(): BrowserWindow {
         if (command === FILES_SAVE_COMMAND && !filesEditorFocused) return;
         event.preventDefault();
         sendCommand(command, created.webContents);
+        restoreKeyUps(created.webContents, input);
     });
     created.on("close", (event) => {
         windowClosing = true;
@@ -696,6 +758,16 @@ ipcMain.on(CHANNELS.start, (event) => {
 });
 ipcMain.on(CHANNELS.reconnect, (event) => {
     if (fromWindow(event)) startBoot();
+});
+ipcMain.handle(CHANNELS.reconnectWhenIdle, async (event): Promise<IdleReconnectResult> => {
+    if (!fromWindow(event)) return { ok: false, restarted: false, reason: "That window cannot reconnect Vera." };
+    const outcome = await reconnectWhenIdle({
+        socketPath: hostSocketPath,
+        identity: requestHostIdentity,
+        stop: requestHostStop,
+        restart: () => startBoot(),
+    });
+    return outcome.reason === undefined ? { ok: true } : { ok: false, restarted: outcome.restarted, reason: outcome.reason };
 });
 ipcMain.on(CHANNELS.answer, (event, payload: unknown) => {
     if (!fromWindow(event) || typeof payload !== "object" || payload === null) return;
@@ -926,6 +998,13 @@ ipcMain.handle(CHANNELS.extensionCommand, async (event, command: unknown, pick: 
     return extensionCommands.run(command, pick);
 });
 registerExtensionHandlers({ service: extensionService, catalog: extensionCatalog, window: () => window, fromWindow });
+registerPluginInstallHandlers({
+    window: () => window,
+    fromWindow,
+    run: pluginFolderWiring.run,
+    sources: pluginInstallSources,
+    extensions: extensionService,
+});
 registerProjectHandlers({ socketPath: () => hostSocketPath, fromWindow, enabled: projectsEnabled });
 registerSearchProviderHandlers({
     home: () => selectedVeraHome(),
@@ -937,34 +1016,114 @@ registerSearchProviderHandlers({
         return result.config;
     },
 });
-ipcMain.handle(CHANNELS.pluginInstallPreview, async (event): Promise<PluginInstallPreviewResult> => {
+ipcMain.handle(CHANNELS.pluginInstallPreview, async (event, catalogId: unknown): Promise<PluginInstallPreviewResult> => {
     if (!fromWindow(event) || window === undefined) return { ok: false, reason: "That window cannot install plugins." };
-    const picked = await dialog.showOpenDialog(window, { properties: ["openDirectory", "createDirectory"] });
-    const source = picked.filePaths[0];
-    if (picked.canceled || source === undefined) return { ok: false, cancelled: true };
-    pluginInstallSources.clear();
-    try {
-        const reply = await pluginInstallTasks.run({ kind: "preview", source });
-        if (!reply.ok) return reply;
-        const token = randomUUID();
-        pluginInstallSources.set(token, { source, expiresAt: Date.now() + PLUGIN_INSTALL_TOKEN_TTL_MS });
-        return { ok: true, token, preview: reply.preview };
-    } catch {
-        return { ok: false, reason: "Vera could not read that plugin folder." };
+    let source: string | undefined;
+    let catalog: string | undefined;
+    if (catalogId !== undefined) {
+        source = typeof catalogId === "string" ? catalogPluginFolder(catalogId, PLUGIN_ROOTS) : undefined;
+        if (typeof catalogId !== "string" || source === undefined) return { ok: false, reason: "That plugin is not in this build." };
+        catalog = catalogId;
+    } else {
+        const picked = await dialog.showOpenDialog(window, { properties: ["openDirectory", "createDirectory"] });
+        source = picked.filePaths[0];
+        if (picked.canceled || source === undefined) return { ok: false, cancelled: true };
     }
+    return previewPluginFolder(pluginFolderWiring, source, catalog);
 });
 ipcMain.handle(CHANNELS.pluginInstallConfirm, async (event, token: unknown): Promise<PluginInstallResult> => {
     if (!fromWindow(event) || typeof token !== "string" || token.length !== 36) return { ok: false, reason: "That plugin preview is no longer available. Choose the folder again." };
-    const pending = pluginInstallSources.get(token);
-    pluginInstallSources.delete(token);
-    if (pending === undefined || pending.expiresAt <= Date.now()) return { ok: false, reason: "That plugin preview is no longer available. Choose the folder again." };
+    const held = pluginInstallSources.take(token);
+    if (held === undefined) return { ok: false, reason: "That plugin preview is no longer available. Choose the folder again." };
     try {
-        const reply = await pluginInstallTasks.run({ kind: "install", source: pending.source });
+        const reply = await pluginInstallTasks.run({ kind: "install", source: held.source, ...(held.catalog === undefined ? {} : { catalog: held.catalog }) });
         return reply.ok && reply.result !== undefined ? { ok: true, result: reply.result } : { ok: false, reason: reply.ok ? "Vera could not install that plugin." : reply.reason };
     } catch {
         return { ok: false, reason: "Vera could not install that plugin." };
     }
 });
+ipcMain.handle(CHANNELS.pluginState, async (event, name: unknown): Promise<PluginStateResult> => {
+    if (!fromWindow(event) || typeof name !== "string" || name.length === 0 || name.length > 256) {
+        return { ok: false, reason: "That is not a plugin." };
+    }
+    try {
+        const reply = await pluginInstallTasks.run({ kind: "state", name });
+        return reply.ok ? { ok: true, record: reply.state ?? null } : { ok: false, reason: reply.reason };
+    } catch {
+        return { ok: false, reason: "Vera could not read its plugin list." };
+    }
+});
+ipcMain.handle(CHANNELS.pluginSetEnabled, async (event, name: unknown, enabled: unknown): Promise<PluginActionAnswer> => {
+    if (!fromWindow(event) || typeof name !== "string" || name.length === 0 || name.length > 256 || typeof enabled !== "boolean") {
+        return { ok: false, reason: "That is not a plugin change." };
+    }
+    try {
+        const reply = await pluginInstallTasks.run({ kind: "enable", name, enabled });
+        if (!reply.ok) return { ok: false, reason: reply.reason };
+        if (reply.action === undefined) return { ok: false, reason: "Vera could not change that plugin." };
+        return {
+            ok: true,
+            ...(reply.action.enabled === undefined ? {} : { enabled: reply.action.enabled }),
+        };
+    } catch {
+        return { ok: false, reason: "Vera could not change that plugin." };
+    }
+});
+ipcMain.handle(CHANNELS.pluginRemove, async (event, name: unknown): Promise<PluginActionAnswer> => {
+    if (!fromWindow(event) || typeof name !== "string" || name.length === 0 || name.length > 256) {
+        return { ok: false, reason: "That is not a plugin." };
+    }
+    try {
+        const reply = await pluginInstallTasks.run({ kind: "remove", name });
+        if (!reply.ok) return { ok: false, reason: reply.reason };
+        if (reply.action === undefined) return { ok: false, reason: "Vera could not remove that plugin." };
+        return { ok: true, ...(reply.action.warning === undefined ? {} : { warning: reply.action.warning }) };
+    } catch {
+        return { ok: false, reason: "Vera could not remove that plugin." };
+    }
+});
+ipcMain.handle(CHANNELS.mcpLogin, async (event, server: unknown): Promise<McpLoginResult> => {
+    if (!fromWindow(event) || typeof server !== "string" || server.length === 0 || server.length > 256) {
+        return { ok: false, reason: "That is not an MCP server." };
+    }
+    const controller = mcpSignIn.open();
+    if (controller === undefined) return { ok: false, reason: "Another sign-in is already open. Finish or cancel it first." };
+    try {
+        return await mcpLoginTasks.run(
+            { kind: "login", server },
+            { signal: controller.signal },
+        );
+    } catch {
+        return { ok: false, reason: "Sign-in failed." };
+    } finally {
+        mcpSignIn.close(controller);
+    }
+});
+ipcMain.on(CHANNELS.mcpLoginCancel, (event) => {
+    if (fromWindow(event)) mcpSignIn.cancel();
+});
+ipcMain.handle(CHANNELS.mcpLoginState, async (event, server: unknown): Promise<McpLoginState> => {
+    if (!fromWindow(event) || typeof server !== "string" || !/^[a-z0-9_-]{1,32}$/.test(server)) return { signedIn: false };
+    const stored = storedSignIn(mcpTokenStore().read(server), Date.now());
+    if (!stored.signedIn) return stored.expired ? { signedIn: false, status: "expired" } : { signedIn: false };
+    if (stored.renewing) return { signedIn: true, status: "renewing" };
+    const status = await probeMcpServer({ url: stored.serverUrl, accessToken: stored.accessToken });
+    return { signedIn: true, status };
+});
+ipcMain.handle(CHANNELS.mcpSignOut, async (event, server: unknown): Promise<McpSignOutResult> => {
+    if (!fromWindow(event) || typeof server !== "string" || !/^[a-z0-9_-]{1,32}$/.test(server)) {
+        return { ok: false, reason: "That is not an MCP server." };
+    }
+    try {
+        return await mcpSignOutTasks.run({ kind: "sign-out", server });
+    } catch {
+        return { ok: false, reason: "Vera could not remove the saved sign-in." };
+    }
+});
+
+function mcpTokenStore(): TokenStore {
+    return new TokenStore(mcpTokenStoreDirectory(selectedVeraHome()));
+}
 registerUpdateHandlers({ service: updates, fromWindow });
 // A mode name the host can look up; anything else starts the session with the host default.
 const APPROVAL_MODE_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
@@ -1021,6 +1180,17 @@ ipcMain.handle(CHANNELS.foldersExisting, async (event, folders: unknown): Promis
 ipcMain.handle(CHANNELS.folderChoose, async (event): Promise<string | undefined> => {
     if (!fromWindow(event) || window === undefined) return undefined;
     return chooseFolder(window);
+});
+ipcMain.handle(CHANNELS.foldersChoose, async (event): Promise<readonly string[]> => {
+    if (!fromWindow(event) || window === undefined) return [];
+    const result = await dialog.showOpenDialog(window, {
+        properties: ["openDirectory", "createDirectory", "multiSelections"],
+    });
+    return result.canceled ? [] : result.filePaths;
+});
+ipcMain.handle(CHANNELS.sessionFoldersSupported, async (event): Promise<boolean> => {
+    if (!fromWindow(event) || hostSocketPath === undefined) return false;
+    return sessionFoldersSupported(socketExchange(hostSocketPath));
 });
 ipcMain.handle(CHANNELS.imagesChoose, async (event): Promise<readonly string[]> => {
     if (!fromWindow(event) || window === undefined) return [];
@@ -1269,7 +1439,7 @@ ipcMain.handle(CHANNELS.assignmentsAll, (event, provider: unknown, model: unknow
 ipcMain.handle(CHANNELS.sessionsSearch, (event, request: unknown) => {
     const parsed = searchArgument(request);
     if (!fromWindow(event) || parsed === undefined) return { ok: false, reason: "That search could not be sent." };
-    return searchSessions(hostSocketPath, parsed);
+    return (parsed.surface === "page" ? searchPageSearches : paletteSearches).search(parsed);
 });
 ipcMain.handle(CHANNELS.notesSearch, (event, request: unknown) => {
     const parsed = notesSearchArgument(request);
@@ -1537,7 +1707,7 @@ ipcMain.handle(CHANNELS.projectPanel, (event, command: unknown, value: unknown):
     } else if (command === "destroy") {
         projectPanel.destroy();
     }
-    return { open: projectPanel.attachedView };
+    return { open: projectPanel.isOpen };
 });
 
 ipcMain.on(CHANNELS.projectPanelSnapshot, (event, value: unknown) => {
@@ -1606,17 +1776,28 @@ app.whenReady().then(() => {
             if (window === undefined || window.isDestroyed() || window.webContents.isDestroyed()) return;
             window.webContents.send(CHANNELS.projectPanelFailed, reason);
         },
+        onFocus: () => sendEvent({ type: "command", id: LAYOUT_COMMANDS.focusRightPane }),
+        onPrimaryModifier: (down) => sendEvent({ type: "primary_modifier", down }),
         // The panel draws no shortcuts of its own, so one pressed there runs in this window.
-        forwardShortcut: (command) => {
+        forwardShortcut: (command, source, input) => {
             if (window === undefined || window.isDestroyed()) return;
             if (window.isFocused() && !window.webContents.isDestroyed()) window.webContents.focus();
             sendCommand(command, window.webContents);
+            restoreKeyUps(source, input);
         },
     });
     browserPane = new BrowserPane(window,
         (url, title) => sendEvent({ type: "browser_loaded", url, title }),
-        (id, source) => sendCommand(id, source),
+        (id, source, input) => {
+            // Opening a chat takes the keyboard out of the web page, as it does from the project panel.
+            if (isSessionCommand(id) && window !== undefined && !window.isDestroyed() && window.isFocused() && !window.webContents.isDestroyed()) {
+                window.webContents.focus();
+            }
+            sendCommand(id, source);
+            restoreKeyUps(source, input);
+        },
         (contents) => followBrowserFind(contents),
+        (down) => sendEvent({ type: "primary_modifier", down }),
     );
     browserHandoff = new BrowserHandoff(browserPane, () => sendEvent({ type: "command", id: BROWSER_STATE_CHANGED }));
     browserGateway = new BrowserGateway(

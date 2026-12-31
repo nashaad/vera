@@ -283,6 +283,8 @@ export interface RegisteredAgentSummary {
     readonly supervisor_pid?: number;
     readonly title?: string;
     readonly has_user_content?: boolean;
+    /** Clients attached to this conversation. Absent when none is. */
+    readonly attached_clients?: number;
     readonly updated_at?: string;
     readonly parent_id?: string;
     readonly forked_from?: string;
@@ -867,6 +869,7 @@ export interface InheritedAgentSettings {
     // Copied from the parent header; the child does not revalidate the directories.
     readonly writeRoots?: readonly string[];
     readonly readRoots?: readonly string[];
+    readonly addedFolders?: readonly string[];
     readonly unattended?: SessionUnattended;
     readonly limits?: SessionLimits;
     // Already narrowed by the parent.

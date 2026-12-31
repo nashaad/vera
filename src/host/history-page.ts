@@ -252,9 +252,86 @@ export function historyPageFromEntries(
     };
 }
 
+/** Returns one bounded page containing the entry matching `around` (exact id or message-id prefix). */
+export function historyPageAroundFromEntries(
+    entries: readonly TranscriptEntry[],
+    around: string,
+    options: HistoryPageOptions = {},
+): HistoryPageResult {
+    const matchIndex = entries.findIndex(
+        (entry) => entry.id === around || entry.id?.startsWith(`${around}#`) === true,
+    );
+    if (matchIndex < 0) {
+        return { kind: "cursor_not_found" };
+    }
+    const half = Math.floor(HISTORY_PAGE_MAX_ENTRIES / 2);
+    let start = Math.max(0, messageGroupStart(entries, Math.max(0, matchIndex - half)));
+    const end = Math.min(entries.length, Math.max(matchIndex + 1, start + HISTORY_PAGE_MAX_ENTRIES));
+    if (end - start > HISTORY_PAGE_MAX_ENTRIES) {
+        start = Math.max(0, end - HISTORY_PAGE_MAX_ENTRIES);
+    }
+    const pageEntries = entries.slice(start, end);
+    const firstId = pageEntries.find(
+        (entry) => entry.id !== undefined && messageIdOfEntryId(entry.id) !== undefined,
+    )?.id;
+    const hasMore = start > 0 && firstId !== undefined;
+    let tailId: string | undefined;
+    for (let index = pageEntries.length - 1; index >= 0; index -= 1) {
+        const id = pageEntries[index]!.id;
+        if (id !== undefined) {
+            tailId = id;
+            break;
+        }
+    }
+    const headId = options.headId ?? headEntryId(entries);
+    return {
+        kind: "page",
+        entries: pageEntries,
+        page: {
+            pageVersion: HISTORY_PAGE_VERSION,
+            hasMore,
+            ...(hasMore && firstId !== undefined ? { olderBefore: firstId } : {}),
+            ...(headId === undefined ? {} : { headId }),
+            ...(tailId === undefined ? {} : { tailId }),
+        },
+    };
+}
+
 export interface StoreHistoryPageOptions {
     /** Lets a reader that must reach every entry take one above the entry cap. */
     readonly allowOversized?: boolean;
+}
+
+/** Builds a bounded page ending at the message named by `around` (exact entry id or bare message id). */
+export async function historyPageAroundFromStore(
+    store: SessionStore,
+    around: string,
+): Promise<HistoryPageResult> {
+    const targetMessageId = messageIdOfEntryId(around) ?? around;
+    return store.exclusively(async () => {
+        if (await store.readMessageEntry(targetMessageId) === undefined) {
+            return { kind: "cursor_not_found" };
+        }
+        const headId = store.activeHeadId() ?? undefined;
+        const groups: IndexedPageGroup[] = [];
+        let count = 0;
+        let oldest = Infinity;
+        let complete = false;
+        for await (const message of store.walkMessageAncestors(targetMessageId)) {
+            const record = await store.messageRecordNumber(message.id);
+            if (record === undefined) throw new Error(`Session message ${message.id} is unavailable`);
+            oldest = record;
+            complete = message.parentId === null;
+            const entries = await projectIndexedMessage(store, message);
+            if (entries.length > 0) {
+                groups.push({ record, entries });
+                count += entries.length;
+            }
+            if (complete || count >= HISTORY_PAGE_MAX_ENTRIES) break;
+        }
+        const candidate = await decorateIndexedPage(store, targetMessageId, groups, oldest, complete);
+        return historyPageAroundFromEntries(candidate, around, headId === undefined ? {} : { headId });
+    });
 }
 
 /** Builds a page by walking the cursor message's own ancestor chain in the store; no cursor reads the latest page. */

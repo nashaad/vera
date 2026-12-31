@@ -60,6 +60,7 @@ interface FixtureOptions {
     readonly saved?: LayoutState;
     readonly sidebar?: boolean;
     readonly fullWorkbench?: boolean;
+    readonly centerTabs?: { readonly max: number; readonly projectMax: number };
 }
 
 async function fixture(run: (f: Fixture) => Promise<void>, unavailable = hidden, options: FixtureOptions = {}): Promise<void> {
@@ -79,6 +80,7 @@ async function fixture(run: (f: Fixture) => Promise<void>, unavailable = hidden,
     }
     Object.defineProperty(window, "veraDesktop", { configurable: true, value: {
         loadArcHomeSettings: async () => DEFAULT_ARC_HOME_SETTINGS,
+        centerTabs: options.centerTabs,
         loadLayout: async () => options.saved, saveLayout: async () => {}, onEvent: () => () => {},
         loadSidebarSettings: async () => undefined, loadPins: async () => undefined, savePins: async () => {},
         loadSessionTags: async () => ({ sessions: {}, recent: [], order: [] }), updateState: async () => undefined,
@@ -101,7 +103,7 @@ async function fixture(run: (f: Fixture) => Promise<void>, unavailable = hidden,
         const centerDrop = useContentDropTarget("content.titlebar.center", "center", !filled);
         const rightDrop = useContentDropTarget("content.rightPane", "rightHeader", controller.layout.locations.rightPane.visible);
         return <>
-            <TitleBar title={<CenterContentTitle title="Center" />} sidebarShown showRightPaneToggle onElement={setTitlebar} dropTarget={centerDrop} />
+            <TitleBar title={<CenterContentTitle title="Center" />} sidebarShown showChatControls onElement={setTitlebar} dropTarget={centerDrop} />
             <WindowFillButton target={{ tab: "files", view: "core.files" }} />
             {options.sidebar ? <><LocationPane location="sidebar" /><DropStrip location="panel" /></> : null}
             <main ref={setCenter} />
@@ -278,7 +280,8 @@ test("@core right Chat tab menu moves and closes without container location acti
         await act(async () => chatTabs.add("chat", { kind: "session", agentId: "crow-b", title: "Crow B", folder: undefined, chat: true }));
         expect(f.window.document.querySelector(".content-move")).toBeNull();
         await contextMenu(f, '[data-tab="chat"]');
-        expect(menuLabels(f)).toEqual(["Move to center", "Close Crow B", "Hide Chat"]);
+        expect(menuLabels(f)).toEqual(["Move to center", "Close Crow B"]);
+        expect(element(f, '[role="menu"]').lastElementChild?.getAttribute("role")).toBe("menuitem");
         expect(menuEntry(f, "Move to center").getAttribute("aria-disabled")).toBe("false");
         await act(async () => menuEntry(f, "Move to center").click());
         expect(f.router().workbench.layout.panes.center.active).toBe("chat");
@@ -286,7 +289,8 @@ test("@core right Chat tab menu moves and closes without container location acti
 
         await openTab(f, "close-chat", "core.chat");
         await contextMenu(f, '[data-tab="close-chat"]');
-        expect(menuLabels(f)).toEqual(["Move to center", "Close Chat", "Hide Chat"]);
+        expect(menuLabels(f)).toEqual(["Move to center", "Close Chat"]);
+        expect(element(f, '[role="menu"]').lastElementChild?.getAttribute("role")).toBe("menuitem");
         expect(menuEntry(f, "Move to center").getAttribute("aria-disabled")).toBe("false");
         await act(async () => menuEntry(f, "Close Chat").click());
         expect(f.router().workbench.layout.panes.rightPane.tabs.some((tab) => tab.id === "close-chat")).toBe(false);
@@ -296,15 +300,14 @@ test("@core right Chat tab menu moves and closes without container location acti
 
 test("@core moving an Arc draft preserves it and its close guard revalidates", async () => {
     await fixture(async (f) => {
-        await openTab(f, "chat", "core.chat");
+        await act(async () => f.controller().dispatch({ type: "openTab", container: "core.chat", tab: "chat", area: "center" }));
         await act(async () => chatTabs.add("chat", { kind: "session", agentId: "crow-b", title: "Crow B", folder: undefined, chat: true }));
         await act(async () => f.router().navigate({ kind: "arcTask", taskId: "task-1" }));
         const task = f.router().workbench.layout.panes.center.active!;
         let discarded = 0;
         const unregister = registerArcDraft({ tab: task, isDirty: () => true, isSaving: () => false, discard: () => { discarded += 1; } });
         try {
-            await contextMenu(f, '[data-tab="chat"]');
-            await act(async () => menuEntry(f, "Move to center").click());
+            await act(async () => f.router().dropItem({ type: "pane.tab", id: task }, "rightPane"));
             expect(f.window.document.querySelector('[role="dialog"]') === null).toBe(true);
             expect(f.router().workbench.layout.panes.center.active).toBe("chat");
             expect(f.router().workbench.layout.panes.rightPane.active).toBe(task);
@@ -791,30 +794,6 @@ test("drop target browser header accepts center", async () => {
     });
 });
 
-test("@core dropping a tab exchanges a dirty Arc task without discarding it", async () => {
-    await fixture(async (f) => {
-        await openTab(f, "chat", "core.chat");
-        await act(async () => chatTabs.add("chat", { kind: "session", agentId: "crow-b", title: "Crow B", folder: undefined, chat: true }));
-        await act(async () => f.router().navigate({ kind: "arcTask", taskId: "task-1" }));
-        const task = f.router().workbench.layout.panes.center.active!;
-        let discarded = 0;
-        const unregister = registerArcDraft({ tab: task, isDirty: () => true, isSaving: () => false, discard: () => { discarded += 1; } });
-        try {
-            const data = await begin(f, '[data-tab="chat"]');
-            expect((await event(f, element(f, ".titlebar"), "dragover", data)).defaultPrevented).toBe(true);
-            expect(data.dropEffect).toBe("move");
-            await event(f, element(f, ".titlebar"), "drop", data);
-            expect(f.window.document.querySelector('[role="dialog"]') === null).toBe(true);
-            expect(discarded).toBe(0);
-            expect(f.router().workbench.layout.panes.center.active).toBe("chat");
-            expect(f.router().workbench.layout.panes.rightPane.active).toBe(task);
-            expect(f.router().workbench.layout.panes.center.tabs.some((tab) => tab.id === task)).toBe(false);
-        } finally {
-            unregister();
-        }
-    });
-});
-
 test("@core drop target window fill refuses center destination", async () => {
     await fixture(async (f) => {
         await openTab(f, "chat", "core.chat");
@@ -826,4 +805,56 @@ test("@core drop target window fill refuses center destination", async () => {
         expect(data.dropEffect).toBe("none");
         expect(f.router().workbench.layout.panes.center.tabs.some((tab) => tab.id === "chat")).toBe(false);
     });
+});
+
+test("@core a full page draws no center strip, title text or right pane, and they return with the chat", async () => {
+    await fixture(async (f) => {
+        await openTab(f, "files", "core.files");
+        const chat = await openCenter(f);
+        const center = () => f.window.document.querySelector('.location[data-location="center"] > .pane-top');
+        const right = () => element(f, ".right-pane-slot").hasAttribute("hidden");
+        expect(center() === null).toBe(false);
+        expect(right()).toBe(false);
+
+        await act(async () => f.router().navigate({ kind: "work" }));
+        expect(center() === null).toBe(true);
+        expect(right()).toBe(true);
+        expect(element(f, ".titlebar-title").textContent).toBe("");
+
+        await act(async () => f.router().navigate(session));
+        expect(center() === null).toBe(false);
+        expect(f.router().workbench.layout.panes.center.active).toBe(chat);
+        expect(right()).toBe(false);
+    }, hidden, { fullWorkbench: true });
+});
+
+test("@core the strip leaves out pages, and a drop lands by the tab it was dropped before", async () => {
+    await fixture(async (f) => {
+        const open = async (id: string) => {
+            await act(async () => f.controller().dispatch({ type: "openTab", container: "core.files", tab: id, area: "center" }));
+        };
+        await open("one");
+        await act(async () => f.router().navigate({ kind: "work" }));
+        await open("two");
+        await open("three");
+        const stored = () => f.router().workbench.layout.panes.center.tabs.map((tab) => tab.id);
+        const before = stored();
+        const page = before.find((id) => f.window.document.querySelector(`[data-tab="${id}"]`) === null)!;
+        expect(before.indexOf(page)).toBeGreaterThan(before.indexOf("one"));
+
+        // A pointer at 0 falls before the tab "two" and after every tab left of it.
+        const drawn = Array.from(f.window.document.querySelectorAll('.switcher[data-switcher="center"] [data-tab]')) as unknown as HTMLElement[];
+        const at = drawn.findIndex((tab) => tab.dataset.tab === "two");
+        drawn.forEach((tab, index) => {
+            tab.getBoundingClientRect = () => ({ left: (index - at) * 100 + 10, width: 50, top: 0, height: 20 }) as DOMRect;
+        });
+        const data = await begin(f, '[data-tab="three"]');
+        const strip = element(f, '.switcher[data-switcher="center"]');
+        await event(f, strip, "dragover", data);
+        await event(f, strip, "drop", data);
+
+        const expected = before.filter((id) => id !== "three");
+        expected.splice(expected.indexOf("two"), 0, "three");
+        expect(stored()).toEqual(expected);
+    }, hidden, { fullWorkbench: true, centerTabs: { max: 4, projectMax: 1 } });
 });

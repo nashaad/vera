@@ -3,6 +3,7 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDownIcon, PlusIcon } from "../../components/Icons.tsx";
 import type { MenuEntry } from "../../commands/menus.ts";
 import type { ArcListRoute } from "../routes.ts";
+import { PageTitleRow } from "../TitledPage.tsx";
 import { ArcCommandMenu } from "./ArcCommandMenu.tsx";
 import { ArcHeaderSlot } from "./ArcHeader.tsx";
 import { ArcCreatedTaskContext } from "./create-focus.ts";
@@ -32,6 +33,8 @@ export interface ArcPaneSwitch {
 
 export interface ArcFrameProps {
     readonly route: ArcListRoute;
+    // True when Arc has the whole page area; beside something else it has no heading.
+    readonly fullPage: boolean;
     readonly visit?: (route: ArcListRoute) => void;
     readonly createSource?: ArcTaskCreateSource;
     // Present when Arc is in the center, where tasks can open in the right pane.
@@ -54,6 +57,18 @@ export function frameTier(width: number | undefined): FrameTier {
     if (width === undefined || width > 610) return "wide";
     if (width > 462) return "medium";
     return width > 356 ? "narrow" : "tiny";
+}
+
+const PAGE_COLUMN = 768;
+const PAGE_PADDING = 64;
+const PAGE_SCROLLBAR = 10;
+const PANE_PADDING = 32;
+
+// A full page draws the frame in the heading's 192-space column with 8-space padding and a 2.5-space scrollbar gutter.
+// The 4 spaces a side put that column back on the pane-width basis the thresholds below use.
+export function fullPageWidth(width: number): number {
+    const column = Math.max(0, Math.min(width - PAGE_PADDING - PAGE_SCROLLBAR, PAGE_COLUMN));
+    return column + PANE_PADDING;
 }
 
 // Narrowest pane width, in px, at which each part of the tab row still fits.
@@ -112,9 +127,10 @@ function useFrameWidth(root: { readonly current: HTMLDivElement | null }): numbe
     return width;
 }
 
-export function ArcFrame({ route, visit, createSource, paneSwitch, children }: ArcFrameProps) {
+export function ArcFrame({ route, fullPage, visit, createSource, paneSwitch, children }: ArcFrameProps) {
     const root = useRef<HTMLDivElement>(null);
-    const width = useFrameWidth(root);
+    const measured = useFrameWidth(root);
+    const width = fullPage && measured !== undefined ? fullPageWidth(measured) : measured;
     const tier = frameTier(width);
     const layout = rowLayout(width);
     const [slot, setSlot] = useState<HTMLElement | null>(null);
@@ -160,29 +176,33 @@ export function ArcFrame({ route, visit, createSource, paneSwitch, children }: A
         const tab = hiddenTabs.find((item) => `arc.tab:${item.id}` === command);
         if (tab) visit?.(tab.route);
     };
-    return <div className="arc-frame" ref={root} data-tab={current} data-tier={tier}
-        data-tabs={layout.largeTabs ? "large" : "small"} data-button={layout.plusOnly ? "plus" : "text"}>
-        <h1 className="arc-visually-hidden">{current}</h1>
-        <div className="arc-frame-row">
-            <nav className="arc-frame-tabs" aria-label="Arc">
-                {visibleTabs.map((tab) => <button key={tab.id} type="button" aria-current={tab.id === current ? "page" : undefined}
-                    onClick={() => visit?.(tab.route)}>{tab.id}</button>)}
-                {hasMore ? <ArcCommandMenu label={currentHidden ? `More, ${current}` : "More"}
-                    className={currentHidden ? "arc-frame-more current" : "arc-frame-more"} entries={moreEntries} onRun={runMore}>
-                    {currentHidden ? current : "More"}<ChevronDownIcon />
-                </ArcCommandMenu> : null}
-            </nav>
-            <div className="arc-frame-end">
-                {paneSwitch !== undefined && !switchInMore ? <PaneSwitch {...paneSwitch} /> : null}
-                {canCreate ? <button ref={newTaskButton} className="solid-btn arc-frame-new" type="button"
-                    disabled={createUnavailable !== undefined || creating !== null} title={createUnavailable ?? "New task"}
-                    onClick={() => openNewTask()}><PlusIcon /><span>New task</span></button> : null}
-                <div className="arc-frame-slot" ref={setSlot} />
+    return <div className="arc-frame" ref={root} data-full-page={fullPage ? "true" : undefined}
+        data-tab={current} data-tier={tier} data-tabs={layout.largeTabs ? "large" : "small"}
+        data-button={layout.plusOnly ? "plus" : "text"}>
+        {fullPage ? <div className="page-titled arc-frame-title"><div className="page-inner"><PageTitleRow title="Arc" /></div></div> : null}
+        <h2 className="arc-visually-hidden">{current}</h2>
+        <div className="arc-frame-content">
+            <div className="arc-frame-row">
+                <nav className="arc-frame-tabs" aria-label="Arc">
+                    {visibleTabs.map((tab) => <button key={tab.id} type="button" aria-current={tab.id === current ? "page" : undefined}
+                        onClick={() => visit?.(tab.route)}>{tab.id}</button>)}
+                    {hasMore ? <ArcCommandMenu label={currentHidden ? `More, ${current}` : "More"}
+                        className={currentHidden ? "arc-frame-more current" : "arc-frame-more"} entries={moreEntries} onRun={runMore}>
+                        {currentHidden ? current : "More"}<ChevronDownIcon />
+                    </ArcCommandMenu> : null}
+                </nav>
+                <div className="arc-frame-end">
+                    {paneSwitch !== undefined && !switchInMore ? <PaneSwitch {...paneSwitch} /> : null}
+                    {canCreate ? <button ref={newTaskButton} className="solid-btn arc-frame-new" type="button"
+                        disabled={createUnavailable !== undefined || creating !== null} title={createUnavailable ?? "New task"}
+                        onClick={() => openNewTask()}><PlusIcon /><span>New task</span></button> : null}
+                    <div className="arc-frame-slot" ref={setSlot} />
+                </div>
             </div>
+            <ArcHeaderSlot.Provider value={null}>
+                <div className="arc-frame-body">{children(openNewTask, slot)}</div>
+            </ArcHeaderSlot.Provider>
         </div>
-        <ArcHeaderSlot.Provider value={null}>
-            <div className="arc-frame-body">{children(openNewTask, slot)}</div>
-        </ArcHeaderSlot.Provider>
         {creating !== null && createSource !== undefined ? <ArcNewTaskSheet source={createSource} title={creating.title} finish={finish} /> : null}
     </div>;
 }

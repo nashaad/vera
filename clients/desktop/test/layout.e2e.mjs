@@ -43,43 +43,39 @@ async function assertNarrowFits(app, page) {
     if (sidebar.width < 159 || pane.width < 239) throw new Error(`A side pane went under its minimum: ${sidebar.width}, ${pane.width}.`);
     if (center.x + center.width > stage.x + stage.width + 1) throw new Error("The main area spills out of its column.");
     if (stage.x + stage.width > pane.x + 1) throw new Error("The main area runs under the right pane.");
-    const bar = await box(page, ".composer-bar");
-    const controls = await page.locator(".composer-bar :is(.round-button, .pill-button, .send-button)").evaluateAll((nodes) =>
-        nodes.filter((node) => node.getClientRects().length > 0)
-            .map((node) => node.getBoundingClientRect()).map((rect) => ({ left: rect.left, right: rect.right })));
-    controls.sort((a, b) => a.left - b.left);
-    for (let index = 1; index < controls.length; index += 1) {
-        if (controls[index].left < controls[index - 1].right - 0.5) throw new Error("Two composer controls overlap.");
-    }
-    if (controls.some((control) => control.left < bar.x - 0.5 || control.right > bar.x + bar.width + 0.5)) {
-        throw new Error("A composer control spills out of the composer.");
+    for (const row of [".composer-bar", ".composer-footer"]) {
+        const bar = await box(page, row);
+        const controls = await page.locator(`${row} :is(.round-button, .pill-button, .chip-button, .send-button)`).evaluateAll((nodes) =>
+            nodes.filter((node) => node.getClientRects().length > 0)
+                .map((node) => node.getBoundingClientRect()).map((rect) => ({ left: rect.left, right: rect.right })));
+        controls.sort((a, b) => a.left - b.left);
+        for (let index = 1; index < controls.length; index += 1) {
+            if (controls[index].left < controls[index - 1].right - 0.5) throw new Error("Two composer controls overlap.");
+        }
+        if (controls.some((control) => control.left < bar.x - 0.5 || control.right > bar.x + bar.width + 0.5)) {
+            throw new Error("A composer control spills out of the composer.");
+        }
     }
     // A pill shrinks before its text does, so the text has to stay inside its own pill.
-    const spilled = await page.locator(".composer-bar .pill-button :is(.pill-label, .pill-sub)").evaluateAll((labels) =>
+    const spilled = await page.locator(".composer-footer .pill-button :is(.pill-label, .pill-sub)").evaluateAll((labels) =>
         labels.filter((label) => label.getClientRects().length > 0).filter((label) => {
             const inner = label.getBoundingClientRect();
             const outer = label.closest(".pill-button").getBoundingClientRect();
             return inner.left < outer.left - 0.5 || inner.right > outer.right + 0.5;
         }).map((label) => label.textContent));
     if (spilled.length > 0) throw new Error(`Pill text runs out of its pill: ${spilled.join(", ")}.`);
-    // Short of room, the approval pill keeps only its icon and then the effort pill goes, so the
-    // model's name is cut short only once both have given way.
+    // Short of room, the effort pill goes before the model's name is cut short.
     const fit = await composerFit(page);
-    if (fit === undefined) throw new Error("The composer bar has no fit.");
-    const approvalText = await page.locator(".composer-bar .approval-picker .pill-button").innerText();
-    if ((fit === "full") !== (approvalText.trim() !== "")) throw new Error(`The approval pill shows "${approvalText}" at fit ${fit}.`);
-    const modelCut = await page.locator(".composer-bar .model-pill .pill-label").evaluate((label) => label.scrollWidth > label.clientWidth);
+    if (fit === undefined) throw new Error("The composer footer has no fit.");
+    const modelCut = await page.locator(".composer-footer .model-pill .pill-label").evaluate((label) => label.scrollWidth > label.clientWidth);
     if (modelCut && fit !== "tight") throw new Error(`The model name is cut short at fit ${fit}.`);
-    if (fit === "tight" && await page.locator(".composer-bar .effort-picker").isVisible()) throw new Error("The effort pill shows at fit tight.");
-    const approvalTitle = await page.locator(".composer-bar .approval-picker .pill-button").getAttribute("title");
-    const approvalLabel = await page.locator(".composer-bar .approval-picker .pill-label").evaluate((label) => label.textContent);
-    if (approvalTitle.split("\n")[0] !== approvalLabel) throw new Error(`The approval pill's title does not name the mode: ${approvalTitle}.`);
+    if (fit === "tight" && await page.locator(".composer-footer .effort-picker").isVisible()) throw new Error("The effort pill shows at fit tight.");
 
     // Each popover opens whole: no pane covers or clips it and it stays inside the window.
     const popovers = [
-        [".composer-bar .approval-picker .pill-button", ".approval-menu"],
-        [".composer-bar .model-pill", ".model-menu"],
-        [".context-chips .folder-picker .chip-button", ".folder-menu"],
+        [".add-menu-anchor > button", ".add-menu"],
+        [".composer-footer .model-pill", ".model-menu"],
+        [".composer-footer .folder-picker .chip-button", ".folder-menu"],
     ];
     for (const [pill, popover] of popovers) {
         await page.locator(pill).first().click();
@@ -96,12 +92,12 @@ async function assertNarrowFits(app, page) {
 
     // With room again, every pill comes back.
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1600, 800));
-    await page.waitForFunction(() => document.querySelector(".composer-bar")?.dataset.fit === "full", null, { timeout: 5_000 })
-        .catch(async () => { throw new Error(`The composer bar stays at fit ${await composerFit(page)} in a wide window.`); });
+    await page.waitForFunction(() => document.querySelector(".composer-footer")?.dataset.fit === "full", null, { timeout: 5_000 })
+        .catch(async () => { throw new Error(`The composer footer stays at fit ${await composerFit(page)} in a wide window.`); });
 }
 
 async function composerFit(page) {
-    return page.locator(".composer-bar").evaluate((bar) => bar.dataset.fit);
+    return page.locator(".composer-footer").evaluate((bar) => bar.dataset.fit);
 }
 
 async function dragSessionsToPanel(page) {
@@ -221,12 +217,12 @@ try {
     await second.page.waitForSelector(`${location("rightPane")} ${outputHeader}`, { state: "detached", timeout: 10_000 });
     await assertIn(second.page, "sidebar");
 
-    // The sidebar's page rows switch the main area; Cmd+[ and Cmd+] walk back and forward.
+    // The sidebar's page rows switch the main area; Cmd+Shift+[ and Cmd+Shift+] walk back and forward.
     await second.page.click(".nav-row[data-page=\"work\"]");
     await second.page.waitForSelector("main[data-page=\"work\"]", { timeout: 5_000 });
-    await press(second.app, "[", [modifier]);
+    await press(second.app, "[", [modifier, "shift"]);
     await second.page.waitForSelector("main[data-page=\"home\"]", { timeout: 5_000 });
-    await press(second.app, "]", [modifier]);
+    await press(second.app, "]", [modifier, "shift"]);
     await second.page.waitForSelector("main[data-page=\"work\"]", { timeout: 5_000 });
     await press(second.app, "N", [modifier]);
     await second.page.waitForSelector("main[data-page=\"home\"]", { timeout: 5_000 });

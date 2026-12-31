@@ -46,7 +46,7 @@ async function fixture(run: (f: { window: Window; router: () => Router; publish:
         setTitle = update;
         const center = router.workbench.layout.panes.center.active;
         return <>
-            <TitleBar title={<CenterContentTitle title={routeTitle(router.route)} />} sidebarShown showRightPaneToggle />
+            <TitleBar title={<CenterContentTitle title={routeTitle(router.route)} />} sidebarShown showChatControls />
             {center && title ? <PaneTabContext.Provider value={center}><Publish title={title} /></PaneTabContext.Provider> : null}
         </>;
     }
@@ -187,7 +187,8 @@ test("@core a stale center title menu does not move a replacement conversation",
         const replacement = router().workbench.layout.panes.center.active!;
         await act(async () => menuItem(window).click());
         expect(router().workbench.layout.panes.center.active).toBe(replacement);
-        expect(router().workbench.layout.panes.center.tabs.some((tab) => tab.id === original)).toBe(true);
+        expect(replacement).not.toBe(original);
+        expect(router().workbench.layout.panes.center.tabs.map((tab) => tab.id)).toEqual([replacement]);
         expect(router().workbench.layout.panes.rightPane.tabs).toHaveLength(0);
     });
 });

@@ -69,7 +69,7 @@ async function fixture(run: (fixture: Fixture) => Promise<void>): Promise<void> 
         const centerDrop = useContentDropTarget("content.center", "center", true);
         const rightDrop = useContentDropTarget("content.rightPane", "rightHeader", controller.layout.locations.rightPane.visible);
         return <>
-            <TitleBar title={<CenterContentTitle title="Center" />} sidebarShown showRightPaneToggle
+            <TitleBar title={<CenterContentTitle title="Center" />} sidebarShown showChatControls
                 onElement={setTitlebar} dropTarget={centerDrop} />
             <div data-content-drop-region="center" data-trial-banner {...centerDrop.props}>Banner</div>
             <main ref={setCenter} />

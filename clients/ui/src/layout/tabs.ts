@@ -1,3 +1,4 @@
+import { isPageTab, latestTab } from "./full-page.ts";
 import { CONTENT_AREAS, type ContentAreaId, type ContentPaneState, type LayoutState, MAX_TABS, type PaneTab } from "./model.ts";
 
 const TAB_ID = /^tab\.(\d+)$/;
@@ -21,7 +22,11 @@ export function highestTabNumber(tabs: readonly PaneTab[]): number {
     return highest;
 }
 
-export function dropTabs(state: LayoutState, doomed: (tab: PaneTab) => boolean): LayoutState {
+export function dropTabs(
+    state: LayoutState,
+    doomed: (tab: PaneTab) => boolean,
+    canShow: (tab: PaneTab) => boolean = () => true,
+): LayoutState {
     let changed = false;
     const panes = { ...state.panes };
     for (const area of CONTENT_AREAS) {
@@ -32,9 +37,14 @@ export function dropTabs(state: LayoutState, doomed: (tab: PaneTab) => boolean):
         let active = pane.active;
         if (active !== undefined && !tabs.some((tab) => tab.id === active)) {
             const at = pane.tabs.findIndex((tab) => tab.id === active);
-            const after = pane.tabs.slice(at + 1).find((tab) => tabs.includes(tab));
-            const before = pane.tabs.slice(0, Math.max(at, 0)).reverse().find((tab) => tabs.includes(tab));
-            active = (after ?? before)?.id;
+            // The center never moves on to a hidden page. Closing a page returns to the tab shown before it.
+            const open = tabs.filter((tab) => canShow(tab) && (area !== "center" || !isPageTab(tab)));
+            const after = pane.tabs.slice(at + 1).find((tab) => open.includes(tab));
+            const before = pane.tabs.slice(0, Math.max(at, 0)).reverse().find((tab) => open.includes(tab));
+            const closed = pane.tabs[at];
+            active = area === "center" && closed !== undefined && isPageTab(closed)
+                ? latestTab(open, state.recentTabs)?.id
+                : (after ?? before)?.id;
         }
         const next: ContentPaneState = active === undefined ? { tabs } : { tabs, active };
         panes[area] = next;

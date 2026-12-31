@@ -7,6 +7,7 @@ import { pageTabs } from "../pagepane/store.ts";
 import type { ServedPagesAnswer } from "../protocol/bridge.ts";
 import { openListedPage } from "../pagepane/open.ts";
 import { pageFramePath, resolvePageRequest } from "../pagepane/resolve-request.ts";
+import { isUnsavedNotePlace } from "../workbench/notes-open.ts";
 import { useWorkbench } from "../workbench/context.tsx";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import { useRouter } from "../pages/router.tsx";
@@ -298,7 +299,7 @@ export function usePageServerPaneContext(
                     const target = query === "" ? page : `${page}?${query}`;
                     const title = latest.current.pageServer.pages.find((listed) => listed.path === page)?.label ?? page;
                     pageTabs.visit(tab, target);
-                    recordPageVisit.current({ tab, path: target, title, replace });
+                    if (!isUnsavedNotePlace(target)) recordPageVisit.current({ tab, path: target, title, replace });
                 });
             } else if (message.kind === "title" && typeof message.title === "string" && message.title.length <= MAX_PAGE_TITLE_CHARS) {
                 const title = message.title.trim();

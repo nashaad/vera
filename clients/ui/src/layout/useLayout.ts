@@ -3,6 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { chatTabs } from "../chat/store.ts";
 import { visibleBrowserTab } from "../browser/visibility.ts";
 import { CommandRegistry } from "../commands/registry.ts";
+import { LAYOUT_COMMANDS } from "../commands/layout-commands.ts";
+import { promptShown } from "../overlays/sheetStack.ts";
 import { registerReloadPage } from "../commands/reload-page.ts";
 import { registerOverlayCommands } from "../commands/overlay-commands.ts";
 import { registerConfigFileCommands } from "../commands/config-file-commands.ts";
@@ -62,7 +64,7 @@ interface Services {
 function createServices(): Services {
     const contributions = new ContributionRegistry();
     registerCoreContributions(contributions);
-    return { contributions, commands: new CommandRegistry() };
+    return { contributions, commands: new CommandRegistry(promptShown) };
 }
 
 // `unavailable` names the containers the show flags turn off; they are left out of the layout, not removed from it.
@@ -88,7 +90,7 @@ export function useLayout(unavailable: ReadonlySet<string>, extraKinds: readonly
     const baselineChats = useRef(chatEntries);
     const centerConfig = useMemo(() => parseCenterTabsConfig(window.veraDesktop?.centerTabs), []);
     const loadedProjects = useLoadedProjects();
-    // In a project while the center shows a project's coordinator chat. Only projects the sidebar has loaded are known.
+    // In a project while the center shows a project's coordinator chat; the window's project list stays loaded with the sidebar hidden.
     const centerTab = state.layout.panes.center.tabs.find((tab) => tab.id === state.layout.panes.center.active);
     const centerAgent = centerTab === undefined ? undefined : chatEntries.get(centerTab.id)?.agentId ?? centerTab.session?.agentId;
     const inProject = centerAgent !== undefined && projectCoordinatorIds(loadedProjects).has(centerAgent);
@@ -188,12 +190,15 @@ export function useLayout(unavailable: ReadonlySet<string>, extraKinds: readonly
         // The config editor is modal: a command behind it could drop its unsaved text. It takes save and find itself.
         if (event.type !== "command" || configFileOpen()) return;
         if (event.id === "page.reload.native") commands.execute("page.reload", "native");
-        else if (event.id === "layout.previousTab.native" || event.id === "layout.nextTab.native" || event.id === "layout.reopenTab.native") {
+        else if (event.id === "layout.previousTab.native" || event.id === "layout.nextTab.native" || event.id === "layout.reopenTab.native"
+            || event.id === "layout.closeTab.native") {
             const id = event.id.slice(0, -".native".length);
             if (commands.isHidden(id)) return;
             const current = resolveLayout(stateRef.current.layout, contributions.snapshot());
             const tab = visibleBrowserTab(current, current.locations.rightPane.visible);
             const area = tab === undefined ? undefined : (["center", "rightPane"] as const).find((candidate) => current.panes[candidate].activeTab?.id === tab);
+            // The page has the keyboard, so the right pane is what has focus, wherever the window's was.
+            if (area === "rightPane") commands.execute(LAYOUT_COMMANDS.focusRightPane);
             if (area !== undefined) commands.execute(id, { area });
         } else if (!commands.isHidden(event.id)) commands.execute(event.id, event.findTarget);
     }), [commands, contributions]);

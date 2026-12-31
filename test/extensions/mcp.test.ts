@@ -46,6 +46,85 @@ const fixtureConfig = {
     },
 };
 
+test("parseMcpConfig keeps readOnly and refuses a non-boolean", () => {
+    const [stdio] = parseMcpConfig({
+        servers: { local: { command: ["bun", "server.ts"], readOnly: true } },
+    });
+    expect(stdio).toMatchObject({ kind: "stdio", readOnly: true });
+    const [http] = parseMcpConfig({
+        servers: { remote: { url: "https://example.test/mcp", readOnly: true } },
+    });
+    expect(http).toMatchObject({ kind: "http", readOnly: true });
+    expect(() => parseMcpConfig({
+        servers: { local: { command: ["x"], readOnly: "yes" } },
+    })).toThrow(/readOnly/);
+});
+
+test("parseMcpConfig keeps a revoke URL and refuses a bad one", () => {
+    const [server] = parseMcpConfig({
+        servers: {
+            remote: {
+                url: "https://example.test/mcp",
+                revokeUrl: "https://example.test/revoke",
+            },
+        },
+    });
+    expect(server).toMatchObject({ revokeUrl: "https://example.test/revoke" });
+    expect(() => parseMcpConfig({
+        servers: {
+            remote: { url: "https://example.test/mcp", revokeUrl: "ftp://x" },
+        },
+    })).toThrow(/revokeUrl/);
+});
+
+test("readOnly keeps only the tools the server marks read-only", async () => {
+    const registry = await startExtensionRegistry({
+        extensions: [{
+            path: EXTENSION_DIRECTORY,
+            enabled: true,
+            config: {
+                servers: {
+                    fixture: {
+                        command: ["bun", FIXTURE_SERVER],
+                        readOnly: true,
+                    },
+                },
+            },
+        }],
+        onFailure: (failure) => {
+            throw new Error(failure.message);
+        },
+    });
+    try {
+        expect(registry.tools().map((tool) => tool.definition.name))
+            .toEqual(["mcp_fixture_echo", "mcp_resource"]);
+    } finally {
+        await registry.close();
+    }
+});
+
+test("a mutating MCP tool carries its own write operation", async () => {
+    const registry = await startExtensionRegistry({
+        extensions: [{
+            path: EXTENSION_DIRECTORY,
+            enabled: true,
+            config: fixtureConfig,
+        }],
+        onFailure: (failure) => {
+            throw new Error(failure.message);
+        },
+    });
+    try {
+        const tools = registry.tools();
+        const echo = tools.find((tool) => tool.definition.name === "mcp_fixture_echo");
+        const die = tools.find((tool) => tool.definition.name === "mcp_fixture_die");
+        expect(echo?.permissionOperation).toBe("mcp.fixture");
+        expect(die?.permissionOperation).toBe("mcp.fixture.write");
+    } finally {
+        await registry.close();
+    }
+});
+
 test("parseMcpConfig accepts stdio and http servers and drops disabled ones", () => {
     const servers = parseMcpConfig({
         servers: {

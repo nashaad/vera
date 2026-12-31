@@ -1,10 +1,9 @@
 import { useId, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
-import { ArrowUpIcon, PlusIcon, SquareIcon } from "../components/Icons.tsx";
+import { ArrowUpIcon, SquareIcon } from "../components/Icons.tsx";
 import { pastedFilePaths } from "./images.ts";
 import { useNoteDrop } from "./useNoteDrop.ts";
 import { SlashMenu, slashOptionId, SLASH_MENU_ID, type SlashMenuView } from "./slash/SlashMenu.tsx";
-import { useComposerFit } from "./useComposerFit.ts";
 
 export type SendButtonMode = "send" | "stop";
 
@@ -17,18 +16,15 @@ export interface ComposerBoxProps {
     readonly buttonMode: SendButtonMode;
     readonly buttonEnabled: boolean;
     readonly onPress: () => void;
-    // Files dropped on the box or pasted into it, and image paths pasted as text. Without onAttach there is no attach button.
+    // Files dropped on the box or pasted into it, and image paths pasted as text.
     readonly onFiles?: (files: readonly File[]) => void;
     readonly onPaths?: (paths: readonly string[]) => void;
     // A note dragged from the Notes page, by id.
     readonly onNote?: (noteId: string) => void;
-    readonly onAttach?: () => void;
     readonly attachEnabled: boolean;
     readonly autoFocus?: boolean;
-    // Controls drawn after the attach button, such as the approval pill.
-    readonly barStart?: ReactNode;
-    // Controls drawn just before the send button, such as the model and effort pills.
-    readonly barEnd?: ReactNode;
+    // The "+" menu at the left of the bar; a box without one only sends text.
+    readonly addMenu?: ReactNode;
     // The slash command menu, while it is open, and what the box does when it loses focus.
     readonly slash?: SlashMenuView;
     readonly onBlur?: () => void;
@@ -47,10 +43,8 @@ export function ComposerBox({
     onFiles,
     onPaths,
     onNote,
-    onAttach,
     attachEnabled,
-    barStart,
-    barEnd,
+    addMenu,
     slash,
     onBlur,
     inputRef,
@@ -58,8 +52,6 @@ export function ComposerBox({
 }: ComposerBoxProps) {
     const [dropping, setDropping] = useState(false);
     const box = useRef<HTMLDivElement>(null);
-    const bar = useRef<HTMLDivElement>(null);
-    useComposerFit(bar);
     const stop = buttonMode === "stop";
     const activeEntry = slash?.entries[slash.active];
     // Each box has its own drop id, so a drag over one chat highlights only that box.
@@ -122,22 +114,9 @@ export function ComposerBox({
                     : { "aria-controls": SLASH_MENU_ID, "aria-expanded": true, "aria-activedescendant": slashOptionId(activeEntry) })}
             />
             {slash === undefined ? null : <SlashMenu view={slash} anchor={box} />}
-            <div className="composer-bar" ref={bar}>
-                {onAttach === undefined ? null : (
-                    <button
-                        type="button"
-                        className="round-button"
-                        title="Attach files"
-                        aria-label="Attach files"
-                        disabled={!attachEnabled}
-                        onClick={onAttach}
-                    >
-                        <PlusIcon className="round-icon" />
-                    </button>
-                )}
-                {barStart}
+            <div className="composer-bar">
+                {addMenu}
                 <span className="grow" />
-                {barEnd}
                 <button
                     type="button"
                     className="send-button"

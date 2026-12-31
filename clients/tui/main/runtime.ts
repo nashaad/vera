@@ -14,7 +14,6 @@ import type { AuthStorage } from "../../../src/providers/auth-storage.ts";
 import type { VeraExperimentalTuiDocument } from "../../../src/sdk/experimental-tui.ts";
 import type { VeraClientModelSettingsUpdateResult, VeraClientOneshotResult, VeraClientPickerResult, VeraExtensionDisposer } from "../../../src/sdk/extensions.ts";
 import type { StandingNudge } from "../../../src/standing-nudges.ts";
-import type { SessionSearchQuery } from "../../../src/store/session-search.ts";
 import type { TuiAnimationLevel } from "../activity-bar.ts";
 import type { FooterLayout } from "../footer-layout.ts";
 import type { TuiKeysCardView } from "../keys-card.ts";
@@ -195,6 +194,8 @@ export interface TuiRuntime {
     hostBuildRefusal: { readonly hostBuildId: string | undefined } | undefined;
     hostReconnectAttempted: boolean;
     hostReconnectBudget?: ReconnectBudget;
+    /** Retries spent waiting for a busy host before a manual reconnect. */
+    hostBusyReconnectAttempts?: number;
     hostReconnectProbeId?: string;
     hostReconnectProbe?: { readonly client: TuiAgentClient };
     agentFailedThisAttachment: boolean;
@@ -288,7 +289,7 @@ export interface TuiRuntime {
     hostLost: boolean;
     hostRecoveryInFlight: boolean;
     update: TuiUpdateRuntime | undefined;
-    searchInFlight: boolean;
+    searchRequest: number;
     pendingSearchTarget: TuiPendingSearchTarget | undefined;
     pendingExtensionReveal: PendingExtensionReveal | undefined;
     searchLanding: {
@@ -296,7 +297,6 @@ export interface TuiRuntime {
         readonly entryId: string;
         readonly exactEntryId?: string;
     } | undefined;
-    queuedSearch: SessionSearchQuery | undefined;
     help: TuiHelpState | undefined;
     diagnosticsDialog: TuiDiagnosticsDialogState | undefined;
     documentDialog: (TuiDiagnosticsDialogState & {

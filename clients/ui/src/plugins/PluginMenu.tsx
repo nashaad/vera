@@ -1,8 +1,8 @@
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
-import { dirname } from "../customize/catalog.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import type { MenuEntry } from "../commands/menus.ts";
 import { pluginEditorPath, pluginOrigin, type PluginItem } from "./items.ts";
+import { revealItem, revealLabel } from "./itemMenu.ts";
 
 export interface PluginMenuProps {
     readonly item: PluginItem;
@@ -31,7 +31,7 @@ export function PluginMenu({ item, x, y, onClose }: PluginMenuProps) {
         ]),
         {
             kind: "item",
-            label: bridge?.platform === "darwin" ? "Show in Finder" : "Open folder",
+            label: revealLabel(bridge),
             command: REVEAL,
             disabled: bridge === undefined || path === undefined,
         },
@@ -44,13 +44,13 @@ export function PluginMenu({ item, x, y, onClose }: PluginMenuProps) {
     const run = (command: string): void => {
         if (command === OPEN_EDITOR && editorPath !== undefined) {
             void bridge?.openFile(editorPath);
-        } else if (command === REVEAL && path !== undefined) {
-            void bridge?.revealFolder(item.kind === "plugins" ? path : dirname(path));
+        } else if (command === REVEAL && bridge !== undefined) {
+            revealItem(bridge, item);
         } else if (command === COPY_MARKDOWN) {
             void navigator.clipboard.writeText(content);
         } else if (command === COPY_PATH && path !== undefined) {
             void navigator.clipboard.writeText(path);
         }
     };
-    return <ContextMenu entries={entries} x={x} y={y} onRun={run} onClose={onClose} />;
+    return <ContextMenu modal entries={entries} x={x} y={y} onRun={run} onClose={onClose} />;
 }

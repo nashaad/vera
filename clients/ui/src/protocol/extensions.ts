@@ -68,6 +68,8 @@ export interface DesktopExtensionEntry {
     // Included extensions are always on and cannot be removed.
     readonly included: boolean;
     readonly enabled: boolean;
+    // The installed plugin that holds it, which turns it on and off and removes it.
+    readonly plugin?: string;
 }
 
 // What an unpacked package holds, shown before it is installed.

@@ -1,27 +1,47 @@
 import type { ArcTaskSummary, Page, TaskGroupBy, TaskGroupCount, TaskGroupPage, TaskListOptions } from "../../../../../packages/arc/src/types.ts";
+import { ArcSourceError } from "./arc-source-operations.ts";
 import type { ArcGroupBy } from "./types.ts";
 
 export interface TaskCollectionOptions extends Omit<TaskListOptions, "order"> {
     order?: NonNullable<TaskListOptions["order"]> | "title";
-    priority?: number;
-    place?: string;
 }
 
 type List = (options: TaskListOptions) => Promise<Page<ArcTaskSummary>>;
 const prefix = "desktop/";
 const sqlLower = (value: string) => value.replace(/[A-Z]/g, letter => letter.toLowerCase());
 
+// A cleared priority or place stays behind as an undefined value, which the host rejects.
+function hostCriteria({ priority, place, ...rest }: TaskListOptions): TaskListOptions {
+    return { ...rest, ...(priority !== undefined && { priority }), ...(place !== undefined && { place }) };
+}
+
+// A host without the priority and place criteria rejects any request that carries them.
+function rejectsCriteria(error: unknown, { priority, place }: TaskListOptions) {
+    return (priority !== undefined || place !== undefined)
+        && error instanceof ArcSourceError && error.code === "invalid_request" && error.message === "Invalid request";
+}
+
+// Every match, for what the host cannot order or group. The criteria are checked here too for a host that lacks them.
 async function* matching(fetch: List, options: TaskCollectionOptions, signal: AbortSignal) {
     const { place, priority, cursor: _cursor, order: _order, ...query } = options;
+    let criteria = hostCriteria({ ...query, priority, place });
     let cursor: string | null = null;
-    do {
+    for (;;) {
         signal.throwIfAborted();
-        const page: Page<ArcTaskSummary> = await fetch({ ...query, cursor, limit: 100, order: "oldest" });
+        let page: Page<ArcTaskSummary>;
+        try {
+            page = await fetch({ ...criteria, cursor, limit: 100, order: "oldest" });
+        } catch (error) {
+            if (!rejectsCriteria(error, criteria)) throw error;
+            criteria = query;
+            continue;
+        }
         for (const item of page.items) {
             if ((place === undefined || item.place === place) && (priority === undefined || item.priority === priority)) yield item;
         }
         cursor = page.nextCursor;
-    } while (cursor);
+        if (!cursor) return;
+    }
 }
 
 interface Position {
@@ -44,9 +64,14 @@ function compare(left: Position, right: Position) {
 }
 
 export async function taskPage(fetch: List, options: TaskCollectionOptions, signal: AbortSignal) {
-    const { cursor, order, limit = 50, place, priority, ...native } = options;
-    if (order !== "title" && place === undefined && priority === undefined) {
-        return fetch({ ...native, ...(order && { order }), cursor, limit });
+    const { cursor, order, limit = 50, ...rest } = options;
+    const criteria = hostCriteria(rest);
+    if (order !== "title" && !cursor?.startsWith(prefix)) {
+        try {
+            return await fetch({ ...criteria, ...(order && { order }), cursor, limit });
+        } catch (error) {
+            if (!rejectsCriteria(error, criteria)) throw error;
+        }
     }
     const after: Position | undefined = cursor ? JSON.parse(cursor.slice(prefix.length)) : undefined;
     const direction = !order || order === "recently_updated" || order === "newest" ? -1 : 1;
@@ -76,14 +101,19 @@ function groupPosition(group: ArcGroupBy, key: TaskGroupCount["key"]): Position 
 export async function taskGroups(
     count: (options: TaskListOptions, group: TaskGroupBy) => Promise<TaskGroupPage>, fetch: List, options: TaskCollectionOptions, group: ArcGroupBy, signal: AbortSignal,
 ): Promise<TaskGroupPage> {
-    const { cursor, limit = 50, place, priority, order: _order, ...native } = options;
-    if (place === undefined && priority === undefined) {
-        if (group === "none") {
-            const page = await count({ ...native, cursor: null, limit: statuses.length }, "status");
-            const total = page.groups.reduce((sum, row) => sum + row.count, 0);
-            return { groups: total ? [{ key: "Tasks", count: total }] : [], nextCursor: null };
+    const { cursor, limit = 50, order: _order, ...rest } = options;
+    const criteria = hostCriteria(rest);
+    if (!cursor?.startsWith(prefix)) {
+        try {
+            if (group === "none") {
+                const page = await count({ ...criteria, cursor: null, limit: statuses.length }, "status");
+                const total = page.groups.reduce((sum, row) => sum + row.count, 0);
+                return { groups: total ? [{ key: "Tasks", count: total }] : [], nextCursor: null };
+            }
+            if (group !== "priority" && group !== "assignee") return await count({ ...criteria, cursor, limit }, group);
+        } catch (error) {
+            if (!rejectsCriteria(error, criteria)) throw error;
         }
-        if (group !== "priority" && group !== "assignee") return count({ ...native, cursor, limit }, group);
     }
     const after: Position | undefined = cursor ? JSON.parse(cursor.slice(prefix.length)) : undefined;
     const rows = new Map<TaskGroupCount["key"], TaskGroupCount>();

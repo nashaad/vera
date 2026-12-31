@@ -4,11 +4,17 @@ import { app, session, WebContentsView, type BrowserWindow } from "electron";
 import { BROWSER_TAB_LIMIT, type BrowserBounds, type BrowserState } from "../../../ui/src/browser/native-types.ts";
 import { browserUrl, URL_LIMIT } from "../../../ui/src/browser/url.ts";
 import { BROWSER_HISTORY_COMMAND } from "../../../ui/src/commands/keys.ts";
-import { shortcutCommand } from "../shortcuts.ts";
+import { isPrimaryModifierKey, SESSION_SHORTCUTS, shortcutCommand } from "../shortcuts.ts";
 import { BLOCKED_PAGE_SERVER_OPEN_ERROR, BrowserOriginGuard } from "./origin-guard.ts";
 
 function isWebUrl(value: string): boolean {
     try { return ["http:", "https:"].includes(new URL(value).protocol); } catch { return false; }
+}
+
+type SessionCommand = `go.session.${number}`;
+
+export function isSessionCommand(command: string | undefined): command is SessionCommand {
+    return SESSION_SHORTCUTS.some((shortcut) => shortcut.command === command);
 }
 
 export class BrowserPane {
@@ -24,8 +30,11 @@ export class BrowserPane {
         private readonly window: BrowserWindow,
         private readonly loaded: (url: string, title: string) => void = () => {},
         private readonly shortcut: (command: "page.reload.native" | typeof BROWSER_HISTORY_COMMAND | "window.find" | "go.search"
-            | "layout.previousTab.native" | "layout.nextTab.native" | "layout.reopenTab.native", source: Electron.WebContents) => void = () => {},
+            | "layout.previousTab.native" | "layout.nextTab.native" | "layout.reopenTab.native" | "layout.closeTab.native" | "go.back" | "go.forward"
+            | SessionCommand, source: Electron.WebContents, input: Electron.Input) => void = () => {},
         private readonly targetChanged: (contents: Electron.WebContents | undefined) => void = () => {},
+        // Cmd (Ctrl) went down or up while a page has the keyboard.
+        private readonly primaryModifier: (down: boolean) => void = () => {},
     ) {}
 
     private session(): Electron.Session {
@@ -78,15 +87,29 @@ export class BrowserPane {
         this.tabs.set(id, view);
         if (opener !== undefined) this.openers.set(id, opener);
         view.webContents.on("before-input-event", (event, input) => {
-            const command = shortcutCommand(input, process.platform);
+            if (isPrimaryModifierKey(input.key, process.platform)) {
+                this.primaryModifier(input.type === "keyDown");
+                return;
+            }
+            // The window's page handles Cmd/Ctrl+1..9 itself, so those are looked up on their own.
+            const command = shortcutCommand(input, process.platform)
+                ?? shortcutCommand(input, process.platform, SESSION_SHORTCUTS);
+            if (isSessionCommand(command)) {
+                event.preventDefault();
+                if (this.shows(id)) this.shortcut(command, view.webContents, input);
+                return;
+            }
             if (command !== "page.reload" && command !== BROWSER_HISTORY_COMMAND && command !== "window.find" && command !== "go.search"
-                && command !== "layout.previousTab" && command !== "layout.nextTab" && command !== "layout.reopenTab") return;
+                && command !== "go.back" && command !== "go.forward"
+                && command !== "layout.previousTab" && command !== "layout.nextTab" && command !== "layout.reopenTab"
+                && command !== "layout.closeTab") return;
             event.preventDefault();
-            if (this.active === id && this.bounds !== undefined && this.bounds.width > 0 && this.bounds.height > 0) {
+            if (this.shows(id)) {
                 const forwarded = command === "page.reload" ? "page.reload.native"
-                    : command === "layout.previousTab" || command === "layout.nextTab" || command === "layout.reopenTab" ? `${command}.native` as const
+                    : command === "layout.previousTab" || command === "layout.nextTab" || command === "layout.reopenTab"
+                        || command === "layout.closeTab" ? `${command}.native` as const
                         : command;
-                this.shortcut(forwarded, view.webContents);
+                this.shortcut(forwarded, view.webContents, input);
             }
         });
         const record = (): void => {
@@ -129,11 +152,19 @@ export class BrowserPane {
         return { id, view };
     }
 
+    private shows(id: number): boolean {
+        return this.active === id && this.bounds !== undefined && this.bounds.width > 0 && this.bounds.height > 0;
+    }
+
     select(id: number | null): void {
         if (id !== null && !this.tabs.has(id)) return;
         if (this.active !== null) {
             const old = this.tabs.get(this.active);
-            if (old !== undefined) this.window.contentView.removeChildView(old);
+            if (old !== undefined) {
+                // A page off the window keeps the keyboard, so Cmd's release would be heard nowhere.
+                if (id !== this.active && old.webContents.isFocused()) this.window.webContents.focus();
+                this.window.contentView.removeChildView(old);
+            }
         }
         this.active = id;
         const view = id === null ? undefined : this.tabs.get(id);

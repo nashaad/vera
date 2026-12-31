@@ -185,6 +185,25 @@ function sanitizeErrorMessage(message: string): string {
     return message.replaceAll(/\s+/g, " ").slice(0, 500);
 }
 
+// Frames carry local file paths.
+export function serializeErrorWithStack(error: unknown): Record<string, string> {
+    const serialized = serializeError(error);
+    if (!(error instanceof Error) || error.stack === undefined) return serialized;
+    return { ...serialized, stack: stackFrames(error.stack, error.message) };
+}
+
+// A stack can open with the message, which is recorded separately under its own cap.
+function stackFrames(stack: string, message: string): string {
+    const messageStart = message === "" ? -1 : stack.indexOf(message);
+    const afterMessage = messageStart === -1 ? stack : stack.slice(messageStart + message.length);
+    return afterMessage
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line.startsWith("at "))
+        .join("\n")
+        .slice(0, 4_000);
+}
+
 function sweepOldClientDiagnostics(directory: string, nowMs: number): void {
     try {
         mkdirSync(directory, { recursive: true, mode: 0o700 });

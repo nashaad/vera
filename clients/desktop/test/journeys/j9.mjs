@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { until } from "../faux-home.mjs";
-import { send, startChat } from "./chat.mjs";
+import { activeCenter, send, startChat } from "./chat.mjs";
 import { j9StepNames } from "./j9-steps.mjs";
 
 function skip(ctx, names, reason) {
@@ -8,7 +8,7 @@ function skip(ctx, names, reason) {
 }
 
 async function waitIdle(page) {
-    await until("turn to finish", async () => await page.locator(".send-button").getAttribute("data-mode") === "send", 60_000);
+    await until("turn to finish", async () => await activeCenter(page).locator(".send-button").getAttribute("data-mode") === "send", 60_000);
 }
 
 async function settingsUpdates(page) {
@@ -48,7 +48,7 @@ export default async function journey(ctx) {
             await send(ctx.page, prompt);
             await ctx.page.getByText(reply, { exact: true }).waitFor({ timeout: 60_000 });
             await waitIdle(ctx.page);
-            session = await ctx.page.locator('[data-session][data-phase="attached"]').first().getAttribute("data-session");
+            session = await activeCenter(ctx.page).locator('[data-session][data-phase="attached"]').getAttribute("data-session");
             assert.ok(session, "No attached session was created");
             assert.equal((await ctx.hostIdentity()).build_id, ctx.builds[older]);
         });
@@ -64,8 +64,8 @@ export default async function journey(ctx) {
             const chip = ctx.page.locator('.sidebar-foot [data-item="update"]');
             await chip.waitFor({ timeout: 60_000 });
             await ctx.page.locator(`.session-row[data-session="${session}"]`).click();
-            await ctx.page.locator(`[data-session="${session}"][data-phase="attached"]`).first().waitFor({ timeout: 60_000 });
-            await ctx.page.locator(".composer-input").fill(draft);
+            await activeCenter(ctx.page).locator(`.transcript-scroll[data-session="${session}"][data-phase="attached"]`).waitFor({ timeout: 60_000 });
+            await activeCenter(ctx.page).locator(".composer-input").fill(draft);
             const exit = await ctx.armProductRelaunch();
             await chip.click();
             await ctx.page.locator('[data-overlay="update"] [data-action="update"]').click();
@@ -75,13 +75,13 @@ export default async function journey(ctx) {
         if (!updated) { skip(ctx, j9StepNames.slice(2), "The update did not complete"); return; }
         const reopened = await ctx.step(j9StepNames[2], async () => {
             await ctx.launch();
-            await ctx.page.locator(`[data-session="${session}"][data-phase="attached"]`).first().waitFor({ timeout: 60_000 });
+            await activeCenter(ctx.page).locator(`.transcript-scroll[data-session="${session}"][data-phase="attached"]`).waitFor({ timeout: 60_000 });
             await ctx.page.getByText(prompt, { exact: true }).waitFor({ timeout: 60_000 });
             await ctx.page.getByText(reply, { exact: true }).waitFor({ timeout: 60_000 });
-            assert.equal(await ctx.page.locator(".composer-input").inputValue(), draft, "The composer draft was not restored");
+            assert.equal(await activeCenter(ctx.page).locator(".composer-input").inputValue(), draft, "The composer draft was not restored");
             assert.equal((await ctx.hostIdentity()).build_id, ctx.builds[newer]);
             provider.enqueue({ userText: draft, text: "The crow sails under new stars." });
-            await ctx.page.locator(".composer-input").press("Enter");
+            await activeCenter(ctx.page).locator(".composer-input").press("Enter");
             await ctx.page.getByText("The crow sails under new stars.", { exact: true }).waitFor({ timeout: 60_000 });
             await waitIdle(ctx.page);
             await shownVersion(ctx.page, newer);
@@ -96,7 +96,7 @@ export default async function journey(ctx) {
             await ctx.launch();
             assert.equal((await ctx.hostIdentity()).build_id, ctx.builds[older]);
             await ctx.page.locator(`.session-row[data-session="${session}"]`).click({ timeout: 60_000 });
-            await ctx.page.locator(`[data-session="${session}"][data-phase="attached"]`).first().waitFor({ timeout: 60_000 });
+            await activeCenter(ctx.page).locator(`.transcript-scroll[data-session="${session}"][data-phase="attached"]`).waitFor({ timeout: 60_000 });
             await ctx.page.getByText(prompt, { exact: true }).waitFor({ timeout: 60_000 });
             await ctx.page.getByText("The crow sails under new stars.", { exact: true }).waitFor({ timeout: 60_000 });
             provider.enqueue({ userText: "The crow returns to port", text: "The crow returns safely." });

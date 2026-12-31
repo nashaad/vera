@@ -14,14 +14,14 @@ test("moving and closing separate dirty task tabs guards only the removed draft"
         { id: "two", container: ROUTE_PANE_KIND, route: { kind: "arcTask" as const, taskId: "two" } },
     ];
     const registry: RegistrySnapshot = { containers: [{ id: ROUTE_PANE_KIND, title: "Tasks", icon: "tasks", location: "rightPane" }], views: [] };
-    const current: WorkbenchState = { layout: { ...layout, panes: { ...layout.panes, center: { tabs, active: "one" } } }, router: INITIAL_ROUTER };
+    const current: WorkbenchState = { layout: { ...layout, panes: { ...layout.panes, rightPane: { tabs, active: "one" } } }, router: INITIAL_ROUTER };
     let one = true;
     let two = true;
     const releaseOne = registerArcDraft({ tab: "one", isDirty: () => one, isSaving: () => false, discard: () => { one = false; } });
     const releaseTwo = registerArcDraft({ tab: "two", isDirty: () => two, isSaving: () => false, discard: () => { two = false; } });
     try {
-        const moved = reduceWorkbench(current, { type: "openItem", itemType: "pane.tab", id: "one", area: "rightPane" }, registry);
-        expect(moved.layout.panes.rightPane.tabs.some((tab) => tab.id === "one")).toBe(true);
+        const moved = reduceWorkbench(current, { type: "openItem", itemType: "pane.tab", id: "one", area: "center" }, registry);
+        expect(moved.layout.panes.center.tabs.some((tab) => tab.id === "one")).toBe(true);
         expect(removedDirtyArcTabs(current, moved).size).toBe(0);
         const closed = reduceWorkbench(moved, { type: "layout", action: { type: "closeTab", tab: "one" } }, registry);
         const removed = removedDirtyArcTabs(moved, closed);

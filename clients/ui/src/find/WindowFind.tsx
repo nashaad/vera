@@ -11,7 +11,15 @@ import { findMatches, moveFindIndex, type FindMatches } from "./matches.ts";
 import { observeFindTree, type FindObserver } from "./observer.ts";
 import { captureFindSelection, preserveFindIndex, type FindSelection } from "./selection.ts";
 import { findElement } from "./tree.ts";
-import { isSearchResultFindReady, isSearchResultFindRequest, PendingSearchResultFind, selectSearchResultMatch, type SearchResultFindRequest } from "./search-result.ts";
+import {
+    isSearchResultFindReady,
+    isSearchResultFindRequest,
+    PendingSearchResultFind,
+    rangeInSearchResultEntry,
+    selectSearchResultMatch,
+    type SearchResultFindReady,
+    type SearchResultFindRequest,
+} from "./search-result.ts";
 
 interface FindCount {
     readonly current: number;
@@ -64,6 +72,8 @@ export function WindowFind({ commands }: { readonly commands: CommandRegistry })
     const scrollRef = useRef(false);
     const focusPending = useRef(false);
     const pendingResult = useRef(new PendingSearchResultFind());
+    const requestedAround = useRef(new Set<string>());
+    const lastReady = useRef(new Map<string, SearchResultFindReady>());
     const openCommand = useRef<(target: unknown) => void>(() => {});
 
     const cancelScan = (): void => {
@@ -134,20 +144,44 @@ export function WindowFind({ commands }: { readonly commands: CommandRegistry })
         setSlot(next);
     };
 
+    // Opens the bar on a search result, scrolls to its entry, and asks for the page holding it when it is not loaded.
+    const showResult = (result: SearchResultFindRequest, ready: SearchResultFindReady): void => {
+        openCommand.current("main");
+        cancelScan();
+        queryRef.current = result.query;
+        setQuery(result.query);
+        clearMatches();
+        scan(true, result, ready.preservePosition);
+        if (rangeInSearchResultEntry(matchesRef.current.ranges[indexRef.current], result)) {
+            // Turns off screen render lazily and change height, so scroll again once they have laid out.
+            requestAnimationFrame(() => {
+                const selected = matchesRef.current.ranges[indexRef.current];
+                if (selected !== undefined) scrollFindMatch(selected);
+            });
+            return;
+        }
+        if (result.entryId === null || ready.loadAround === undefined || requestedAround.current.has(result.entryId)) return;
+        requestedAround.current.add(result.entryId);
+        pendingResult.current.set(result);
+        ready.loadAround(result.entryId);
+    };
+
     openCommand.current = (target: unknown): void => {
         if (isSearchResultFindRequest(target)) {
+            requestedAround.current.delete(target.entryId ?? "");
+            const ready = lastReady.current.get(target.agentId);
+            if (ready !== undefined && route.kind === "session" && route.agentId === target.agentId) {
+                showResult(target, ready);
+                return;
+            }
             pendingResult.current.set(target);
             return;
         }
         if (isSearchResultFindReady(target)) {
+            lastReady.current.set(target.agentId, target);
             const result = pendingResult.current.take(target.agentId);
             if (result === undefined || route.kind !== "session" || route.agentId !== result.agentId) return;
-            openCommand.current("main");
-            cancelScan();
-            queryRef.current = result.query;
-            setQuery(result.query);
-            clearMatches();
-            scan(true, result, target.preservePosition);
+            showResult(result, target);
             return;
         }
         pendingResult.current.clear();
@@ -292,6 +326,19 @@ export function WindowFind({ commands }: { readonly commands: CommandRegistry })
             move(event.key === "ArrowDown" || (event.key === "Enter" && !event.shiftKey) ? 1 : -1);
         }
     };
+
+    useEffect(() => {
+        if (!opened) return;
+        const onWindowKeyDown = (event: globalThis.KeyboardEvent): void => {
+            if (event.defaultPrevented || event.key !== "Escape") return;
+            if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], [data-popover]') !== null) return;
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+        };
+        window.addEventListener("keydown", onWindowKeyDown);
+        return () => window.removeEventListener("keydown", onWindowKeyDown);
+    }, [opened]);
 
     if (!opened) return null;
     const bar = (

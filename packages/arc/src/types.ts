@@ -296,7 +296,11 @@ export interface TaskListOptions extends PageOptions<TaskListOrder> {
     topic?: string;
     assignee?: string | null;
     commentKind?: CommentKind;
+    // An exact priority. 0 selects the tasks that have none.
+    priority?: number;
     maxPriority?: number;
+    // The machine a task is stored on. A store lists only its own, so any other name matches nothing.
+    place?: string;
     staleAfterMs?: number;
     overdue?: boolean;
     createdByMe?: boolean;

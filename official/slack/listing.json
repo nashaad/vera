@@ -1,0 +1,71 @@
+{
+  "id": "slack",
+  "name": "Slack",
+  "publisher": "Vera",
+  "tagline": "Search your workspace, catch up on channels, and post updates",
+  "description": "Slack connects Vera to your workspace. Ask for a channel catch-up, find the message where a decision was made, recap a long thread, or post an update you have approved.",
+  "category": "Communication",
+  "version": "0.1.0",
+  "capabilities": [
+    "Read channels and threads",
+    "Search messages",
+    "Send messages"
+  ],
+  "app": {
+    "name": "Slack",
+    "description": "Slack's hosted MCP server, reached with your Slack user token."
+  },
+  "mcp": [
+    {
+      "name": "slack",
+      "transport": "Streamable HTTP",
+      "signIn": true
+    }
+  ],
+  "skills": [
+    {
+      "name": "slack-channel-digest",
+      "description": "Summarise recent channel activity by subject, with decisions and open asks."
+    },
+    {
+      "name": "slack-find-decision",
+      "description": "Find where something was decided and cite the messages."
+    },
+    {
+      "name": "slack-people-lookup",
+      "description": "Find who knows about a topic, with evidence from messages."
+    },
+    {
+      "name": "slack-post-update",
+      "description": "Draft a channel update and post it only after approval."
+    },
+    {
+      "name": "slack-thread-recap",
+      "description": "Turn a long thread into decisions, owners and open questions."
+    },
+    {
+      "name": "slack-unanswered-questions",
+      "description": "List questions in a channel that nobody has answered."
+    }
+  ],
+  "prompts": [
+    {
+      "text": "Catch me up on [channel] since yesterday",
+      "accent": "#e8b04b"
+    },
+    {
+      "text": "Where did we decide [topic]?",
+      "accent": "#7ab8ff"
+    },
+    {
+      "text": "Recap this thread: [link]",
+      "accent": "#c9a7ff"
+    }
+  ],
+  "links": {
+    "website": "https://slack.com",
+    "privacy": "https://slack.com/trust/privacy/privacy-policy",
+    "terms": "https://slack.com/terms-of-service"
+  },
+  "notice": "Vera can read messages in channels you can see and post as you when you ask. Slack's own permissions and retention rules still apply."
+}

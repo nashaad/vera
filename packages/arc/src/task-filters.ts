@@ -123,6 +123,10 @@ export function prepareTaskFilter(context: Context, options: TaskListOptions, de
     if (options.commentKind !== undefined && !["", "decided", "accepted", "sent_back", "finding", "status"].includes(options.commentKind)) {
         throw new ArcStoreError("invalid_request", "Invalid comment kind. Allowed: empty, decided, accepted, sent_back, finding, status.");
     }
+    if (options.priority !== undefined && ![0, 1, 2, 3, 4, 5].includes(options.priority)) {
+        throw new ArcStoreError("invalid_request", "Invalid priority. Use an integer from 0 to 5.");
+    }
+    if (options.place !== undefined) text(options.place, "place");
     if (options.maxPriority !== undefined && (!Number.isInteger(options.maxPriority) || options.maxPriority < 0 || options.maxPriority > 5)) {
         throw new ArcStoreError("invalid_request", "Invalid maximum priority. Use an integer from 0 to 5.");
     }
@@ -135,7 +139,9 @@ export function prepareTaskFilter(context: Context, options: TaskListOptions, de
         ...(options.topic === undefined ? {} : { topic: createHash("sha256").update(options.topic).digest("hex") }),
         ...(options.assignee === undefined ? {} : { assignee: options.assignee === null ? null : createHash("sha256").update(options.assignee).digest("hex") }),
         ...(options.commentKind === undefined ? {} : { commentKind: options.commentKind }),
+        ...(options.priority === undefined ? {} : { priority: options.priority }),
         ...(options.maxPriority ? { maxPriority: options.maxPriority } : {}),
+        ...(options.place === undefined ? {} : { ownPlace: options.place === context.place }),
         ...(options.staleAfterMs === undefined ? {} : { staleAfterMs: options.staleAfterMs }),
         ...(options.overdue ? { overdue: true } : {}), ...(options.createdByMe ? { createdByMe: true } : {}),
         ...(options.openOnly ? { openOnly: true } : {}),
@@ -220,6 +226,13 @@ export function prepareTaskFilter(context: Context, options: TaskListOptions, de
                     ? " AND tasks.id IN (SELECT task_id FROM comments WHERE kind = 'comment' AND comment_kind = ?)"
                     : " AND EXISTS (SELECT 1 FROM comments c WHERE c.task_id = tasks.id AND c.kind = 'comment' AND c.comment_kind = ?)";
                 args.push(options.commentKind);
+            }
+            if (options.place !== undefined && options.place !== context.place) where += " AND 0";
+            if (options.priority !== undefined) {
+                // The expression is the indexed form. The plain column leaves the choice of index to other criteria.
+                if (queryOptions.unindexedPriority) where += " AND priority = ?";
+                else where += " AND (CASE WHEN priority = 0 THEN 6 ELSE priority END) = ?";
+                args.push(queryOptions.unindexedPriority ? options.priority : options.priority || 6);
             }
             if (options.maxPriority) {
                 where += selectiveAssociations

@@ -1,3 +1,6 @@
+import { useRef } from "react";
+
+import { useMenuDismiss } from "../composer/useMenuDismiss.ts";
 import { LibraryShapeIcon, MoreIcon, StarIcon } from "../components/Icons.tsx";
 import { editedLabel, libraryItemKey } from "../pagepane/library-cards.ts";
 import type { LibraryItem } from "../protocol/bridge.ts";
@@ -15,6 +18,7 @@ export interface LibraryCardProps {
     readonly onOpen: () => void;
     readonly onStar: () => void;
     readonly onToggleMenu: () => void;
+    readonly onCloseMenu: () => void;
     readonly onDelete: () => void;
 }
 
@@ -22,6 +26,8 @@ export interface LibraryCardProps {
 export function LibraryCard(props: LibraryCardProps) {
     const { item } = props;
     const key = libraryItemKey(item);
+    const actions = useRef<HTMLDivElement>(null);
+    useMenuDismiss(props.menuOpen, actions, props.onCloseMenu);
     return (
         <div className="library-card-wrap" data-library-item={key} data-starred={item.starred === true || undefined}>
             <button type="button" className="library-card" onClick={props.onOpen}>
@@ -32,7 +38,7 @@ export function LibraryCard(props: LibraryCardProps) {
                 <span className="library-card-meta">{editedLabel(item.updatedAt, props.now)}</span>
             </button>
             {props.canStar || props.canDelete ? (
-                <div className="library-actions">
+                <div className="library-actions" ref={actions}>
                     {props.canStar ? (
                         <button type="button" className="library-action" data-library-star aria-pressed={item.starred === true} aria-label={item.starred === true ? `Unstar ${item.title}` : `Star ${item.title}`} onClick={props.onStar}>
                             <StarIcon className="library-action-icon" />

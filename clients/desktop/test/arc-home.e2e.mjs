@@ -54,7 +54,7 @@ const NAMES = {
     15: "marks and triage: snooze, set aside, P1 approval, Cancel writes nothing, restart, snooze dialog fit at 320 and 840 px, restore from the hidden line at the bottom of Home",
     16: "the switch: off opens tasks in the center; on opens them in the right pane and keeps Home, Tasks and Queue in the center",
     17: "an unsaved Tasks filter survives a visit to Home",
-    18: "with two Arc window tabs open, the switch turned on in one opens tasks on the right from the other",
+    18: "a saved layout with two Arc window tabs opens on the shown one without a tab strip, and the switch works there",
     19: "the Not rated part lists only unrated open tasks, and the Tasks priority filter reads No priority",
     20: "the largest chain comes first and open, and the second one expands to its steps",
     21: "a finished task turns its card into a tick row and the head reads 1 of N done",
@@ -618,8 +618,14 @@ async function checkWidths() {
     try {
         await setPanes({ sidebar: false, pane: false });
         for (const width of WIDTHS) await measure(width, "closed", problems);
-        await setPanes({ sidebar: false, pane: true });
+        // A task preview is what opens the right pane beside Arc.
+        await setSwitch(true);
+        await homeLocator('[data-section="warnings"] :is(.arc-home-id, .arc-home-todo-step-id)').first().click();
+        await page.locator(RIGHT_PANE).waitFor({ timeout: 15_000 });
         for (const width of [612, 840]) await measure(width, "open", problems);
+        await page.locator(RIGHT_PANE_CLOSE).click();
+        await settle();
+        await setSwitch(false);
     } finally {
         await setPanes({ sidebar: true, pane: false });
         await resize(app, originalSize);
@@ -881,7 +887,7 @@ async function runChecks(seed) {
     await check(15, () => checkMarks(seed));
     await check(16, () => checkTaskPlacement(seed.chain));
     await check(17, checkUnsavedFilter);
-    await check(18, checkSwitchAcrossWindowTabs);
+    await check(18, checkSavedArcWindowTabs);
     await check(19, checkNotRatedPart);
     await check(20, checkSecondChain);
     await check(21, () => checkFinishedCard(seed.chain));
@@ -940,8 +946,8 @@ async function checkFinishedCard(chain) {
     await shot("finished-task-row");
 }
 
-// The switch is one saved setting, so a second Arc window tab follows it without being touched.
-async function checkSwitchAcrossWindowTabs() {
+// An older layout can hold several Arc window tabs. Arc fills the area, so the shown one opens as the page.
+async function checkSavedArcWindowTabs() {
     const layout = {
         version: 2,
         locations: { sidebar: { visible: true, size: 256 }, rightPane: { visible: true, size: 440 }, panel: { visible: false, size: 240 } },
@@ -956,19 +962,16 @@ async function checkSwitchAcrossWindowTabs() {
     await closeApp(app);
     writeFileSync(join(trial.home, "machine", "desktop", "layout.json"), JSON.stringify(layout), { mode: 0o600 });
     await launchApp();
-    const windowTab = (title) => page.locator('[data-content-area="center"] .switcher-item').filter({ hasText: new RegExp(`^${title}$`) });
-    await windowTab("Arc projects").waitFor({ timeout: 20_000 });
-    await windowTab("Arc projects").click();
-    await settle(400);
+    await page.locator('.arc-frame:visible[data-tab="Projects"]').waitFor({ timeout: 20_000 });
+    assert.equal(await page.locator('[data-switcher="center"] .switcher-item:visible').count(), 0, "tabs shown over Arc");
+    assert.equal(await page.locator('[data-location="rightPane"]:visible').count(), 0, "the right pane shown beside Arc");
     await setSwitch(true);
-    await windowTab("Arc").click();
-    await settle(400);
     await openTab("Tasks");
-    await until("task rows in the first Arc tab", async () => await shownCount("[data-arc-task]") > 0, 15_000);
+    await until("task rows in Arc", async () => await shownCount("[data-arc-task]") > 0, 15_000);
     const row = page.locator("[data-arc-task]").filter({ visible: true }).first();
     const title = await row.evaluate((el) => el.title || el.querySelector("span").textContent.trim());
     const opened = await openAndReturn("[data-arc-task]", title, "Tasks");
-    assert.equal(opened.place, "rightPane", "the other Arc tab opened the task in the center");
+    assert.equal(opened.place, "rightPane", "the task opened in the center");
     await setSwitch(false);
 }
 

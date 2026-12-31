@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { startMockProvider } from "./mock-provider.mjs";
+import { activeCenter } from "./chat.mjs";
 import { until } from "../faux-home.mjs";
 
 export default async function journey(ctx) {
@@ -28,10 +29,11 @@ export default async function journey(ctx) {
             await wizard.getByLabel("API key").fill("crow-key");
             await wizard.getByLabel("API key").press("Enter");
             await wizard.getByRole("radio").first().waitFor({ timeout: 60000 });
+            await wizard.getByRole("radio").first().check();
             await wizard.getByRole("button", { name: /^(Check and use|Use this model)$/ }).click();
             await wizard.waitFor({ state: "detached", timeout: 60000 });
             provider.enqueue({ userText: "Where is the crow's treasure?", text: "The crow found the treasure." });
-            const input = page.locator(".composer-input");
+            const input = activeCenter(page).locator(".composer-input");
             await input.fill("Where is the crow's treasure?");
             await input.press("Enter");
             await page.getByText("The crow found the treasure.", { exact: true }).waitFor({ timeout: 60000 });
@@ -47,7 +49,7 @@ export default async function journey(ctx) {
                 { toolCallId: "call-crow-path", text: "The crow command finished." },
             );
             const page = ctx.page;
-            const input = page.locator(".composer-input");
+            const input = activeCenter(page).locator(".composer-input");
             await input.fill("Run the crow's local command.");
             await input.press("Enter");
             const card = page.locator('.request-card[data-kind="approval"]');

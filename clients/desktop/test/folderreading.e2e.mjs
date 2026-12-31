@@ -73,7 +73,7 @@ try {
     await input.press("Enter");
     await page.waitForSelector("[data-session][data-phase=\"attached\"]", { timeout: LONG_TIMEOUT });
     await page.waitForSelector(`text=${REPLY}`, { timeout: LONG_TIMEOUT });
-    await until("the turn to end", async () => (await page.locator(".send-button").getAttribute("data-mode")) === "send");
+    await until("the turn to end", async () => (await page.locator(".send-button:visible").getAttribute("data-mode")) === "send");
     const turnsBefore = turns;
     const agentId = await page.locator("[data-session][data-phase]").first().getAttribute("data-session");
     const row = page.locator(`.session-row[data-session="${agentId}"]`);
@@ -81,20 +81,19 @@ try {
     if (!closed.ok) throw new Error(`The host would not close the session: ${JSON.stringify(closed)}`);
     await until("the row to show the session stopped", async () => (await row.getAttribute("data-live")) === "false", 30_000);
 
-    // Plugins lists the project's skill and agent with no session running. Built in starts collapsed.
+    // Plugins lists the project's skill with no session running.
     await page.locator("[data-page=\"customize\"]").first().click();
     await page.waitForSelector("main[data-page=\"customize\"]", { timeout: 10_000 });
-    await page.locator("[data-plugin-section-toggle=\"builtin\"]").click();
-    await page.locator(".plugin-section[data-section=\"builtin\"] .plugin-row[data-kind=\"skills\"][data-name=\"vera-help\"]").waitFor({ timeout: 10_000 });
-    await page.locator(".plugin-section[data-section=\"folder\"] .plugin-row[data-kind=\"skills\"][data-name=\"nest-check\"]").waitFor({ timeout: 30_000 });
-    await page.locator(".plugins-kinds button[data-kind=\"agents\"]").click();
-    await page.locator(".plugin-row[data-kind=\"agents\"][data-name=\"plan\"]").waitFor({ timeout: 10_000 });
-    if (await page.locator("main[data-page=\"customize\"] [data-start-session]").count() !== 0) throw new Error("Plugins offered Start session.");
+    await page.getByRole("tab", { name: "Skills" }).click();
+    await page.locator(".plugin-section[data-section=\"included\"] .plugin-row").first().waitFor({ timeout: 10_000 });
+    const folderSkill = page.locator(".plugin-section[data-section=\"folder\"] .plugin-row[data-kind=\"skills\"][data-name=\"nest-check\"]");
+    await folderSkill.waitFor({ timeout: 30_000 });
+    if (await page.locator("[data-start-session]:visible").count() !== 0) throw new Error("Plugins offered Start session.");
     if (await page.locator(".empty-state", { hasText: "No session in this folder" }).count() !== 0) throw new Error("Plugins says the folder has no session.");
 
     // Reload reads again and keeps the list.
     await page.getByRole("button", { name: "Reload" }).click();
-    await page.locator(".plugin-row[data-kind=\"agents\"][data-name=\"plan\"]").waitFor({ timeout: 30_000 });
+    await folderSkill.waitFor({ timeout: 30_000 });
 
     // Settings > Agents lists the same agent.
     await press(app, ",", [MODIFIER]);

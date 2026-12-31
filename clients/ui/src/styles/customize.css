@@ -1,4 +1,4 @@
-/* The Discover theme list and the controls it shares with the Plugins page. */
+/* Notes shared by the Plugins and detail pages, and the bar shown while a catalog theme is previewed. */
 
 main[data-page="customize"] .section-title {
     margin: 0 0 calc(var(--vera-space) * 3);
@@ -12,16 +12,6 @@ main[data-page="customize"] .toolbar {
     margin-bottom: calc(var(--vera-space) * 3);
 }
 
-.customize-folder {
-    position: relative;
-    display: inline-flex;
-}
-
-.customize-folder .folder-menu {
-    max-height: min(calc(var(--vera-space) * 90), var(--popover-room));
-    overflow-y: auto;
-}
-
 .customize-note {
     margin: 0 0 calc(var(--vera-space) * 3);
     color: var(--vera-text-dim);
@@ -33,118 +23,8 @@ main[data-page="customize"] .toolbar {
     color: var(--vera-danger);
 }
 
-.customize-empty {
-    margin: calc(var(--vera-space) * 4) 0;
-    color: var(--vera-text-dim);
-    font-size: var(--vera-font-size);
-}
-
-.customize-empty-action {
-    display: block;
-    margin-top: calc(var(--vera-space) * 3);
-}
-
-.customize-count {
-    color: var(--vera-text-dim);
-}
-
-.customize-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--vera-space) * 90)), 1fr));
-    gap: calc(var(--vera-space) * 3);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-
-.customize-card {
-    display: flex;
-    gap: calc(var(--vera-space) * 3);
-    align-items: flex-start;
-    width: 100%;
-    height: 100%;
-    padding: calc(var(--vera-space) * 3);
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    background: none;
-    border: thin solid var(--vera-border);
-    border-radius: var(--vera-radius-lg);
-    cursor: default;
-}
-
-.customize-card-body {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    min-width: 0;
-}
-
-.customize-card-name {
-    overflow: hidden;
-    color: var(--vera-text);
-    font-size: var(--vera-font-size-body);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.customize-card-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: calc(var(--vera-space) * 1.5);
-    align-items: center;
-    margin-top: calc(var(--vera-space) * 1.5);
-    color: var(--vera-text-dim);
-    font-size: calc(var(--vera-font-size) * 12.5 / 13);
-}
-
-.customize-badge {
-    padding: 0 calc(var(--vera-space) * 1.5);
-    color: var(--vera-badge-text);
-    font-size: var(--vera-font-size-label);
-    background: var(--vera-badge);
-    border-radius: var(--vera-radius-sm);
-}
-
-.customize-badge[data-tone="danger"] {
-    color: var(--vera-danger);
-    background: color-mix(in srgb, var(--vera-danger) 15%, transparent);
-}
-
 .customize-code {
     font-family: var(--vera-font-code);
-}
-
-/* The Yours / Discover control in the page header. */
-.customize-seg {
-    display: inline-flex;
-    gap: calc(var(--vera-space) * 0.5);
-}
-
-.customize-seg button {
-    height: calc(var(--vera-space) * 7.5);
-    padding: 0 calc(var(--vera-space) * 2.5);
-    color: var(--vera-text-dim);
-    font: inherit;
-    font-size: var(--vera-font-size-label);
-    background: transparent;
-    border: 0;
-    border-radius: var(--vera-radius);
-    cursor: pointer;
-}
-
-.customize-seg button:hover {
-    color: var(--vera-text);
-}
-
-.customize-seg button[aria-pressed="true"] {
-    color: var(--vera-text);
-    background: var(--vera-surface-hover);
-}
-
-.customize-seg button:focus-visible {
-    outline: thin solid var(--vera-focus);
-    outline-offset: calc(var(--vera-space) / 2);
 }
 
 .customize-card-actions {
@@ -153,32 +33,6 @@ main[data-page="customize"] .toolbar {
     gap: calc(var(--vera-space) * 2);
     align-items: center;
     margin-left: auto;
-}
-
-[data-catalog-theme] {
-    flex-wrap: wrap;
-}
-
-[data-catalog-theme] .customize-card-body {
-    flex-basis: calc(var(--vera-space) * 52);
-}
-
-[data-catalog-theme] .customize-card-name {
-    overflow-wrap: anywhere;
-    white-space: normal;
-}
-
-.catalog-swatches {
-    display: flex;
-    gap: calc(var(--vera-space) * 1);
-    margin-top: calc(var(--vera-space) * 2);
-}
-
-.catalog-swatch {
-    width: calc(var(--vera-space) * 5);
-    height: calc(var(--vera-space) * 5);
-    border: thin solid var(--vera-border);
-    border-radius: var(--vera-radius-sm);
 }
 
 /* Fixed, so it stays in view while the page is scrolled; the page behind it shows the previewed theme. */

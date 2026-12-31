@@ -14,6 +14,7 @@ import { animateTuiToolHeader, updateTuiToolHeader, updateTuiToolRow } from "../
 import { setTextContent } from "../text-content.ts";
 import { resumeTuiTranscriptFollow, tuiTranscriptAtBottom } from "../transcript-scroll.ts";
 import { TUI_TRANSCRIPT_INITIAL_WINDOW, TUI_TRANSCRIPT_MATERIALIZE_BATCH, TUI_TRANSCRIPT_MATERIALIZE_BUFFER, tuiTranscriptEntriesEquivalent, tuiTranscriptEntryIsVisible, tuiTranscriptEntryStreams, tuiTranscriptEvictableRows, tuiTranscriptNeedsEarlierEntries, tuiTranscriptPrependRange, tuiTranscriptTailRange } from "../transcript-window.ts";
+import { attachEntryThumbnails, userEntryThumbnailRows } from "./images.ts";
 import type { TuiRuntime, TuiTranscriptSourceAnchor } from "./runtime.ts";
 import { BoxRenderable, MarkdownRenderable, TextBufferRenderable, TextRenderable, TextTableRenderable, type Renderable } from "@opentui/core";
 import { USER_ENTRY_CHROME_COLUMNS, USER_ENTRY_CHROME_ROWS, tuiUserEntryAttachments, tuiUserEntryText } from "../user-entry.ts";
@@ -200,13 +201,16 @@ export function transcriptNodeHeight(node: Renderable): number {
 }
 
 // Mirrors createTuiUserEntry: padding around the text lines, then one chip row
-// per attachment, with a gap row above the chips when text is present.
+// per attachment, with a gap row above the chips when text is present, then thumbnails.
 function userEntryRows(rt: TuiRuntime, entry: TuiTranscriptEntry): number {
     const attachments = tuiUserEntryAttachments(entry).length;
     const text = tuiUserEntryText(entry);
-    if (text.length === 0) return USER_ENTRY_CHROME_ROWS + Math.max(1, attachments);
     const width = Math.max(8, mainTranscriptWidth(rt) - USER_ENTRY_CHROME_COLUMNS);
+    // The thumbnails span the band without the caret, two columns wider than the text.
+    const thumbnails = userEntryThumbnailRows(rt, entry, width + 2);
+    if (text.length === 0) return USER_ENTRY_CHROME_ROWS + Math.max(1, attachments) + thumbnails;
     return USER_ENTRY_CHROME_ROWS
+        + thumbnails
         + transcriptEstimatedRows(rt, text, width)
         + (attachments > 0 ? 1 + attachments : 0);
 }
@@ -303,6 +307,7 @@ export function createTranscriptEntryNode(rt: TuiRuntime,
         streaming,
     );
     updateTranscriptEntryNode(rt, node, entry);
+    if (entry.kind === "user" && node instanceof BoxRenderable) attachEntryThumbnails(rt, node, entry);
     // The node's own cache takes over; the estimate cache is for evicted rows.
     rt.reasoningRowCaches?.delete(index);
     rt.entryNodes[index] = node;

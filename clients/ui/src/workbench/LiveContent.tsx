@@ -19,6 +19,7 @@ import { projectPanelFits, useProjectPanel, useProjectView } from "../projects/s
 import { CORE_CONTAINERS } from "../registry/core.ts";
 import { isNoteDrag } from "../composer/note-reference.ts";
 import { PageFrame } from "../views/PageFrame.tsx";
+import { isPageTab } from "../layout/full-page.ts";
 import { keepPageShowing, requestPageShow, showKeptPage } from "../views/page-show.ts";
 import { contentElementId } from "./content-id.ts";
 import { itemRoute } from "./item-registry.ts";
@@ -26,7 +27,7 @@ import { PaneContextScopeContext } from "./pane-context.tsx";
 import { useIsShown, useWorkbench } from "./context.tsx";
 import { useDrag, type DropTarget } from "./drag.tsx";
 import { ViewStack } from "./ViewStack.tsx";
-import { PaneTabContext, usePublishTabTitle } from "./tab-context.tsx";
+import { PaneTabContext, TabShownContext, usePublishTabTitle } from "./tab-context.tsx";
 
 interface Box {
     readonly left: number;
@@ -277,13 +278,15 @@ export function LiveContent({ root, center, rightPane, rightVisible, titlebar = 
                         data-view={item.tab.container}
                         tabIndex={-1} hidden={!visible} style={boxStyle(box)}>
                         <PaneTabContext.Provider value={id}>
-                            {item.tab.container === CORE_CONTAINERS.chat
-                                ? <SessionContent tab={item.tab} primary={primary.current === id} center={item.placement === "center"} visible={visible} />
-                                : item.tab.container === GENERIC_PAGE_KIND || pagePathOfKind(item.tab.container) !== undefined
-                                    ? <PageContent tab={item.tab} center={item.placement === "center"} visible={visible} />
-                                    : item.tab.container === ROUTE_PANE_KIND || item.tab.container === SETTINGS_PANE_KIND
-                                        ? item.tab.route === undefined ? null : <MainPage route={item.tab.route} platform={platform} standaloneTask visible={visible} tabId={item.placement === "center" ? undefined : id} />
-                                        : <ViewStack container={item.container} tab={id} active={visible && !placeholder} />}
+                            <TabShownContext.Provider value={visible && !placeholder}>
+                                {item.tab.container === CORE_CONTAINERS.chat
+                                    ? <SessionContent tab={item.tab} primary={primary.current === id} center={item.placement === "center"} visible={visible} />
+                                    : item.tab.container === GENERIC_PAGE_KIND || pagePathOfKind(item.tab.container) !== undefined
+                                        ? <PageContent tab={item.tab} center={item.placement === "center"} visible={visible} />
+                                        : item.tab.container === ROUTE_PANE_KIND || item.tab.container === SETTINGS_PANE_KIND
+                                            ? item.tab.route === undefined ? null : <MainPage route={item.tab.route} platform={platform} standaloneTask visible={visible} tabId={item.placement === "center" ? undefined : id} />
+                                            : <ViewStack container={item.container} tab={id} active={visible && !placeholder} />}
+                            </TabShownContext.Provider>
                         </PaneTabContext.Provider>
                         {placeholder ? <button type="button" className="view-empty" data-browser-placeholder={id}
                             onClick={() => router.dispatchLayout({ type: "activateTab", tab: id })}>Select Browser tab</button> : null}
@@ -380,6 +383,7 @@ function PageContent({ tab, center, visible }: { readonly tab: PaneTab; readonly
     }, [visible, path, tab.id, tab.item?.type, tab.item?.id, workbench.focus]);
     if (path === undefined) return null;
     return <PaneContextScopeContext.Provider value={{ tab: tab.id, view: tab.container }}>
-        <PageFrame path={path} shown={shown} allowUnlisted={generic} visible={visible} center={center} restart={reload} />
+        <PageFrame path={path} shown={shown} allowUnlisted={generic} visible={visible} center={center} restart={reload}
+            fullPage={center && isPageTab(tab)} />
     </PaneContextScopeContext.Provider>;
 }

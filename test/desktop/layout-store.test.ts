@@ -402,6 +402,19 @@ test("a missing center keeps v1 and pre-tab layouts unchanged and centers reserv
     expect(Number.isSafeInteger(huge.tabSeq)).toBe(true);
 });
 
+test("@core a saved layout that hid Chat restores Chat and keeps the rest of the layout", () => {
+    const saved: LayoutState = {
+        ...moved(),
+        hiddenContainers: ["core.chat", "c.a"],
+        hiddenViews: ["v.other"],
+        containerOrder: { sidebar: ["c.a"], rightPane: ["core.chat"], panel: [] },
+        arcGroupCollapsed: true,
+    };
+    const loaded = new LayoutStore(writeSaved(trialHome(), saved)).load()!;
+    expect(loaded.hiddenContainers).toEqual(["c.a"]);
+    expect(loaded).toEqual({ ...saved, hiddenContainers: ["c.a"] });
+});
+
 test("@core a restored durable center page takes precedence over a stored session route", () => {
     const path = layoutPath(trialHome());
     const base = withTabs("core.files");

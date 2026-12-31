@@ -48,6 +48,7 @@ test("a timed-out MCP activation leaves no server behind when the host restarts"
         accessToken: "expired", refreshToken: "refresh", expiresAt: 1,
         tokenEndpoint: `http://127.0.0.1:${oauth.port}/token`, clientId: "stub",
         resource: `http://127.0.0.1:${oauth.port}/mcp`,
+        serverUrl: `http://127.0.0.1:${oauth.port}/mcp`,
     });
     const options = {
         extensions: [{ path: EXTENSION, enabled: true, config: { servers: {

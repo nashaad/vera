@@ -29,11 +29,11 @@ export function hasRoomForChatTab(host: ChatTabHost, area: ContentAreaId = "righ
 
 // Opens a Chat tab on the session in `seed` and shows it, opening the right pane if it was closed. The entry is
 // written first so the tab never draws without it. Undefined when the pane has no room. Not for use from a render or an effect.
-export function openChatTab(host: ChatTabHost, seed: ChatSeed, area: ContentAreaId = "rightPane", reservation?: SidekickReservation): string | undefined {
+export function openChatTab(host: ChatTabHost, seed: ChatSeed, area: ContentAreaId = "rightPane", reservation?: SidekickReservation, automatic = false): string | undefined {
     if (!hasRoomForChatTab(host, area)) return undefined;
     const id = newChatTabId();
     if (chatTabs.add(id, seed, reservation) === undefined) return undefined;
-    flushSync(() => host.dispatch({ type: "openTab", container: CHAT_CONTAINER, tab: id, area }));
+    flushSync(() => host.dispatch({ type: "openTab", container: CHAT_CONTAINER, tab: id, area, ...(automatic ? { automatic: true } : {}) }));
     return id;
 }
 

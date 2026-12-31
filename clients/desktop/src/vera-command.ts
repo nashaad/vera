@@ -29,6 +29,14 @@ export function bootsFromSource(env: NodeJS.ProcessEnv = process.env): boolean {
 export function resolveBootCommand(
     env: NodeJS.ProcessEnv = process.env,
 ): BootCommandResolution {
+    return resolveVeraCommand(["boot", "--json"], env);
+}
+
+// The Vera CLI this window runs, with the given arguments: the source entry in development, else the installed launcher.
+export function resolveVeraCommand(
+    args: readonly string[],
+    env: NodeJS.ProcessEnv = process.env,
+): BootCommandResolution {
     const devEntry = devCliEntry(env);
     if (devEntry !== undefined) {
         if (!existsSync(devEntry)) {
@@ -43,7 +51,7 @@ export function resolveBootCommand(
         return {
             command: {
                 command: bun !== undefined && bun.length > 0 ? bun : "bun",
-                args: [devEntry, "boot", "--json"],
+                args: [devEntry, ...args],
                 label: devEntry,
             },
         };
@@ -54,7 +62,7 @@ export function resolveBootCommand(
         return {
             command: {
                 command: launcher,
-                args: ["boot", "--json"],
+                args,
                 label: launcher,
             },
         };

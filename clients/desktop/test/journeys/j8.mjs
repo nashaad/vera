@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { until } from "../faux-home.mjs";
-import { send, startChat } from "./chat.mjs";
+import { activeCenter, send, startChat } from "./chat.mjs";
 
 export function expectedProviderFailure(failure, session, message) {
     if (!failure.startsWith("Log error in runtime/")) return false;
@@ -12,7 +12,7 @@ export function expectedProviderFailure(failure, session, message) {
 }
 
 async function idle(page) {
-    await until("turn to finish", async () => (await page.locator(".send-button").getAttribute("data-mode")) === "send", 120_000);
+    await until("turn to finish", async () => (await activeCenter(page).locator(".send-button").getAttribute("data-mode")) === "send", 120_000);
 }
 
 export default async function journey(ctx) {
@@ -34,7 +34,7 @@ export default async function journey(ctx) {
             await ctx.page.getByText(/Trial invalid API key/).first().waitFor({ timeout: 60_000 });
             await idle(ctx.page);
             assert.equal(provider.authResults.at(-1), false, "Provider did not reject the supplied key");
-            session = await ctx.page.locator('[data-session][data-phase="attached"]').first().getAttribute("data-session");
+            session = await activeCenter(ctx.page).locator('[data-session][data-phase="attached"]').getAttribute("data-session");
             assert.ok(session);
             await ctx.page.getByRole("button", { name: "Settings", exact: true }).click();
             await ctx.page.locator('main[data-page="settings"]').waitFor();
@@ -46,10 +46,11 @@ export default async function journey(ctx) {
             await key.fill(goodKey);
             await key.press("Enter");
             await wizard.getByRole("radio").first().waitFor({ timeout: 60_000 });
+            await wizard.getByRole("radio").first().check();
             await wizard.getByRole("button", { name: /^(Check and use|Use this model)$/ }).click();
             await wizard.waitFor({ state: "detached", timeout: 60_000 });
             await ctx.page.locator(`.session-row[data-session="${session}"]`).click();
-            await ctx.page.locator(`[data-session="${session}"][data-phase="attached"]`).first().waitFor({ timeout: 60_000 });
+            await activeCenter(ctx.page).locator(`.transcript-scroll[data-session="${session}"][data-phase="attached"]`).waitFor({ timeout: 60_000 });
             provider.enqueue({ userText: prompt, text: "The harbor is safe." });
             await send(ctx.page, prompt);
             await ctx.page.getByText("The harbor is safe.", { exact: true }).waitFor({ timeout: 60_000 });
@@ -79,7 +80,7 @@ export default async function journey(ctx) {
             await ctx.quit();
             await ctx.launch();
             await ctx.page.locator(`.session-row[data-session="${session}"]`).click({ timeout: 60_000 });
-            await ctx.page.locator(`[data-session="${session}"][data-phase="attached"]`).first().waitFor({ timeout: 60_000 });
+            await activeCenter(ctx.page).locator(`.transcript-scroll[data-session="${session}"][data-phase="attached"]`).waitFor({ timeout: 60_000 });
             await ctx.page.getByText(prompt, { exact: true }).waitFor({ timeout: 60_000 });
             await ctx.page.getByText("The harbor is safe.", { exact: true }).waitFor({ timeout: 60_000 });
             provider.enqueue({ userText: "After the host returns", text: "The crow is still here." });
@@ -95,7 +96,7 @@ export default async function journey(ctx) {
                 await ctx.quit();
                 await ctx.launch();
                 await ctx.page.locator(`.session-row[data-session="${session}"]`).click({ timeout: 60_000 });
-                await ctx.page.locator(`[data-session="${session}"][data-phase="attached"]`).first().waitFor({ timeout: 60_000 });
+                await activeCenter(ctx.page).locator(`.transcript-scroll[data-session="${session}"][data-phase="attached"]`).waitFor({ timeout: 60_000 });
                 await ctx.page.getByText(prompt, { exact: true }).waitFor({ timeout: 60_000 });
                 await ctx.page.getByText("The harbor is safe.", { exact: true }).waitFor({ timeout: 60_000 });
                 provider.enqueue({ userText: "After the storm", text: "The crow survived the storm." });

@@ -15,6 +15,8 @@ import { useNoteInsert } from "./useNoteInsert.ts";
 import { ContextChips } from "./ContextChips.tsx";
 import { pathsOfFiles } from "./files.ts";
 import { ImageChips } from "./ImageChips.tsx";
+import { forgetDroppedImage } from "../images/droppedFiles.ts";
+import { ImagesProvider } from "../images/ImagesContext.tsx";
 import { PageCaptureChip } from "./PageCaptureChip.tsx";
 import { PaneContextChips } from "./PaneContextChips.tsx";
 import { appendPaneContexts, usePaneOffers, type PaneTextContext } from "./usePaneOffers.ts";
@@ -27,7 +29,11 @@ import { NewAgentPill } from "./NewAgentPill.tsx";
 import { publishNewChatAgents } from "./newChatAgents.ts";
 import { publishNewChatFolder, rememberedNewChatFolder, rememberNewChatFolder } from "./newChatFolder.ts";
 import { publishNewChatModel } from "./newChatModel.ts";
-import { NewApprovalPill } from "./NewApprovalPill.tsx";
+import { ComposerAddMenu, isAttachShortcut, type AddPanel } from "./ComposerAddMenu.tsx";
+import { ComposerFooter } from "./ComposerFooter.tsx";
+import { FullAccessButton } from "./FullAccessButton.tsx";
+import { useNewChatFolders } from "./useNewChatFolders.ts";
+import { useNewPermission } from "./useNewPermission.tsx";
 import { useSlashMenu } from "./slash/useSlashMenu.ts";
 import { enterAction, FOLDER_MENU_LIMIT, folderChoices, sessionTitle } from "./rules.ts";
 import { useBranch } from "./useBranch.ts";
@@ -67,6 +73,17 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
     // What a slash command said; the typed text stays or clears as that command needs.
     const [notice, setNotice] = useState<string | undefined>(undefined);
     const [busy, setBusy] = useState(false);
+    const [addPanel, setAddPanel] = useState<AddPanel>("closed");
+    const added = useNewChatFolders(bridge, folder, active && connection.phase === "attached", setProblem);
+    const permission = useNewPermission({
+        mode: approvalMode,
+        defaultLabel: approvalDefaultLabel(connection),
+        defaultMode: connection.identity?.approval_default,
+        onPick: setApprovalMode,
+        disabled: busy,
+        onOpen: () => setAddPanel("permission"),
+        onClose: () => setAddPanel("closed"),
+    });
     const insertNote = useNoteInsert({ input, text, setText, previewNote: (id) => bridge.previewNote(id), setNotice });
     const setBroadcastNotice = useCallback((message: string | undefined) => {
         setProblem(undefined);
@@ -211,17 +228,20 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
             images: images.map((image) => image.path),
             files,
             ...(draft === undefined ? {} : { model: draft }),
+            ...(added.folders.length === 0 ? {} : { addedFolders: added.folders }),
             ...(slashCommand ? { slashCommand: true } : {}),
             ...(contextItems.length === 0 ? {} : { hasPaneContexts: true }),
         });
         if (owner !== undefined) transferOwner(owner);
         setText("");
         setContextItems([]);
+        for (const image of imageRef.current) forgetDroppedImage(image.path);
         imageRef.current = [];
         capturesRef.current = [];
         setImages([]);
         setCaptures([]);
         clearFiles();
+        added.clear();
         setPick(undefined);
         setApprovalMode(undefined);
         setBusy(false);
@@ -253,8 +273,17 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
         await startSession(content);
     };
 
+    const attachFiles = (): void => {
+        void bridge.chooseImages().then((paths) => addPaths(paths));
+    };
+
     const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
         if (slash.onKeyDown(event)) return;
+        if (isAttachShortcut(event)) {
+            event.preventDefault();
+            if (!busy) attachFiles();
+            return;
+        }
         if (event.key !== "Enter") return;
         const action = enterAction({
             shift: event.shiftKey,
@@ -288,25 +317,16 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
         label: `Image ${image.number}`,
         name: image.name,
         attaching: false,
+        image: { path: image.path },
     })), ...fileChips];
 
     return (
         <div className="composer-inner">
-            <ContextChips
-                folder={folder}
-                branch={branch}
-                picker={{
-                    choices,
-                    onPick: selectFolder,
-                    onOpen: () => {
-                        void bridge.chooseFolder().then((chosen) => {
-                            if (chosen !== undefined) selectFolder(chosen);
-                        });
-                    },
-                }}
-            />
             <PaneContextChips items={contextItems} onRemove={(id) => setContextItems((items) => items.filter((item) => item.id !== id))} />
-            <ImageChips chips={chips} onRemove={(path) => { removeFile(path); imageRef.current = imageRef.current.filter((image) => image.path !== path); setImages(imageRef.current); }} />
+            {/* No session yet, so the large view shows only the images in the box. */}
+            <ImagesProvider>
+                <ImageChips chips={chips} onRemove={(path) => { removeFile(path); imageRef.current = imageRef.current.filter((image) => image.path !== path); setImages(imageRef.current); }} />
+            </ImagesProvider>
             {captures.length === 0 ? null : <div className="context-chips attached">
                 {captures.map((capture) => {
                     const image = images.find((item) => item.path === capture.path);
@@ -328,7 +348,7 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
                 text={text}
                 onText={setText}
                 inputRef={input}
-                placeholder="Describe a task or ask a question"
+                placeholder="Describe a task or ask a question, or type / for commands"
                 disabled={busy}
                 onKeyDown={onKeyDown}
                 slash={slash.view}
@@ -339,17 +359,53 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
                 onFiles={addFiles}
                 onNote={insertNote}
                 onPaths={(paths) => void addPaths(paths)}
-                onAttach={() => void bridge.chooseImages().then((paths) => addPaths(paths))}
                 attachEnabled={!busy}
                 autoFocus={active}
-                barStart={(
-                    <>
-                        <NewApprovalPill mode={approvalMode} defaultLabel={approvalDefaultLabel(connection)} onPick={setApprovalMode} disabled={busy} />
-                        {listing === undefined ? null : <NewAgentPill agent={shownAgent(pick, listing)} disabled={busy} />}
-                    </>
+                addMenu={(
+                    <ComposerAddMenu
+                        panel={addPanel}
+                        onPanel={setAddPanel}
+                        input={input}
+                        onAttach={attachFiles}
+                        attachDisabled={busy}
+                        folder={added.supported ? {
+                            onAdd: added.pick,
+                            disabled: busy || folder === undefined,
+                            title: folder === undefined ? "Choose a folder first" : undefined,
+                        } : undefined}
+                        slash={{
+                            disabled: busy || (text.trim().length > 0 && !/^\/\S*$/.test(text)),
+                            onStart: () => { slash.start(); input.current?.focus(); },
+                        }}
+                        plugins={{
+                            bridge,
+                            folder,
+                            onManage: () => navigate({ kind: "customize" }),
+                        }}
+                        permission={permission}
+                    />
                 )}
-                barEnd={<ModelPills controls={models} originRoute={draftRoute ?? { kind: "home" }} />}
             />
+            <ComposerFooter>
+                <ContextChips
+                    folder={folder}
+                    branch={branch}
+                    picker={{
+                        choices,
+                        onPick: selectFolder,
+                        onOpen: () => {
+                            void bridge.chooseFolder().then((chosen) => {
+                                if (chosen !== undefined) selectFolder(chosen);
+                            });
+                        },
+                        extra: { folders: added.folders, onAdd: added.supported ? added.pick : undefined, onRemove: added.remove },
+                    }}
+                />
+                <span className="grow" />
+                <FullAccessButton permission={permission} onOpen={() => setAddPanel("permission")} />
+                {listing === undefined ? null : <NewAgentPill agent={shownAgent(pick, listing)} disabled={busy} />}
+                <ModelPills controls={models} originRoute={draftRoute ?? { kind: "home" }} />
+            </ComposerFooter>
         </div>
     );
 }

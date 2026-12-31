@@ -576,7 +576,7 @@ function Overview({
                         <option value="subagent">Subagent</option>
                     </select>
                 </label>
-                <label>
+                <label className="model-filter-label">
                     Model
                     <ModelFilter
                         ids={modelIds}

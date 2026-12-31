@@ -1,4 +1,6 @@
 import { ArcRecordContext } from "./ArcRecordSheet.tsx";
+import { useSheetLayer } from "../../overlays/sheetStack.ts";
+import { useTabShown } from "../../workbench/tab-context.tsx";
 import { Suspense, lazy, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type RefObject } from "react";
 import { Markdown } from "../../session/Markdown.tsx";
 import { ArcImageLoaderContext } from "../../session/arc-image.tsx";
@@ -36,6 +38,12 @@ export function ArcImageScope({ children }: { children: ReactNode }) {
     return <ArcImageLoaderContext.Provider value={loadImage}>{children}</ArcImageLoaderContext.Provider>;
 }
 
+// A modal dialog draws over every sheet and keeps the focus, so it closes before one opens.
+function ExpandedLayer({ close, escape }: { readonly close: () => void; readonly escape: () => void }) {
+    useSheetLayer({ close, escape, beforeReplaced: () => { close(); return false; } });
+    return null;
+}
+
 export function ArcDocument({ label, inputLabel, value, editing, disabled, maxLength, inputRef, autoFocus, onEdit, droppedImages, onChange, children }: ArcDocumentProps) {
     const record = useContext(ArcRecordContext);
     const arc = useArcSources().arc;
@@ -59,6 +67,7 @@ export function ArcDocument({ label, inputLabel, value, editing, disabled, maxLe
     const waitingImages = useRef<PickedImages | undefined>(droppedImages);
     function startEditing(dropped?: PickedImages) {
         waitingImages.current = dropped;
+        closedForSheet.current = false;
         onEdit?.(dropped);
     }
     function dropImagesOnReadView(event: DragEvent<HTMLDivElement>) {
@@ -124,11 +133,23 @@ export function ArcDocument({ label, inputLabel, value, editing, disabled, maxLe
         void insertImages(images, end, end);
     }
     const [localExpanded, setExpanded] = useState(false);
+    // The editor is mounted again when a sheet closes the dialog, and must leave the focus with that sheet.
+    const closedForSheet = useRef(false);
+    function closeForSheet() {
+        closedForSheet.current = true;
+        dialog.current?.close();
+        setExpanded(false);
+    }
     const dialog = useRef<HTMLDialogElement>(null);
     const expand = useRef<HTMLButtonElement>(null);
     const local = useRef<ArcFieldHandle>(null);
     const input = inputRef ?? local;
     const restore = useRef(false);
+    const tabShown = useTabShown();
+    // A modal dialog blocks the whole window, even from inside a hidden tab.
+    useLayoutEffect(() => {
+        if (!tabShown) setExpanded(false);
+    }, [tabShown]);
     const editButton = useRef<HTMLButtonElement>(null);
     const wasEditing = useRef(editing);
     useLayoutEffect(() => {
@@ -150,12 +171,12 @@ export function ArcDocument({ label, inputLabel, value, editing, disabled, maxLe
         <div className="arc-body-heading"><h2>{label}</h2>
             {!editing && onEdit && <button ref={editButton} type="button" className="ghost-btn arc-edit-description" onClick={() => startEditing()}>Edit description</button>}
             {!record && <button ref={expand} type="button" className="ghost-btn" aria-label={localExpanded ? "Restore editor size" : "Expand to fill"}
-                onClick={() => localExpanded ? closeExpanded() : setExpanded(true)}>{localExpanded ? "Restore" : "Expand"}</button>}
+                onClick={() => { closedForSheet.current = false; if (localExpanded) closeExpanded(); else setExpanded(true); }}>{localExpanded ? "Restore" : "Expand"}</button>}
         </div>
         <div className={editing ? "arc-md-editor" : undefined}>
             {editing ? <Suspense fallback={<div className="arc-md-loading" role="status">Loading editor</div>}>
                 <ArcMarkdownField handleRef={input} value={value} inputLabel={inputLabel} disabled={disabled} maxLength={maxLength}
-                    autoFocus={autoFocus} sourceMode={sourceMode} onSourceModeChange={setSourceMode} loadImage={loadImage} onImages={insertImages}
+                    autoFocus={autoFocus && !closedForSheet.current} sourceMode={sourceMode} onSourceModeChange={setSourceMode} loadImage={loadImage} onImages={insertImages}
                     onReady={insertWaitingImages}
                     onChange={(text) => { setFieldNotice(undefined); onChange(text); }}
                     onFull={() => setFieldNotice("The description is full.")}
@@ -170,6 +191,6 @@ export function ArcDocument({ label, inputLabel, value, editing, disabled, maxLe
         {children}
     </ArcImageLoaderContext.Provider>;
     return localExpanded ? <dialog ref={dialog} className="arc-document arc-document-expanded" aria-label={label}
-        onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }} onCancel={(event) => { event.preventDefault(); closeExpanded(); }}>{contents}</dialog>
+        onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }} onCancel={(event) => { event.preventDefault(); closeExpanded(); }}><ExpandedLayer close={closeForSheet} escape={closeExpanded} />{contents}</dialog>
         : <section className="arc-document" aria-label={label}>{contents}</section>;
 }

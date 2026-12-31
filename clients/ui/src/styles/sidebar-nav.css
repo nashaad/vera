@@ -7,15 +7,11 @@
     padding: var(--vera-space) calc(var(--vera-space) * 2) 0;
 }
 
-.nav-group {
-    margin-top: calc(var(--vera-space) * 2);
-}
-
 .nav-group-title {
     width: 100%;
     padding: var(--vera-space) calc(var(--vera-space) * 2);
     color: var(--vera-text-muted);
-    font-size: calc(var(--vera-font-size) * 11 / 13);
+    font-size: calc(var(--vera-font-size) * 12 / 13);
 }
 
 .nav-row {
@@ -23,11 +19,11 @@
     gap: calc(var(--vera-space) * 2.5);
     align-items: center;
     width: 100%;
-    height: var(--vera-row-height);
+    height: calc(var(--vera-row-height) + var(--vera-space) * 0.75);
     padding: 0 calc(var(--vera-space) * 2);
     color: var(--vera-text-muted);
     font: inherit;
-    font-size: var(--vera-font-size);
+    font-size: calc(var(--vera-font-size) * 14 / 13);
     text-align: left;
     background: transparent;
     border: 0;
@@ -51,14 +47,11 @@
 }
 
 [data-theme="misanthropic"] .nav-row {
-    height: calc(var(--vera-row-height) + var(--vera-space) * 0.75);
     color: var(--vera-text);
-    font-size: calc(var(--vera-font-size) * 14 / 13);
 }
 
 [data-theme="misanthropic"] .nav-group-title {
     color: var(--vera-text-dim);
-    font-size: calc(var(--vera-font-size) * 12 / 13);
 }
 
 .nav-icon {
@@ -71,6 +64,27 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.nav-shortcut {
+    display: none;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    min-width: calc(var(--vera-space) * 8.5);
+    margin-right: calc(var(--vera-space) * 0.5);
+    padding: calc(var(--vera-space) * 0.5) calc(var(--vera-space) * 1.5);
+    color: var(--vera-text);
+    font-family: inherit;
+    font-size: calc(var(--vera-font-size) * 11 / 13);
+    font-weight: 500;
+    line-height: 1.3;
+    background: color-mix(in srgb, var(--vera-text) 16%, transparent);
+    border-radius: var(--vera-radius-xl);
+}
+
+html[data-mod-held="true"] .nav-shortcut {
+    display: inline-flex;
 }
 
 .arc-saved-filters {
@@ -152,17 +166,15 @@
 }
 
 .arc-nav-head {
-    display: flex;
-    align-items: center;
+    position: relative;
 }
 
-.arc-nav-head .nav-row {
-    flex: 1 1 auto;
-    width: auto;
-}
-
+/* Over the row's end, so the Arc row is as wide as the others. */
 .arc-saved-toggle {
-    flex: 0 0 auto;
+    position: absolute;
+    top: 50%;
+    right: var(--vera-space);
+    transform: translateY(-50%);
     width: auto;
     padding: var(--vera-space);
     background: transparent;

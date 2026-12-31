@@ -90,12 +90,12 @@
 
 /* The line between the sidebar and the main area is the only one; the other regions differ by shade. */
 .location[data-location="sidebar"] {
-    background: var(--vera-surface-sidebar);
+    background: color-mix(in srgb, var(--vera-surface-sidebar) 94%, var(--vera-text));
     border-right: thin solid var(--vera-border);
 }
 
 .location[data-location="rightPane"] {
-    background: var(--vera-surface);
+    background: color-mix(in srgb, var(--vera-surface) 97.5%, var(--vera-text));
     border-left: thin solid var(--vera-border);
 }
 
@@ -445,6 +445,26 @@
 
 .menu-label {
     flex: 1 1 auto;
+}
+
+.menu-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 29;
+}
+
+.menu-item[data-detail] {
+    padding-block: calc(var(--vera-space) * 1.5);
+}
+
+.menu-detail {
+    display: block;
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
+}
+
+.menu-item[data-danger] {
+    color: var(--vera-danger);
 }
 
 .menu-hint {

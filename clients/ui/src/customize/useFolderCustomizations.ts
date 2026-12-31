@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { ownReconnectAsked } from "../plugins/ownReconnect.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import {
     folderReadOutcome,
@@ -26,13 +27,14 @@ export function useFolderCustomizations(
         setState(readingStartState);
         if (!connected) return undefined;
         let live = true;
+        const show = (next: FolderReadState): void => {
+            if (!live) return;
+            // A read cut off by a reconnect this window asked for leaves the list as it was.
+            setState((current) => next.phase === "failed" && current.phase === "ready" && ownReconnectAsked() ? current : next);
+        };
         bridge.readFolderCustomizations(folder).then(
-            (result) => {
-                if (live) setState(folderReadOutcome(result));
-            },
-            () => {
-                if (live) setState({ phase: "failed", reason: NO_ANSWER_REASON });
-            },
+            (result) => show(folderReadOutcome(result)),
+            () => show({ phase: "failed", reason: NO_ANSWER_REASON }),
         );
         return () => {
             live = false;

@@ -7,6 +7,13 @@ export function usePaneTab(): string | undefined {
     return useContext(PaneTabContext);
 }
 
+// False while that tab is mounted but not displayed; true outside any tab.
+export const TabShownContext = createContext(true);
+
+export function useTabShown(): boolean {
+    return useContext(TabShownContext);
+}
+
 type Titles = Readonly<Record<string, string>>;
 
 let titles: Titles = {};

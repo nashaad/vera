@@ -15,10 +15,12 @@ interface PageFrameProps {
     readonly visible?: boolean;
     readonly center?: boolean;
     readonly restart?: number;
+    // A full page shows no bar. Its Reload button stays in the document for the Reload Page command.
+    readonly fullPage?: boolean;
 }
 
 // One extension page in a frame with Reload and Open in your browser. The right pane and the main area both draw it.
-export function PageFrame({ path, shown = path, allowUnlisted = false, visible = false, center = false, restart = 0 }: PageFrameProps) {
+export function PageFrame({ path, shown = path, allowUnlisted = false, visible = false, center = false, restart = 0, fullPage = false }: PageFrameProps) {
     const { pageServer: livePageServer, retainedPageServer, pageServerFailure, suspended, generation } = usePageLinks();
     const pageServer = livePageServer ?? retainedPageServer;
     const [round, setRound] = useState(0);
@@ -36,13 +38,14 @@ export function PageFrame({ path, shown = path, allowUnlisted = false, visible =
     }, [suspended, available, identity, keeping]);
     return (
         <div className="browser">
-            <div className="browser-bar">
-                <button type="button" className="icon-button" aria-label="Reload" title="Reload" disabled={suspended} data-page-reload={pageServer !== undefined && available && !suspended ? "" : undefined} onClick={() => setRound((current) => current + 1)}>
+            <div className="browser-bar" data-full-page={fullPage ? "" : undefined} aria-hidden={fullPage ? true : undefined}>
+                <button type="button" className="icon-button" tabIndex={fullPage ? -1 : undefined} aria-label="Reload" title="Reload" disabled={suspended} data-page-reload={pageServer !== undefined && available && !suspended ? "" : undefined} onClick={() => setRound((current) => current + 1)}>
                     <RefreshIcon />
                 </button>
                 <button
                     type="button"
                     className="icon-button"
+                    tabIndex={fullPage ? -1 : undefined}
                     aria-label="Open in your browser"
                     title="Open in your browser"
                     disabled={suspended}

@@ -103,6 +103,15 @@ export function FolderIcon({ className }: IconProps) {
     );
 }
 
+export function LinkedFolderIcon({ className }: IconProps) {
+    return (
+        <Icon className={className}>
+            <path d="M4 6a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6Z" />
+            <path d="M10 15l4-4m-3 0h3v3" />
+        </Icon>
+    );
+}
+
 export function OutputIcon({ className }: IconProps) {
     return (
         <Icon className={className}>
@@ -508,6 +517,30 @@ export function FileIcon({ className }: IconProps) {
         <Icon className={className}>
             <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
             <path d="M14 3v5h5" />
+        </Icon>
+    );
+}
+
+export function NotesPageIcon({ className }: IconProps) {
+    return (
+        <Icon className={className}>
+            <path d="M6 3h8l4 4v14H6zM14 3v4h4" />
+        </Icon>
+    );
+}
+
+export function ShelfIcon({ className }: IconProps) {
+    return (
+        <Icon className={className}>
+            <path d="M4 4h4v16H4zM8 4h4v16H8zM13 5l4-1 4 15-4 1z" />
+        </Icon>
+    );
+}
+
+export function ArcIcon({ className }: IconProps) {
+    return (
+        <Icon className={className}>
+            <path d="M4 6.500 5.500 8 8 5M11 6.500h9M4 13.500 5.500 15 8 12M11 13.500h9M11 19h9" />
         </Icon>
     );
 }

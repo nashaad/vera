@@ -4,8 +4,6 @@ import {
     CHANGE_FAILED,
     installExtension,
     LIST_FAILED,
-    PACKAGE_UNREAD,
-    previewExtension,
     readExtensions,
     removeExtension,
     toggleExtension,
@@ -168,8 +166,6 @@ test("a refusal leaves the themes as they were, and a failed request reads as on
     expect(await removeExtension(bridgeAnswering({ remove: new Error("ipc closed") }), "crow.pack")).toEqual({ ok: false, reason: CHANGE_FAILED });
     expect(await installExtension(bridgeAnswering({ install: new Error("ipc closed") }), "token")).toEqual({ ok: false, reason: CHANGE_FAILED });
     expect(await readExtensions(bridgeAnswering({ list: new Error("ipc closed") }))).toEqual({ ok: false, reason: LIST_FAILED });
-    const closed = { previewDesktopExtension: () => Promise.reject(new Error("ipc closed")) } as unknown as DesktopBridge;
-    expect(await previewExtension(closed)).toEqual({ ok: false, reason: PACKAGE_UNREAD });
 });
 
 test("reading the list does not touch the theme", async () => {

@@ -43,6 +43,19 @@
     border-bottom: thin solid var(--vera-border);
 }
 
+/* A long title in a question or an item's window wraps beside the close button, which stays at the top. */
+.sheet-scrim[data-prompt] .sheet-head,
+.plugins-sheet .sheet-head {
+    align-items: flex-start;
+}
+
+.sheet-scrim[data-prompt] .sheet-head .session-sheet-title,
+.plugins-sheet .sheet-head .session-sheet-title {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
 .sheet-head .models-title {
     flex: 1 1 auto;
     min-width: 0;

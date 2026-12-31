@@ -50,6 +50,13 @@ if [ -s "$work/changes.list" ]; then
 else
     tar -cf "$work/changes.tar" -T /dev/null
 fi
+# Git bundles omit the shallow boundaries needed to read the restored history.
+shallow=$(git -C "$root" rev-parse --path-format=absolute --git-path shallow)
+if [ -s "$shallow" ]; then
+    mkdir -p "$work/git-metadata/.git"
+    cp "$shallow" "$work/git-metadata/.git/shallow"
+    tar -rf "$work/changes.tar" -C "$work/git-metadata" .git/shallow
+fi
 git -C "$root" -c diff.renames=false diff --name-only -z --diff-filter=D HEAD -- >"$work/deleted.list"
 
 echo "== build: linux/$arch tarball"

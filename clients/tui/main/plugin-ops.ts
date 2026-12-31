@@ -9,13 +9,19 @@ import {
 } from "../../../src/plugins/command.ts";
 import {
     pluginManager,
+    revocationWarning,
     type PluginManagerOperations,
 } from "../../../src/plugins/manager.ts";
 import { migratePlugins, renderPluginMigration } from "../../../src/plugins/migrate.ts";
 
 export type PluginCommandOutcome =
+(
     | { readonly surface: "dialog"; readonly text: string }
-    | { readonly surface: "notice"; readonly text: string };
+    | { readonly surface: "notice"; readonly text: string }
+) & {
+    /** A second notice that is only known later, or undefined for none. */
+    readonly followUp?: Promise<string | undefined>;
+};
 
 // What /plugin does after the transcript has already taken the slash line.
 export function runPluginCommand(
@@ -44,13 +50,14 @@ export function runPluginCommand(
                     : renderPluginInstallResult(result.preview, result.noop),
             };
         }
-        case "remove":
+        case "remove": {
+            const removal = operations.remove(command.name, { purge: command.purge });
             return {
                 surface: "notice",
-                text: renderPluginRemoval(
-                    operations.remove(command.name, { purge: command.purge }),
-                ).trimEnd(),
+                text: renderPluginRemoval(removal).trimEnd(),
+                followUp: revocationWarning(removal),
             };
+        }
         case "enable":
         case "disable":
             return {

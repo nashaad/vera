@@ -49,6 +49,8 @@ async function withWorkbench(run: (fixture: FillFixture) => Promise<void>): Prom
     const listeners = new Set<(event: DesktopEvent) => void>();
     const sidebarLoads: string[] = [];
     const bridge = {
+        openExtensionCatalog: async () => ({ ok: true, available: false }),
+        closeExtensionCatalog() {},
         loadLayout: async () => ({ ...defaultLayout(), hiddenViews: ["core.sessions"] }), saveLayout: async () => {},
         onEvent: (listener: (event: DesktopEvent) => void) => {
             listeners.add(listener);

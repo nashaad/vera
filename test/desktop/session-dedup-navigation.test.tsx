@@ -26,6 +26,7 @@ interface FixtureOptions {
     readonly saved?: LayoutState;
     readonly restored?: SessionRoute;
     readonly tabs?: readonly { readonly id: string; readonly seed: ChatSeed }[];
+    readonly centerTabs?: { readonly max: number; readonly projectMax: number };
 }
 
 interface Fixture {
@@ -52,6 +53,7 @@ async function fixture(run: (state: Fixture) => Promise<void>, options: FixtureO
     if (options.restored !== undefined) window.sessionStorage.setItem(SESSION_ROUTE_STORAGE_KEY, serializeSessionRoute(options.restored)!);
     Object.defineProperty(window, "veraDesktop", { configurable: true, value: {
         loadLayout: async () => options.saved,
+        centerTabs: options.centerTabs,
         saveLayout: async () => {},
         onEvent: () => () => {},
     } });
@@ -99,7 +101,7 @@ async function openRight(controller: LayoutController, kind: ChatKind): Promise<
     });
 }
 
-test("@core session openers focus active, background and hidden right Chats without leaving a dirty task", async () => {
+test("@core session openers leave a task page for active, background and hidden right Chats and keep its draft", async () => {
     for (const [kind, placement] of [["session", "active"], ["help", "background"], ["sidekick", "hidden"]] as const) {
         await fixture(async ({ router, controller, window }) => {
             await openRight(controller(), kind);
@@ -112,8 +114,9 @@ test("@core session openers focus active, background and hidden right Chats with
             try {
                 for (const title of ["Sidebar row", "Palette result"]) {
                     await act(async () => router().navigate({ ...session, title }));
-                    expect(router().workbench.router).toBe(before.router);
-                    expect(router().workbench.layout.panes.center).toBe(before.layout.panes.center);
+                    expect(router().route).toEqual({ kind: "home" });
+                    expect(router().workbench.layout.panes.center.tabs.map((tab) => tab.id))
+                        .toEqual(before.layout.panes.center.tabs.map((tab) => tab.id));
                     expect(router().workbench.layout.locations.rightPane.visible).toBe(true);
                     expect(router().workbench.layout.panes.rightPane.active).toBe("right-chat");
                     expect(router().workbench.focus).toEqual({ tab: "right-chat" });
@@ -154,7 +157,7 @@ test("@core history skips session entries already in a right Chat tab", async ()
         expect(router().route).toEqual({ kind: "search" });
         expect(router().workbench.layout.panes.rightPane.tabs.map((item) => item.id)).toContain(tab);
         expect(router().canForward).toBe(false);
-    });
+    }, { centerTabs: { max: 4, projectMax: 1 } });
 });
 
 test("@core history follows right Chat identity changes", async () => {

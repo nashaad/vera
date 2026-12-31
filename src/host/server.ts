@@ -131,6 +131,7 @@ import {
     HOST_CAPABILITY_AGENT_BRANCH_OPTIONS,
     HOST_CAPABILITY_AGENT_CONTEXT_SYNC,
     HOST_CAPABILITY_AGENT_HISTORY_PAGING,
+    HOST_CAPABILITY_AGENT_IMAGE_READ,
     HOST_CAPABILITY_AGENT_OUTPUT_SCHEMA,
     HOST_CAPABILITY_AGENT_REASONING_PROGRESS,
     HOST_CAPABILITY_AGENT_SUBAGENT_NAME,
@@ -150,6 +151,8 @@ import {
     negotiateHostCapabilities,
     parseHostCapabilities,
 } from "./capabilities.ts";
+import type { ImageReadResult } from "../attachments/service.ts";
+import { MAX_PENDING_IMAGE_READS } from "./image-read-requests.ts";
 import { MAX_FRAME_BYTES } from "./connection.ts";
 import { LineBuffer } from "./line-buffer.ts";
 import { forwardSessionConnection } from "./pool/forward.ts";
@@ -157,6 +160,7 @@ import type { SessionShowHub } from "./session-show.ts";
 import type { ProjectSessionHub } from "./project-sessions.ts";
 import type { ProjectChangeHub } from "./project-changes.ts";
 import { InteractiveAttachmentCoordinator, type AttachmentCoordinator } from "./attachment-coordinator.ts";
+import { withAttachedClients } from "./interactive-attachments.ts";
 
 // Both directions share one ceiling: a client that may send a frame this large must not meet a server that silently drops it at a smaller one.
 const MAX_REQUEST_BYTES = MAX_FRAME_BYTES;
@@ -582,6 +586,15 @@ async function startListener(
         async () => options.readAgentTree ?? ((agentId) => [agentId]),
         (id) => closeAgent(id, "detached"),
     );
+    // An attach or detach reaches attached clients the same way a roster change does.
+    const watchRoster = (listener: () => void): (() => void) => {
+        const stopRoster = options.onRosterChanged?.(listener);
+        const stopCounts = interactiveAttachments.onCountsChanged?.(listener);
+        return () => {
+            stopRoster?.();
+            stopCounts?.();
+        };
+    };
     let shutdownFenced = false;
     let activeAttachments = 0;
     let activeServerOperations = 0;
@@ -770,7 +783,7 @@ async function startListener(
             attachmentOpened,
             operationOpened,
             notifyShutdownAccepted,
-            options.onRosterChanged ?? (() => () => undefined),
+            watchRoster,
             options.onAgentStartFailure ?? (() => undefined),
             options.readWorkIndex ?? (() => EMPTY_WORK_INDEX),
             options.searchSessions,
@@ -1195,6 +1208,7 @@ function receiveConnection(
     let forwardBlocked = false;
     let attachedAgent: ResidentAgent | undefined;
     let pendingHistoryPages = 0;
+    let pendingImageReads = 0;
     let pendingOverviewRequests = 0;
     const lines = new LineBuffer({ maxLineBytes: limits.maxRequestBytes });
     let finished = false;
@@ -1212,6 +1226,7 @@ function receiveConnection(
     let stopWatchingProjectSessions: (() => void) | undefined;
     let stopWatchingProjectChanges: (() => void) | undefined;
     let sentWorkIndex: WorkIndexSnapshot | undefined;
+    let sentAttachedClientsKey = "";
     let sentBackgroundAgents = NO_BACKGROUND_AGENTS;
     let sentSessionTitle: { readonly title: string | undefined } | undefined;
     const extensionRequests = new Set<AbortController>();
@@ -1322,6 +1337,7 @@ function receiveConnection(
     async function sendHistoryPage(
         requestId: string,
         before: string,
+        around?: string,
     ): Promise<void> {
         const pageAgent = attachedAgent;
         if (pageAgent === undefined) {
@@ -1334,7 +1350,7 @@ function receiveConnection(
         }
         let result: HistoryPageResult | { readonly kind: "unavailable" };
         try {
-            result = await pageAgent.historyPage(before);
+            result = await pageAgent.historyPage(before, around);
         } catch {
             result = { kind: "unavailable" };
         }
@@ -1349,6 +1365,30 @@ function receiveConnection(
             }
             : {
                 type: "history_page_failed",
+                request_id: requestId,
+                reason: result.kind,
+            }).catch(() => undefined);
+    }
+
+    async function sendImageAttachment(requestId: string, attachmentId: string): Promise<void> {
+        let result: ImageReadResult = { kind: "unavailable" };
+        try {
+            if (attachedAgent !== undefined && attachedCapabilities.includes(HOST_CAPABILITY_AGENT_IMAGE_READ)) {
+                result = await attachedAgent.readImageAttachment(attachmentId);
+            }
+        } catch {
+            // The failed reply below is the answer.
+        }
+        await send(result.kind === "image"
+            ? {
+                type: "image_attachment",
+                request_id: requestId,
+                attachment_id: attachmentId,
+                media_type: result.mediaType,
+                data_base64: Buffer.from(result.data).toString("base64"),
+            }
+            : {
+                type: "image_attachment_read_failed",
                 request_id: requestId,
                 reason: result.kind,
             }).catch(() => undefined);
@@ -1760,6 +1800,22 @@ function receiveConnection(
             });
             return;
         }
+        if (message.type === "read_image_attachment") {
+            if (pendingImageReads >= MAX_PENDING_IMAGE_READS) {
+                void send({
+                    type: "image_attachment_read_failed",
+                    request_id: message.request_id,
+                    reason: "busy",
+                });
+                return;
+            }
+            pendingImageReads += 1;
+            void sendImageAttachment(message.request_id, message.attachment_id)
+                .finally(() => {
+                    pendingImageReads -= 1;
+                });
+            return;
+        }
         if (message.type === "history_page") {
             if (pendingHistoryPages >= MAX_PENDING_HISTORY_PAGES) {
                 void send({
@@ -1770,7 +1826,7 @@ function receiveConnection(
                 return;
             }
             pendingHistoryPages += 1;
-            void sendHistoryPage(message.request_id, message.before)
+            void sendHistoryPage(message.request_id, message.before, message.around)
                 .finally(() => {
                     pendingHistoryPages -= 1;
                 });
@@ -2513,12 +2569,16 @@ function receiveConnection(
                     ...agent,
                     archived: archive.effectiveArchived(agent.id),
                 }));
-                const rows = listRequest.include === undefined
+                const listed = listRequest.include === undefined
                     ? pageAgents
                     : await readSessionFacts(pageAgents, listRequest.include);
                 const reasons = (readWorkerHealth?.() ?? []).flatMap((worker) =>
                     unavailableWorkers.includes(worker.id) && worker.reason !== undefined
                         ? [{ id: worker.id, reason: worker.reason }] : []);
+                const attachments = interactiveAttachments.counts?.();
+                const rows = attachments === undefined
+                    ? listed
+                    : withAttachedClients(listed, attachments);
                 return send({
                     type: "agent_list",
                     agents: rows,
@@ -2526,6 +2586,9 @@ function receiveConnection(
                         ? {}
                         : { next_cursor: page.next_cursor }),
                     total: page.total,
+                    ...(attachments === undefined
+                        ? {}
+                        : { connected_clients: attachments.connected }),
                     ...(unavailableWorkers.length === 0 ? {} : { unavailable_workers: unavailableWorkers }),
                     ...(reasons.length === 0 ? {} : { unavailable_worker_reasons: reasons }),
                 });
@@ -3294,13 +3357,35 @@ function receiveConnection(
         } catch {
             return;
         }
-        if (sentWorkIndex !== undefined && sameWorkIndex(next, sentWorkIndex)) {
+        // A client re-reads the session list on each work index, so a changed
+        // attach count sends one even when the rows are the same.
+        const attached = attachedClientsKey();
+        if (
+            sentWorkIndex !== undefined
+            && sameWorkIndex(next, sentWorkIndex)
+            && attached === sentAttachedClientsKey
+        ) {
             return;
         }
         sentWorkIndex = next;
+        sentAttachedClientsKey = attached;
         void send({ type: "work_index", index: next },
             () => !finished && attachment !== undefined)
             .catch(() => socket.destroy());
+    }
+
+    /** Changes whenever the number of clients on any conversation does. */
+    function attachedClientsKey(): string {
+        const counts = interactiveAttachments.counts?.();
+        // A session process holds no counts; its copy of the roster carries them.
+        const perSession = counts === undefined
+            ? listBackgroundAgents().map((agent) => [agent.id, agent.attached_clients ?? 0] as const)
+            : [...counts.bySession];
+        return perSession
+            .filter(([, clients]) => clients > 0)
+            .map(([id, clients]) => `${id}:${clients}`)
+            .sort()
+            .join(" ");
     }
 
     function sendStopWaitEvent(event: StopWaitEvent): Promise<void> | undefined {

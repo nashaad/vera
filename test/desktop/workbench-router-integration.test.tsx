@@ -26,8 +26,8 @@ test("@core router uses one snapshot and revalidates guarded moves", async () =>
     const registry = contributions.snapshot();
     const commands = new CommandRegistry();
     let start = initialWorkbenchState();
-    start = reduceWorkbench(start, { type: "router", action: { type: "navigate", route: { kind: "arcTask", taskId: "crow" } } }, registry);
     start = reduceWorkbench(start, { type: "layout", action: { type: "openTab", container: "core.chat", tab: "chat" } }, registry);
+    start = reduceWorkbench(start, { type: "router", action: { type: "navigate", route: { kind: "arcTask", taskId: "crow" } } }, registry);
     let router: Router;
     let dispatch: (action: WorkbenchAction) => void = () => {};
     function Observe() { router = useRouter(); return null; }

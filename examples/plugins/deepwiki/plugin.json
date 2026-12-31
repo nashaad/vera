@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "deepwiki",
+  "version": "0.1.0",
+  "description": "Ask questions and read generated documentation for public GitHub repositories with DeepWiki."
+}

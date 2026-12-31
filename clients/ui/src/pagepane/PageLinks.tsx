@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode
 import type { ServedPagesAnswer } from "../protocol/bridge.ts";
 import { useWorkbench } from "../workbench/context.tsx";
 import { splitAddresses, pageServerLink, type PageServerLink } from "./links.ts";
+import type { ContentAreaId } from "../layout/model.ts";
 import { openPageServerPath } from "./open.ts";
 
 interface PageLinks {
@@ -12,7 +13,8 @@ interface PageLinks {
     readonly suspended: boolean;
     readonly generation: number;
     readonly pageServerFailure: string | undefined;
-    readonly open: (link: PageServerLink) => string | undefined;
+    // `preferredArea` stands in for the page's own choice; a place the person gave the page still wins.
+    readonly open: (link: PageServerLink, preferredArea?: ContentAreaId) => string | undefined;
     // Reuses the page's tab and remounts it at the link's exact address.
     readonly openExact: (link: PageServerLink) => string | undefined;
 }
@@ -28,7 +30,8 @@ export function PageLinksProvider({ pageServer, pageServerFailure, suspended = f
     const workbench = useWorkbench();
     const latest = useRef(workbench);
     latest.current = workbench;
-    const open = useCallback((link: PageServerLink) => openPageServerPath(latest.current, link.page, link.path), []);
+    const open = useCallback((link: PageServerLink, preferredArea?: ContentAreaId) =>
+        openPageServerPath(latest.current, link.page, link.path, preferredArea), []);
     const openExact = useCallback((link: PageServerLink) => openPageServerPath(latest.current, link.page, link.path, undefined, undefined, true), []);
     const value = useMemo(() => ({ pageServer: suspended ? undefined : pageServer, retainedPageServer: suspended ? pageServer : undefined, pageServerFailure, suspended, generation, open, openExact }), [pageServer, pageServerFailure, suspended, generation, open, openExact]);
     return <PageLinksContext.Provider value={value}>{children}</PageLinksContext.Provider>;

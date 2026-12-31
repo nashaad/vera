@@ -589,9 +589,13 @@ test("a model that refuses the image still enters the pool, with the refusal rec
     expect(verdict.learned.images).toMatchObject({ ok: false });
     expect(steps.map((step) => `${step.step}:${step.status}`))
         .toContain("image:failed");
-    // The probe sends a real image rather than asking about one.
-    expect(requests.at(-1)?.messages.at(0)?.content)
-        .toContainEqual(expect.objectContaining({ type: "image" }));
+    const image = requests.at(-1)?.messages.at(0)?.content.find((block) => block.type === "image");
+    if (image?.type !== "image") throw new Error("expected image probe");
+    expect(image.mediaType).toBe("image/png");
+    expect(Buffer.from(image.data).toString("base64")).toBe(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4"
+        + "2mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    );
 });
 
 test("a rejection that never names images records no image fact", async () => {

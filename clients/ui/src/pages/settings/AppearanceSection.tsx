@@ -8,6 +8,7 @@ import { DENSITY_LABELS, SCALE_LABELS, themeFromAttribute, themeLabel, themeSwat
 import { Segmented } from "./Segmented.tsx";
 import { SettingRow } from "./SettingRow.tsx";
 import { ExtensionRows } from "./ExtensionRows.tsx";
+import { MoreThemes } from "./MoreThemes.tsx";
 
 // The theme can also change from the View menu, so the cards follow the root attribute.
 function useActiveTheme(): ThemeChoice {
@@ -43,7 +44,7 @@ function ThemeCard({ choice, active, source }: { readonly choice: ThemeChoice; r
     );
 }
 
-export function AppearanceSection() {
+export function AppearanceSection({ visible = true }: { readonly visible?: boolean }) {
     const [appearance, setAppearance] = useState<Appearance>(() => readAppearance());
     const activeTheme = useActiveTheme();
     const imported = useImportedThemes();
@@ -67,6 +68,7 @@ export function AppearanceSection() {
                     return <ThemeCard key={choice} choice={choice} active={choice === activeTheme} source={theme.source} />;
                 })}
             </div>
+            <MoreThemes visible={visible} />
             <ExtensionRows />
             <SettingRow
                 id="appearance.translucent-window"

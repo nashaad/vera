@@ -1,9 +1,10 @@
 import { useEffect, useRef } from "react";
 
+import { NOTES_PAGE_PATH } from "../../../../extensions/notes/desktop-placement.ts";
 import { requestHistory } from "../browser/history-request.ts";
 import { BROWSER_CONTAINER } from "../browser/open.ts";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
-import { openPageServerPath } from "../pagepane/open.ts";
+import { openPageServerPath, openPageWithRoom } from "../pagepane/open.ts";
 import { useDesktopFlags } from "../state/useDesktopFlags.ts";
 import { useWorkbench } from "../workbench/context.tsx";
 import { revealContainer } from "../workbench/reveal.ts";
@@ -39,7 +40,10 @@ export function PageCommands({ commands }: { readonly commands: CommandRegistry 
     }, [commands]);
 
     useEffect(() => registerPageCommands(commands, {
-        open: (page, path) => openPageServerPath(latest.current, page, path),
+        open: (page, path) => {
+            if (page.path === NOTES_PAGE_PATH) openPageWithRoom(latest.current, page);
+            else openPageServerPath(latest.current, page, path);
+        },
     }, pageCommandsPages(pageServer?.pages ?? [], flags.discover === "on")), [pageServer, commands, flags.discover]);
     return null;
 }

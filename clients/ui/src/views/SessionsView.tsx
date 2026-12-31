@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { createPortal } from "react-dom";
 
 import { useNewChatFolder } from "../composer/newChatFolder.ts";
+import { acceleratorKeys, SESSION_SHORTCUTS } from "../commands/keys.ts";
+import { registerSidebarSessionCycle, type SidebarSessionCycleTarget } from "./sidebar-session-cycle.ts";
 
 import {
     SESSION_ROW_COLOR,
@@ -25,8 +27,9 @@ import { openProject, openProjectRow as openProjectRowIn, openProjectThread } fr
 import { useProjectNames } from "../projects/names.ts";
 import { ownershipStamp, useOwnedSessions } from "../projects/owned.ts";
 import type { ProjectSummary } from "../protocol/projects.ts";
-import { collapseProjects, ensurePinnedProjects, pinnedProjectList, reloadProjectsOnExpand, requestFocusProjectsReload, requestProjectsReload, useProjects } from "../projects/store.ts";
-import { newestProjectId, projectRowFor, projectSessionIds, PROJECT_THREAD_PAGE, projectThreads } from "../projects/threadRows.ts";
+import { collapseProjects, ensurePinnedProjects, pinnedProjectList, reloadProjectsOnExpand, requestFocusProjectsReload, requestProjectsReload, useLoadedProjects } from "../projects/store.ts";
+import { projectViewState } from "../projects/selection.ts";
+import { newestProjectId, projectCoordinator, projectCoordinatorIds, projectRowFor, projectSessionIds, PROJECT_THREAD_PAGE, projectThreads } from "../projects/threadRows.ts";
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { usePaneContextProvider } from "../workbench/pane-context.tsx";
@@ -117,6 +120,7 @@ interface RowProps {
     readonly open: boolean;
     readonly childCount: number;
     readonly now: number;
+    readonly shortcutSlot?: number;
     readonly onToggleFold: (id: string) => void;
     readonly onKeyDown: (event: KeyboardEvent<HTMLButtonElement>, id: string) => void;
 }
@@ -137,6 +141,7 @@ function Row({
     open,
     childCount,
     now,
+    shortcutSlot,
     onToggleFold,
     onKeyDown,
 }: RowProps) {
@@ -184,7 +189,7 @@ function Row({
             data-last={last}
             onContextMenu={context}
         >
-            <div className="session-line" onClick={lineClick}>
+            <div className="session-line" data-shortcut-slot={root && shortcutSlot !== undefined ? shortcutSlot : undefined} onClick={lineClick}>
                 {headed ? <span className="session-branch" data-guide="true" aria-hidden="true" /> : null}
                 {guides.map((continues, index) => (
                     <span key={index} className="session-branch" data-continue={continues} aria-hidden="true" />
@@ -239,6 +244,11 @@ function Row({
                 ) : root ? (
                     <span className="session-time">{relativeTime(row.updatedAt, now)}</span>
                 ) : null}
+                {!root || shortcutSlot === undefined ? null : (
+                    <kbd className="session-shortcut" aria-hidden="true">
+                        {acceleratorKeys(`CmdOrCtrl+${shortcutSlot}`, window.veraDesktop?.platform ?? "darwin").join("")}
+                    </kbd>
+                )}
                 <span className="session-more-slot">
                     <button
                         type="button"
@@ -301,13 +311,14 @@ interface SectionProps {
     readonly recent: readonly SavedSessionIcon[];
     readonly reserveColor: boolean;
     readonly now: number;
+    readonly shortcutSlots: ReadonlyMap<string, number>;
     readonly onToggleSection: (key: string) => void;
     readonly onToggleFold: (id: string) => void;
     readonly onKeyDown: (event: KeyboardEvent<HTMLButtonElement>, id: string) => void;
     readonly leading?: ReactNode;
 }
 
-function Section({ section, open, rows, expanded, pins, tags, recent, reserveColor, now, onToggleSection, onToggleFold, onKeyDown, leading }: SectionProps) {
+function Section({ section, open, rows, expanded, pins, tags, recent, reserveColor, now, shortcutSlots, onToggleSection, onToggleFold, onKeyDown, leading }: SectionProps) {
     const { route, navigate } = useRouter();
     const active = route.kind === "workspace" && section.kind === "folder" && route.folder === section.workspace;
     const heading = section.title !== "" && !section.folderRow;
@@ -374,6 +385,7 @@ function Section({ section, open, rows, expanded, pins, tags, recent, reserveCol
                             open={expanded.has(node.row.id)}
                             childCount={node.children.length}
                             now={now}
+                            shortcutSlot={shortcutSlots.get(`session:${node.row.id}`)}
                             onToggleFold={onToggleFold}
                             onKeyDown={onKeyDown}
                         />
@@ -400,20 +412,23 @@ export function SessionsView({ visible }: ViewProps) {
     const pins = usePinnedSessions();
     const projectPins = usePinnedProjects();
     const hasProjectsBridge = window.veraDesktop?.projects !== undefined;
-    const projects = useProjects(state.phase === "attached" && hasProjectsBridge);
+    const projects = useLoadedProjects();
     const router = useRouter();
     const newChat = useNewChatFolder();
     const draftRoute = newChat?.route ?? latestHomeRoute(router.workbench.router);
     const tags = useSessionTags();
     const grouping = useSidebarGrouping();
     const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
-    const [closedSections, setClosedSections] = useState<ReadonlySet<string>>(() => new Set([ARCHIVED_KEY]));
-    const [expandedProjects, setExpandedProjects] = useState<ReadonlySet<string>>(() => new Set());
     const [projectThreadLimits, setProjectThreadLimits] = useState<ReadonlyMap<string, number>>(() => new Map());
-    const [projectSeed, setProjectSeed] = useState(false);
-    const [projectsCollapsed, setProjectsCollapsed] = useState(false);
     const [createOpen, setCreateOpen] = useState(false);
     const listRef = useRef<HTMLDivElement>(null);
+    const hadArchived = useRef(false);
+    const workbench = useWorkbench();
+    const { dispatch } = workbench;
+    const folds = workbench.layout.sidebarFolds;
+    const projectsCollapsed = folds.projectsCollapsed;
+    const expandedProjects = useMemo(() => new Set(folds.expandedProjects), [folds.expandedProjects]);
+    const closedSections = useMemo(() => new Set(folds.closedSections), [folds.closedSections]);
     const seenSessions = useRef<{ readonly ids: ReadonlySet<string>; readonly newest: number } | undefined>(undefined);
     const rows = state.sessionRows;
     const rawProjectRows = useMemo(() => new Map((rows ?? []).map((row) => [row.id, row] as const)), [rows]);
@@ -427,28 +442,35 @@ export function SessionsView({ visible }: ViewProps) {
         return [...byId.values()];
     }, [projects.projects, pinnedProjectRows]);
     const loadedOwned = useMemo(() => projectSessionIds(allProjects), [allProjects]);
+    // Kept after a collapse drops later project pages, so their threads are still known.
+    const seenThreads = useRef(new Set<string>());
+    for (const project of allProjects) {
+        for (const thread of projectThreads(project)) seenThreads.current.add(thread.id);
+    }
     const pinnedOwned = useMemo(() => projectSessionIds(pinnedProjectRows), [pinnedProjectRows]);
     const rowIds = useMemo(() => (rows ?? []).map((row) => row.id), [rows]);
+    const loadedCoordinators = useMemo(() => projectCoordinatorIds(projects), [projects]);
     // Sessions of projects past the loaded pages, which Show more in Projects reaches.
     const stamp = useMemo(() => ownershipStamp(projects.projects), [projects.projects]);
-    const hostOwned = useOwnedSessions({
-        active: hasProjectsBridge && projects.status === "ready" && !projectsCollapsed,
+    const { owned: hostOwned, coordinators } = useOwnedSessions({
+        active: hasProjectsBridge && projects.status === "ready",
         rowIds,
         known: loadedOwned,
+        knownCoordinators: loadedCoordinators,
         stamp,
     });
     // A session leaves the flat list, with its subagents, only while its project row is drawn:
     // under Projects when it is open, or under Pinned. A session pinned on its own stays under
-    // Pinned, with its subagents, and also shows under its project.
+    // Pinned, with its subagents, and also shows under its project. A coordinator leaves the flat
+    // list whether or not its row is drawn.
     const listRows = useMemo(() => {
         if (rows === undefined) return undefined;
-        const hidden = projectsCollapsed
-            ? pinnedOwned
-            : hostOwned.size === 0 ? loadedOwned : new Set([...loadedOwned, ...hostOwned]);
+        const listed = projectsCollapsed ? [...pinnedOwned] : [...loadedOwned, ...hostOwned];
+        const hidden = new Set([...listed, ...loadedCoordinators, ...coordinators]);
         if (hidden.size === 0) return rows;
         const kept = pins.length === 0 ? hidden : new Set([...hidden].filter((id) => !pins.includes(id)));
         return withoutFamilies(rows, kept);
-    }, [rows, projectsCollapsed, pinnedOwned, loadedOwned, hostOwned, pins]);
+    }, [rows, projectsCollapsed, pinnedOwned, loadedOwned, hostOwned, loadedCoordinators, coordinators, pins]);
     // Closing Projects hides its rows; a pinned project that stays under Pinned keeps its names.
     const visibleExpandedProjects = useMemo(() => {
         if (!projectsCollapsed) return expandedProjects;
@@ -466,7 +488,6 @@ export function SessionsView({ visible }: ViewProps) {
     const projectRows = useMemo(() => ({
         get: (id: string) => projectRowFor(id, rawProjectRows, projectNames),
     }), [rawProjectRows, projectNames]);
-    const workbench = useWorkbench();
     const openContext = useRef({ rows: projectRows });
     openContext.current = { rows: projectRows };
     const openProjectRow = useCallback((project: Parameters<typeof openProject>[1]) => {
@@ -480,12 +501,8 @@ export function SessionsView({ visible }: ViewProps) {
         router.navigate({ kind: "session", agentId, title: project.title });
     }, [workbench, router]);
     const toggleProject = useCallback((id: string) => {
-        setExpandedProjects((current) => {
-            const next = new Set(current);
-            if (!next.delete(id)) next.add(id);
-            return next;
-        });
-    }, []);
+        dispatch({ type: "toggleProjectFold", project: id });
+    }, [dispatch]);
     const showThreads = useCallback((id: string) => {
         setProjectThreadLimits((current) => {
             const next = new Map(current);
@@ -495,10 +512,10 @@ export function SessionsView({ visible }: ViewProps) {
     }, []);
     const toggleProjects = useCallback(() => {
         const next = !projectsCollapsed;
-        setProjectsCollapsed(next);
+        dispatch({ type: "setProjectsCollapsed", collapsed: next });
         if (next) collapseProjects();
         else reloadProjectsOnExpand();
-    }, [projectsCollapsed]);
+    }, [projectsCollapsed, dispatch]);
     useEffect(() => {
         if (rows === undefined) return;
         const ids = new Set(rows.map((row) => row.id));
@@ -517,17 +534,19 @@ export function SessionsView({ visible }: ViewProps) {
             const kept = [...current].filter((id) => ids.has(id));
             return kept.length === current.size ? current : new Set(kept);
         });
-        // A section that leaves the list starts collapsed when it returns.
-        if (!rows.some((row) => row.archived === true)) {
-            setClosedSections((current) => current.has(ARCHIVED_KEY) ? current : new Set(current).add(ARCHIVED_KEY));
+        // A section that leaves the list starts collapsed when it returns. A window that never
+        // had it keeps the saved fold, since older archived sessions may not be loaded.
+        const hasArchived = rows.some((row) => row.archived === true);
+        if (hadArchived.current && !hasArchived) {
+            dispatch({ type: "setSectionClosed", section: ARCHIVED_KEY, closed: true });
         }
-    }, [rows]);
+        hadArchived.current = hasArchived;
+    }, [rows, dispatch]);
     useEffect(() => {
-        if (projects.status !== "ready" || projectSeed) return;
+        if (projects.status !== "ready" || folds.expandedProjects !== undefined) return;
         const first = newestProjectId(projects.projects);
-        if (first !== undefined) setExpandedProjects(new Set([first]));
-        setProjectSeed(true);
-    }, [projects.status, projects.projects, projectSeed]);
+        dispatch({ type: "seedExpandedProjects", projects: first === undefined ? [] : [first] });
+    }, [projects.status, projects.projects, folds.expandedProjects, dispatch]);
     useEffect(() => {
         if (projects.status !== "ready") return;
         ensurePinnedProjects(projectPins);
@@ -571,10 +590,118 @@ export function SessionsView({ visible }: ViewProps) {
         }
         return snapshot.item();
     } : undefined);
+    const routerRef = useRef(router);
+    routerRef.current = router;
+    useEffect(() => {
+        const isMac = (window.veraDesktop?.platform ?? "darwin") === "darwin";
+        const isPrimaryModifier = (event: globalThis.KeyboardEvent): boolean => (
+            isMac
+                ? event.key === "Meta" || event.code === "MetaLeft" || event.code === "MetaRight"
+                : event.key === "Control" || event.code === "ControlLeft" || event.code === "ControlRight"
+        );
+        const hasPrimaryModifier = (event: { readonly metaKey: boolean; readonly ctrlKey: boolean }): boolean => (
+            isMac ? event.metaKey : event.ctrlKey
+        );
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const hide = (): void => {
+            if (timer !== undefined) {
+                clearTimeout(timer);
+                timer = undefined;
+            }
+            delete document.documentElement.dataset.modHeld;
+        };
+        const hasOnlyPrimaryModifier = (event: globalThis.KeyboardEvent): boolean => (
+            (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
+            && !event.altKey
+            && !event.shiftKey
+        );
+        const showAfterHold = (): void => {
+            if (timer !== undefined || document.documentElement.dataset.modHeld === "true") return;
+            timer = setTimeout(() => {
+                timer = undefined;
+                document.documentElement.dataset.modHeld = "true";
+            }, 75);
+        };
+        const offDesktop = window.veraDesktop?.onEvent((event) => {
+            if (event.type !== "primary_modifier") return;
+            if (event.down) showAfterHold();
+            else hide();
+        });
+        const onKeyDown = (event: globalThis.KeyboardEvent): void => {
+            if (isPrimaryModifier(event)) {
+                if (!event.repeat) showAfterHold();
+                return;
+            }
+            if (!hasPrimaryModifier(event)) {
+                hide();
+                return;
+            }
+            // Handle Cmd/Ctrl+1..9 in the renderer so Electron's before-input-event never swallows keyUp Meta.
+            if (!event.repeat && hasOnlyPrimaryModifier(event) && /^Digit[1-9]$/.test(event.code)) {
+                const slot = Number(event.code.slice(5));
+                const target = shortcutTargetsRef.current[slot - 1];
+                if (target !== undefined) {
+                    event.preventDefault();
+                    target.open();
+                }
+            }
+        };
+        const onKeyUp = (event: globalThis.KeyboardEvent): void => {
+            if (isPrimaryModifier(event) || !hasPrimaryModifier(event)) hide();
+        };
+        const syncModifier = (event: globalThis.MouseEvent | PointerEvent | WheelEvent): void => {
+            if ((timer !== undefined || document.documentElement.dataset.modHeld === "true") && !hasPrimaryModifier(event)) hide();
+        };
+        const onVisibilityChange = (): void => {
+            if (document.visibilityState !== "visible") hide();
+        };
+        window.addEventListener("keydown", onKeyDown, true);
+        window.addEventListener("keyup", onKeyUp, true);
+        window.addEventListener("mousedown", syncModifier, true);
+        window.addEventListener("blur", hide);
+        document.addEventListener("visibilitychange", onVisibilityChange);
+        return () => {
+            offDesktop?.();
+            window.removeEventListener("keydown", onKeyDown, true);
+            window.removeEventListener("keyup", onKeyUp, true);
+            window.removeEventListener("mousedown", syncModifier, true);
+            window.removeEventListener("blur", hide);
+            document.removeEventListener("visibilitychange", onVisibilityChange);
+            hide();
+        };
+    }, []);
+    const visibleRootTargetsRef = useRef<readonly SidebarSessionCycleTarget[]>([]);
+    const shortcutTargetsRef = useRef<readonly SidebarSessionCycleTarget[]>([]);
+    useEffect(() => registerSidebarSessionCycle({
+        getTargets: () => visibleRootTargetsRef.current,
+    }), []);
+    useEffect(() => {
+        const disposers: (() => void)[] = [];
+        SESSION_SHORTCUTS.forEach((shortcut, index) => {
+            if (router.commands.has(shortcut.command)) return;
+            disposers.push(router.commands.register({
+                id: shortcut.command,
+                title: shortcut.label,
+                run: () => {
+                    const target = shortcutTargetsRef.current[index];
+                    if (target !== undefined) target.open();
+                },
+            }));
+        });
+        return () => {
+            for (const dispose of disposers) dispose();
+        };
+    }, [router]);
     if (state.phase !== "attached" || rows === undefined) {
+        visibleRootTargetsRef.current = [];
+        shortcutTargetsRef.current = [];
         return <p className="view-empty">{state.phase === "attached" ? "Loading sessions." : "Not connected to the host."}</p>;
     }
-    if (!hasProjectsBridge && rows.length === 0 && projects.projects.length === 0) return <p className="view-empty">No sessions in this home yet.</p>;
+    if (!hasProjectsBridge && rows.length === 0 && projects.projects.length === 0) {
+        visibleRootTargetsRef.current = [];
+        shortcutTargetsRef.current = [];
+        return <p className="view-empty">No sessions in this home yet.</p>;
+    }
     const emptyHome = rows.length === 0 && projects.projects.length === 0;
     const now = Date.now();
     const projectView: ProjectsViewProps = {
@@ -614,11 +741,7 @@ export function SessionsView({ visible }: ViewProps) {
         if (!next.delete(id)) next.add(id);
         return next;
     });
-    const toggleSection = (key: string): void => setClosedSections((current) => {
-        const next = new Set(current);
-        if (!next.delete(key)) next.add(key);
-        return next;
-    });
+    const toggleSection = (key: string): void => dispatch({ type: "toggleSectionFold", section: key });
     const focusRow = (id: string): void => {
         const target = listRef.current === null
             ? undefined
@@ -654,9 +777,54 @@ export function SessionsView({ visible }: ViewProps) {
             focusRow(here.parentId);
         }
     };
+    const toProjectTarget = (project: ProjectSummary): SidebarSessionCycleTarget => {
+        const coordinator = projectCoordinator(project);
+        const threads = projectThreads(project);
+        return {
+            key: `project:${project.id}`,
+            open: () => openProjectRow(project),
+            isCurrent: () => {
+                const current = routerRef.current.route;
+                if (current.kind === "session") {
+                    return coordinator?.id === current.agentId || threads.some((thread) => thread.id === current.agentId);
+                }
+                return current.kind === "home" && projectViewState()?.project.id === project.id;
+            },
+        };
+    };
+    const toSessionTarget = (item: VisibleRow): SidebarSessionCycleTarget => ({
+        key: `session:${item.node.row.id}`,
+        open: () => routerRef.current.navigate({ kind: "session", agentId: item.node.row.id, title: item.node.row.name }),
+        isCurrent: () => {
+            const current = routerRef.current.route;
+            return current.kind === "session" && current.agentId === item.node.row.id;
+        },
+    });
+    const unpinnedProjects = hasProjectsBridge && !projectsCollapsed
+        ? projects.projects.filter((project) => !projectPins.includes(project.id))
+        : [];
+    const pinnedRootSessions = pinnedEntry === undefined ? [] : pinnedEntry.rows.filter((item) => item.root);
+    // Collapsing Projects releases threads into the list below; they get no number and are not stepped to.
+    const otherRootSessions = shown.flatMap((entry) => entry.rows)
+        .filter((item) => item.root && !seenThreads.current.has(item.node.row.id));
+    // Match visual sidebar order top-to-bottom: pinned projects, pinned sessions, projects, then remaining root sessions.
+    const visibleRootTargets: SidebarSessionCycleTarget[] = [
+        ...pinnedProjectRows.map(toProjectTarget),
+        ...pinnedRootSessions.map(toSessionTarget),
+        ...unpinnedProjects.map(toProjectTarget),
+        ...otherRootSessions.map(toSessionTarget),
+    ];
+    visibleRootTargetsRef.current = visibleRootTargets;
+    const shortcutTargets = visibleRootTargets.slice(0, SESSION_SHORTCUTS.length);
+    shortcutTargetsRef.current = shortcutTargets;
+    const shortcutSlots = new Map<string, number>();
+    shortcutTargets.forEach((item, index) => {
+        shortcutSlots.set(item.key, index + 1);
+    });
+    const projectViewWithShortcuts: ProjectsViewProps = { ...projectView, shortcutSlots };
     return (
         <div className="sessions-view" ref={listRef} data-stale={state.sessionRowsStale || undefined} data-motion-visible={visible && windowShown && documentShown} data-grouping={grouping}>
-            {pinnedEntry === undefined ? (pinnedProjectRows.length === 0 ? null : <PinnedProjectsSection {...projectView} />) : (
+            {pinnedEntry === undefined ? (pinnedProjectRows.length === 0 ? null : <PinnedProjectsSection {...projectViewWithShortcuts} />) : (
                 <Section
                     key={pinnedEntry.section.key}
                     section={pinnedEntry.section}
@@ -668,15 +836,16 @@ export function SessionsView({ visible }: ViewProps) {
                     recent={tags.recent}
                     reserveColor={reserveColor}
                     now={now}
+                    shortcutSlots={shortcutSlots}
                     onToggleSection={toggleSection}
                     onToggleFold={toggleFold}
                     onKeyDown={onKeyDown}
-                    leading={pinnedProjectRows.length === 0 ? undefined : <PinnedProjects {...projectView} />}
+                    leading={pinnedProjectRows.length === 0 ? undefined : <PinnedProjects {...projectViewWithShortcuts} />}
                 />
             )}
             {hasProjectsBridge ? (
                 <ProjectsGroup
-                    {...projectView}
+                    {...projectViewWithShortcuts}
                     state={projects}
                     collapsed={projectsCollapsed}
                     onToggleCollapsed={toggleProjects}
@@ -696,6 +865,7 @@ export function SessionsView({ visible }: ViewProps) {
                     recent={tags.recent}
                     reserveColor={reserveColor}
                     now={now}
+                    shortcutSlots={shortcutSlots}
                     onToggleSection={toggleSection}
                     onToggleFold={toggleFold}
                     onKeyDown={onKeyDown}

@@ -169,7 +169,7 @@ test("the container menu disables the current location and the switcher menu lis
     ]);
 });
 
-test("@core Chat container and tab menus omit location moves without changing other containers", () => {
+test("@core Chat menus keep Close Chat and move without Hide Chat or location moves", () => {
     const registry: RegistrySnapshot = {
         containers: [
             { id: "core.chat", title: "Chat", icon: "chat", location: "rightPane" },
@@ -182,16 +182,21 @@ test("@core Chat container and tab menus omit location moves without changing ot
     };
     let state = reduceLayout(defaultLayout(), { type: "openTab", container: "core.chat" }, registry);
     state = reduceLayout(state, { type: "openTab", container: "page:/usage" }, registry);
+    state = reduceLayout(state, { type: "openTab", container: "core.chat", tab: "center-chat", area: "center" }, registry);
     const layout = resolveLayout(state, registry);
-    expect(labels(containerMenu(layout, "core.chat"))).toEqual(["Hide Chat"]);
-    expect(labels(tabMenu(layout, "tab.1", "Chat", true))).toEqual(["Move to center", "Close Chat", "Hide Chat"]);
+    expect(containerMenu(layout, "core.chat")).toEqual([]);
+    const rightChat = tabMenu(layout, "tab.1", "Chat", true);
+    expect(labels(rightChat)).toEqual(["Move to center", "Close Chat"]);
+    expect(rightChat.at(-1)).toEqual({ kind: "item", label: "Close Chat", command: LAYOUT_COMMANDS.tabClose, args: { tab: "tab.1" } });
+    const centerChat = tabMenu(layout, "center-chat", "Chat", undefined, "center");
+    expect(labels(centerChat)).toEqual(["Close Chat"]);
+    expect(centerChat.at(-1)).toEqual({ kind: "item", label: "Close Chat", command: LAYOUT_COMMANDS.tabClose, args: { tab: "center-chat" } });
     expect(labels(containerMenu(layout, "page:/usage"))).toEqual([
         "Hide Usage", "Move to Sidebar", "Move to Right Pane", "Move to Panel", "Reset Location",
     ]);
     expect(labels(tabMenu(layout, "tab.2", "Usage", true))).toEqual([
         "Move to center", "Close Usage", "Hide Usage", "Move to Sidebar", "Move to Right Pane", "Move to Panel", "Reset Location",
     ]);
-    expect(containerMenu(layout, "core.chat").some((entry) => entry.kind === "separator")).toBe(false);
 });
 
 test("a right-pane tab's menu closes the tab, then offers its container's menu", () => {
@@ -309,6 +314,27 @@ test("@core Close Tab asks the innermost focused view first and falls back to th
         } finally {
             stopInner();
             stopOuter();
+        }
+    });
+});
+
+test("@core Close Tab for a named pane leaves the focused view alone", async () => {
+    await withCloseDocument(async (window, registry, actions) => {
+        const right = window.document.createElement("div");
+        right.setAttribute("data-placement", "rightPane");
+        const leaf = window.document.createElement("button");
+        right.append(leaf);
+        window.document.body.append(right);
+        let closed = 0;
+        const stop = registerFocusedTabClose(right as unknown as HTMLElement, () => { closed += 1; return true; });
+        try {
+            leaf.focus();
+            registry.execute(LAYOUT_COMMANDS.closeTab, { area: "center" });
+            await settleClose();
+            expect(actions).toEqual([{ type: "closeActiveTab", area: "center" }]);
+            expect(closed).toBe(0);
+        } finally {
+            stop();
         }
     });
 });

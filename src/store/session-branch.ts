@@ -240,9 +240,13 @@ export async function createSessionBranch(
         ...(options.source.header.importedFrom === undefined
             ? {}
             : { importedFrom: options.source.header.importedFrom }),
+        // The folders as the source started with them; its changes are copied below.
         ...(options.source.header.writeRoots === undefined
             ? {}
             : { writeRoots: options.source.header.writeRoots }),
+        ...(options.source.header.addedFolders === undefined
+            ? {}
+            : { addedFolders: options.source.header.addedFolders }),
         ...(options.source.header.readRoots === undefined
             ? {}
             : { readRoots: options.source.header.readRoots }),
@@ -270,16 +274,19 @@ export async function createSessionBranch(
             await destination.appendSelectedAgent(selected.name, selected.snapshot);
         }
         const copied = new Set<string>();
+        const copiedIds = new Map<string, string>();
         if (headId !== null) {
             for await (const entry of options.source.walkMessageBranch(headId)) {
                 await copySessionMessageAttachments(options.source, destination, [entry.message], copied);
                 if (entry.id === promptEntry?.id) break;
                 const message = copiedToBranch(entry.message);
-                await destination.appendMessage(options.hideInheritedMessages === true
+                const written = await destination.appendMessage(options.hideInheritedMessages === true
                     ? { ...message, internal: true } as ModelMessage
                     : message);
+                copiedIds.set(entry.id, written.id);
             }
         }
+        await destination.copyFolderChanges(options.source, copiedIds);
         return {
             store: destination,
             ...(promptEntry === undefined

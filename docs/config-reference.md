@@ -37,7 +37,7 @@ Outrider's guided setup is off by default. To offer it in provider setup, add
 Projects is on by default. To turn it off, add `"vera.projects"` to
 `disabled_included_extensions` in Home config. The change applies at the next host start. The desktop reads the setting when it starts, so after changing it, restart both the host and the desktop.
 
-The desktop's center holds 4 tabs, or 1 while it shows a project's coordinator.
+The desktop's center holds 1 tab, both in a project and outside one.
 To change either limit, add `"desktop": { "centerTabs": { "max": 4, "projectMax": 1 } }`
 to Home config, with whole numbers from 1 to 16. The desktop reads it when it starts.
 A value that is not a whole number from 1 to 16 uses its default, and startup

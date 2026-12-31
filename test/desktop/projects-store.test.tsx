@@ -18,7 +18,7 @@ import {
     requestProjectsReload,
     resetProjects,
     showMoreProjects,
-    useProjects,
+    useWindowProjects,
     type ProjectsState,
 } from "../../clients/ui/src/projects/store.ts";
 import { MAX_PINS } from "../../clients/ui/src/protocol/pins.ts";
@@ -71,7 +71,7 @@ interface Mounted {
 let latest: ProjectsState | undefined;
 
 function Probe() {
-    latest = useProjects(true);
+    latest = useWindowProjects(true);
     return null;
 }
 
@@ -343,7 +343,7 @@ test("a reset keeps pinned summaries until the view closes", async () => {
         .toEqual(["project-55"]);
 });
 
-test("unmounting the view drops appended pages and keeps pinned summaries", async () => {
+test("unmounting the window owner drops appended pages and keeps pinned summaries", async () => {
     const cursor: ProjectListCursor = { updated_at: 1, id: "project-1" };
     const firstPage = Array.from({ length: 50 }, (_, index) => summary(index + 1));
     const bridge: Bridge = async (name, payload) => {

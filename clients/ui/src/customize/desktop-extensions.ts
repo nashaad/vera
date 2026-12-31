@@ -1,11 +1,10 @@
 import { setDesktopExtensions } from "../extensions/state.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
-import type { ExtensionChangeResult, ExtensionPreviewResult } from "../protocol/extensions.ts";
+import type { ExtensionChangeResult } from "../protocol/extensions.ts";
 import { applyThemeList } from "../theme/sync.ts";
 
 export const LIST_FAILED = "Vera could not read the desktop extensions.";
 export const CHANGE_FAILED = "Vera could not change that extension.";
-export const PACKAGE_UNREAD = "Vera could not read that package.";
 
 let changeVersion = 0;
 let lastChange: ExtensionChangeResult | undefined;
@@ -58,12 +57,4 @@ export function toggleExtension(bridge: DesktopBridge, id: string, enabled: bool
 
 export function removeExtension(bridge: DesktopBridge, id: string): Promise<ExtensionChangeResult> {
     return change(() => bridge.removeDesktopExtension(id));
-}
-
-export async function previewExtension(bridge: DesktopBridge): Promise<ExtensionPreviewResult> {
-    try {
-        return await bridge.previewDesktopExtension();
-    } catch {
-        return { ok: false, reason: PACKAGE_UNREAD };
-    }
 }

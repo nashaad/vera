@@ -20,6 +20,7 @@ import {
     scrubWindowsForeignHostIdentity,
     stopOtherBuildHost,
 } from "./dev-tui.ts";
+import { useTrialSampleFolder } from "./trial-sample-folder.ts";
 import { selectDevWorktree, type DevWorktreeSelection } from "./dev-worktree.ts";
 
 let selection: DevWorktreeSelection;
@@ -89,10 +90,15 @@ console.log(`Home: ${home}`);
 console.log(`Build: ${buildId}`);
 console.log(`CLI: ${join(root, "clients", "cli", "main.ts")}`);
 
-if (homeOnly) process.exit(0);
+if (homeOnly) {
+    await useTrialSampleFolder(home);
+    process.exit(0);
+}
 
 const stopped = await stopOtherBuildHost(home, buildId, process.stderr);
 if (stopped !== 0) process.exit(stopped);
+// A running older host must be gone before its session files are rewritten.
+await useTrialSampleFolder(home);
 
 if (!skipBuild) {
     const built = spawnSync(process.execPath, [join(root, "clients", "desktop", "build.ts")], {

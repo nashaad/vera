@@ -354,6 +354,11 @@ export async function leaveSwitchSource(rt: TuiRuntime,
 // Quitting must not wait forever on a host that never answers the release.
 export const CLIENT_SHUTDOWN_TIMEOUT_MS = 3_000;
 
+// A manual reconnect that finds the host busy waits rather than failing; the
+// host refuses only while another turn is running.
+const HOST_BUSY_RECONNECT_MS = 3_000;
+const HOST_BUSY_RECONNECT_ATTEMPTS = 100;
+
 // The detach chord exits through this path too: it keeps the conversation instead.
 function shutdownReleasePolicy(rt: TuiRuntime): AttachmentReleasePolicy {
     return rt.keepRunningOnExit === true ? "keep_running" : "stop_if_last";
@@ -544,8 +549,17 @@ export function beginHostReconnect(rt: TuiRuntime,
             discardSwitchTarget(rt, next);
             return;
         }
+        rt.hostBusyReconnectAttempts = 0;
         switchToClient(rt, next, draft, { preserveReconnectTranscript: !home });
-        showReconnectBootNotice(rt, boot.notice(), !home);
+        const reconnectNotice = boot.notice();
+        if (reconnectNotice !== undefined) {
+            showReconnectBootNotice(rt, reconnectNotice, !home);
+        } else if (options.manual === true) {
+            // A healthy restart reports nothing of its own; say it finished so
+            // the person who asked for it is not left guessing.
+            rt.state = appendTuiNotice(rt.state, "Host reconnected.", "soft");
+            renderState(rt);
+        }
         if (home) {
             requestSessionSettings(rt);
             void refreshHomeSessions(rt);
@@ -570,6 +584,23 @@ export function beginHostReconnect(rt: TuiRuntime,
         }
         if (error instanceof HostReplacementBusyError) {
             if (home) {
+                const attempts = (rt.hostBusyReconnectAttempts ?? 0) + 1;
+                rt.hostBusyReconnectAttempts = attempts;
+                if (attempts <= HOST_BUSY_RECONNECT_ATTEMPTS) {
+                    if (attempts === 1) {
+                        rt.state = appendTuiNotice(
+                            rt.state,
+                            "Waiting for the running turn to finish before reconnecting.",
+                            "soft",
+                        );
+                        renderState(rt);
+                    }
+                    setTimeout(() => {
+                        if (!rt.shuttingDown) beginHostReconnect(rt, options);
+                    }, HOST_BUSY_RECONNECT_MS).unref?.();
+                    return;
+                }
+                rt.hostBusyReconnectAttempts = 0;
                 rt.openInspectDocument({
                     title: "Reconnect host",
                     markdown: "Could not restart the host: other work is still using it. Choose Reconnect host again once that work finishes.",
@@ -594,6 +625,34 @@ export function beginHostReconnect(rt: TuiRuntime,
             return;
         }
         const message = error instanceof Error ? error.message : String(error);
+        // An empty conversation is not stored on the host, so a restart loses
+        // it. Nothing was lost on screen, so open a fresh one instead of
+        // reporting a failure the person cannot act on.
+        if (home
+            && /no session with this id/i.test(message)
+            && rt.dependencies.createSession !== undefined) {
+            void rt.dependencies.createSession(rt.client.workspace ?? process.cwd()).then(
+                (next) => {
+                    if (rt.shuttingDown) return;
+                    switchToClient(rt, next, reconnectDraft, {
+                        preserveReconnectTranscript: false,
+                    });
+                    rt.state = appendTuiNotice(
+                        rt.state,
+                        "Reconnected with a new conversation.",
+                        "soft",
+                    );
+                    renderState(rt);
+                },
+                () => {
+                    rt.openInspectDocument({
+                        title: "Reconnect host",
+                        markdown: `Could not reconnect: ${message}`,
+                    });
+                },
+            );
+            return;
+        }
         if (home) {
             rt.openInspectDocument({ title: "Reconnect host", markdown: `Could not reconnect: ${message}` });
             return;

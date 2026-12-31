@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { emptyUsage, type ModelMessage } from "../../src/model/types.ts";
 import { SessionStore } from "../../src/store/session-store.ts";
 import { projectTranscript } from "../../src/engine/protocol.ts";
-import { historyPageFromEntries, historyPageFromStore, overviewFromStore } from "../../src/host/history-page.ts";
+import { historyPageAroundFromStore, historyPageFromEntries, historyPageFromStore, overviewFromStore } from "../../src/host/history-page.ts";
 import { walkSessionTranscript } from "../../src/session-transcript.ts";
 
 const temporaryDirectories: string[] = [];
@@ -193,6 +193,39 @@ test("@core indexed pages match the full transcript without reading the whole ch
         expect(await historyPageFromStore(store, cursor)).toEqual(expected);
         if (number === 1199) expect(reads).toBeLessThan(600);
     }
+});
+
+test("@core historyPageAroundFromStore returns a bounded page for entries older than the latest page", async () => {
+    const directory = temporaryDirectory();
+    const path = join(directory, "around-store.jsonl");
+    const created = await SessionStore.create(path, { sessionId: "around-store", cwd: directory });
+    const timestamp = "2026-11-04T12:00:00.000Z";
+    const records: object[] = [created.header];
+    for (let number = 0; number < 320; number += 1) {
+        const message: ModelMessage = number % 2 === 0
+            ? userMessage(number === 10 ? "NEEDLE_DEEP_HISTORY" : `user ${number}`)
+            : assistantMessage(`reply ${number}`);
+        records.push({
+            type: "message",
+            id: `entry-${number}`,
+            parentId: number === 0 ? null : `entry-${number - 1}`,
+            timestamp,
+            message,
+        });
+    }
+    await Bun.write(path, `${records.map((record) => JSON.stringify(record)).join("\n")}\n`);
+    const store = await SessionStore.open(path);
+
+    const latest = await historyPageFromStore(store);
+    if (latest.kind !== "page") throw new Error("expected latest page");
+    expect(latest.entries.some((entry) => entry.id === "entry-10#0")).toBe(false);
+
+    const found = await historyPageAroundFromStore(store, "entry-10#0");
+    if (found.kind !== "page") throw new Error("expected around page");
+    expect(found.entries.some((entry) => entry.id === "entry-10#0")).toBe(true);
+    expect(found.entries.length).toBeLessThanOrEqual(240);
+
+    expect(await historyPageAroundFromStore(store, "missing#0")).toEqual({ kind: "cursor_not_found" });
 });
 
 test("indexed pages preserve harness placement and abandoned branches", async () => {

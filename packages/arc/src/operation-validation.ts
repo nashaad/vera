@@ -77,7 +77,9 @@ const taskListFields = {
     topic: "string",
     assignee: "nullableString",
     commentKind: "string",
+    priority: "number",
     maxPriority: "number",
+    place: "string",
     staleAfterMs: "number",
     overdue: "boolean",
     createdByMe: "boolean",
@@ -245,6 +247,9 @@ function validateListOptions(name: keyof typeof arcListOptionTypes, value: unkno
     if (options.parent != null) ref(options.parent);
     if (options.commentKind !== undefined && !["", "decided", "accepted", "sent_back", "finding", "status"].includes(options.commentKind as string)) {
         invalid("Invalid comment kind. Allowed: empty, decided, accepted, sent_back, finding, status.");
+    }
+    if (options.priority !== undefined && ![0, 1, 2, 3, 4, 5].includes(options.priority as number)) {
+        invalid("Invalid priority. Use an integer from 0 to 5.");
     }
     if (options.maxPriority !== undefined && (!Number.isInteger(options.maxPriority) || (options.maxPriority as number) < 0 || (options.maxPriority as number) > 5)) {
         invalid("Invalid maximum priority. Use an integer from 0 to 5.");

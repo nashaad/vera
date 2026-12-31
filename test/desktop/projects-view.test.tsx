@@ -12,7 +12,7 @@ import type { SessionRow } from "../../clients/ui/src/protocol/sessions.ts";
 import { NO_SESSION_TAGS, setTagIcon, type SessionIcon } from "../../clients/ui/src/protocol/session-tags.ts";
 import { PinnedProjectsSection, ProjectRow, ProjectsGroup, sameProjectRow } from "../../clients/ui/src/projects/ProjectsGroup.tsx";
 import { OWNED_RETRY_MS, ownershipStamp, useOwnedSessions, type OwnedLookup } from "../../clients/ui/src/projects/owned.ts";
-import { requestProjectsReload, resetProjects, type ProjectsState } from "../../clients/ui/src/projects/store.ts";
+import { requestProjectsReload, resetProjects, useWindowProjects, type ProjectsState } from "../../clients/ui/src/projects/store.ts";
 import { generatedSessionGlyph } from "../../clients/ui/src/session/session-glyphs.ts";
 import { isPinned, isProjectPinned, toggleProjectPin, toggleSessionPin } from "../../clients/ui/src/state/usePins.ts";
 import { resetSessionTags, setSessionTagIcon, useSessionTags } from "../../clients/ui/src/state/useSessionTags.ts";
@@ -75,6 +75,12 @@ interface ShellProps {
     readonly view: ReactNode;
 }
 
+// The window owns the project list; the sidebar view only reads it.
+function WindowProjects() {
+    useWindowProjects(true);
+    return null;
+}
+
 function Shell({ initialRows, getWorkRows, view }: ShellProps) {
     const controller = useLayout(unavailable);
     const [rows, setRows] = useState<readonly SessionRow[]>(initialRows);
@@ -105,7 +111,7 @@ function Shell({ initialRows, getWorkRows, view }: ShellProps) {
                 getWorkbench={controller.getWorkbench}
                 proposeWorkbench={controller.proposeWorkbench}
             >
-                <ViewEnvContext.Provider value={environment}>{view}</ViewEnvContext.Provider>
+                <ViewEnvContext.Provider value={environment}><WindowProjects />{view}</ViewEnvContext.Provider>
             </RouterProvider>
         </WorkbenchContext.Provider>
     );
@@ -1107,12 +1113,13 @@ test("the Projects header title and caret both toggle the group, and the caret t
     expect(doc.querySelector(".project-thread .session-fold")).toBeNull();
 });
 
-function bridgeWith(projects: readonly ProjectSummary[], owned: (ids: readonly string[], within: unknown) => readonly string[] | undefined, calls: Record<string, unknown>[] = []): Bridge {
+function bridgeWith(projects: readonly ProjectSummary[], owned: (ids: readonly string[], within: unknown) => readonly string[] | undefined, calls: Record<string, unknown>[] = [], coordinators: readonly string[] = []): Bridge {
     return async (name, payload) => {
         if (name === "owned-sessions") {
             calls.push(payload);
             const found = owned(payload.session_ids as readonly string[], payload.within);
-            return found === undefined ? { ok: false, reason: "no answer" } : { ok: true, value: { owned: found } };
+            const asked = payload.session_ids as readonly string[];
+            return found === undefined ? { ok: false, reason: "no answer" } : { ok: true, value: { owned: found, coordinators: coordinators.filter((id) => asked.includes(id)) } };
         }
         return page(projects, projects.length, null);
     };
@@ -1148,24 +1155,25 @@ test("an open Projects group takes its project's sessions and their subagents ou
     ]);
     const view = keep(await mount(bridgeWith([project], () => []), { rows: ownedRows() }));
     await waitFor(() => view.window.document.querySelector('[data-project="project-1"]') !== null);
-    expect(flatIds(view)).toEqual(["coordinator-2", "free-1"]);
+    expect(flatIds(view)).toEqual(["free-1"]);
 });
 
-test("a collapsed Projects group leaves an unpinned project's sessions in the sessions list", async () => {
+test("a collapsed Projects group releases threads and keeps every coordinator out of the sessions list", async () => {
     const project = summary(1, [
         { id: "coordinator-1", role: "coordinator" },
         { id: "thread-1", role: "thread" },
+        { id: "coordinator-2", role: "coordinator" },
     ]);
     const view = keep(await mount(bridgeWith([project], () => []), { rows: ownedRows() }));
     await waitFor(() => view.window.document.querySelector('[data-project="project-1"]') !== null);
     expect(flatIds(view)).not.toContain("thread-1");
     await clickLabel(view, "Collapse Projects");
     expect(view.window.document.querySelector('[data-group="projects"] [data-project]')).toBeNull();
-    expect(flatIds(view)).toEqual(["coordinator-1", "thread-1", "coordinator-2", "free-1"]);
+    expect(flatIds(view)).toEqual(["thread-1", "free-1"]);
     expect(view.window.document.querySelector('[aria-label="Expand Thread subagents, 1"]')).not.toBeNull();
     await clickLabel(view, "Expand Projects");
     await waitFor(() => view.window.document.querySelector('[data-project="project-1"]') !== null);
-    expect(flatIds(view)).toEqual(["coordinator-2", "free-1"]);
+    expect(flatIds(view)).toEqual(["free-1"]);
 });
 
 test("a collapsed Projects group still takes a pinned project's sessions out of the sessions list", async () => {
@@ -1178,7 +1186,7 @@ test("a collapsed Projects group still takes a pinned project's sessions out of 
         expect(view.window.document.querySelector('[data-group="pinned"] [data-project="project-1"]')).not.toBeNull();
         await clickLabel(view, "Collapse Projects");
         expect(view.window.document.querySelector('[data-group="pinned"] [data-project="project-1"]')).not.toBeNull();
-        expect(flatIds(view)).toEqual(["coordinator-1", "coordinator-2", "free-1"]);
+        expect(flatIds(view)).toEqual(["coordinator-2", "free-1"]);
     } finally {
         if (isProjectPinned("project-1")) toggleProjectPin("project-1");
     }
@@ -1188,22 +1196,32 @@ test("sessions of a project past the loaded pages leave the sessions list while 
     const project = summary(1, [{ id: "thread-1", role: "thread" }]);
     const calls: Record<string, unknown>[] = [];
     const view = keep(await mount(
-        bridgeWith([project], (ids) => ids.filter((id) => id === "coordinator-1" || id === "helper-1" || id === "free-9"), calls),
+        bridgeWith([project], (ids) => ids.filter((id) => id === "coordinator-1" || id === "helper-1" || id === "free-9"), calls, ["coordinator-1", "coordinator-2"]),
         { rows: ownedRows() },
     ));
     await waitFor(() => !flatIds(view).includes("coordinator-1"));
-    expect(flatIds(view)).toEqual(["coordinator-2", "free-1"]);
+    expect(flatIds(view)).toEqual(["free-1"]);
     // A session a loaded project names is never asked about, and every ask is capped.
     const asked = calls.flatMap((call) => call.session_ids as string[]);
     expect(asked).not.toContain("thread-1");
     expect(asked).toContain("coordinator-1");
     expect(calls.every((call) => (call.session_ids as string[]).length <= 100 && call.within === 200)).toBe(true);
     await clickLabel(view, "Collapse Projects");
-    expect(flatIds(view)).toEqual(["coordinator-1", "thread-1", "coordinator-2", "free-1"]);
+    expect(flatIds(view)).toEqual(["thread-1", "free-1"]);
     expect(view.window.document.querySelector('[aria-label="Expand Thread subagents, 1"]')).not.toBeNull();
     const afterCollapse = calls.length;
     await flush(20);
     expect(calls.length).toBe(afterCollapse);
+});
+
+test("a session that loads while Projects is closed is asked about, so its coordinator never lists", async () => {
+    const calls: Record<string, unknown>[] = [];
+    const view = keep(await mount(bridgeWith([summary(1, [])], () => [], calls, ["coordinator-1"]), { rows: [] }));
+    await waitFor(() => view.window.document.querySelector('[data-project="project-1"]') !== null);
+    await clickLabel(view, "Collapse Projects");
+    await view.setRows([...ownedRows()]);
+    await waitFor(() => calls.length === 1 && !flatIds(view).includes("coordinator-1"));
+    expect(flatIds(view)).toEqual(["thread-1", "coordinator-2", "free-1"]);
 });
 
 test("sessions of a project past the loaded pages stay listed when the host does not answer", async () => {
@@ -1272,18 +1290,19 @@ test("a reload that changes nothing keeps every answer and asks nothing, and a c
 
 test("the owned set never loses a known-owned id while the projects reload", async () => {
     const seen: ReadonlySet<string>[] = [];
-    const inputs: { current: OwnedLookup } = { current: { active: true, rowIds: ["a", "b", "c"], known: new Set(), stamp: "1|" } };
+    const inputs: { current: OwnedLookup } = { current: { active: true, rowIds: ["a", "b", "c"], known: new Set(), knownCoordinators: new Set(), stamp: "1|" } };
     let bump = (): void => {};
     function Probe() {
         const [, force] = useState(0);
         bump = () => force((count) => count + 1);
-        seen.push(useOwnedSessions(inputs.current));
+        seen.push(useOwnedSessions(inputs.current).owned);
         return null;
     }
     let release = (): void => {};
     let hold: Promise<void> | undefined;
     const calls: string[][] = [];
     const bridge: Bridge = async (name, payload) => {
+        if (name !== "owned-sessions") return page([], 0, null);
         calls.push(payload.session_ids as string[]);
         if (hold !== undefined) await hold;
         return { ok: true, value: { owned: (payload.session_ids as string[]).filter((id) => id === "a") } };
@@ -1327,7 +1346,7 @@ test("ownershipStamp follows the newest projects only", () => {
 
 test("a session pinned on its own stays under Pinned while its project hides it from the sessions list", async () => {
     const project = summary(1, [{ id: "thread-1", role: "thread" }]);
-    const view = keep(await mount(bridgeWith([project], (ids) => ids.filter((id) => id === "coordinator-1")), { rows: ownedRows() }));
+    const view = keep(await mount(bridgeWith([project], (ids) => ids.filter((id) => id === "coordinator-1"), [], ["coordinator-1"]), { rows: ownedRows() }));
     try {
         await waitFor(() => view.window.document.querySelector('[data-project="project-1"]') !== null);
         await waitFor(() => !flatIds(view).includes("coordinator-1"));
@@ -1339,6 +1358,9 @@ test("a session pinned on its own stays under Pinned while its project hides it 
         expect(view.window.document.querySelector('[data-group="pinned"] [aria-label="Expand Thread subagents, 1"]')).not.toBeNull();
         expect(flatIds(view)).toEqual(["coordinator-2", "free-1"]);
         expect(view.window.document.querySelector('[data-project="project-1"]')).not.toBeNull();
+        await clickLabel(view, "Collapse Projects");
+        expect(flatIds(view)).toEqual(["coordinator-2", "free-1"]);
+        expect(view.window.document.querySelector('[data-group="pinned"] [data-session="coordinator-1"]')).not.toBeNull();
     } finally {
         for (const id of ["thread-1", "coordinator-1"]) if (isPinned(id)) toggleSessionPin(id);
     }

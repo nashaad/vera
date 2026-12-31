@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 
 import type { CatalogModel } from "./catalog-shape.ts";
 import {
@@ -29,10 +30,11 @@ const PROBE_MAX_TOKENS = 2_048;
 const PROBE_TIMEOUT_MS = 60_000;
 const PROBE_TOOL_NAME = "admission_probe";
 
-const PROBE_IMAGE = Uint8Array.fromBase64(
+const PROBE_IMAGE = Uint8Array.from(Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4"
     + "2mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-);
+    "base64",
+));
 
 export type AdmissionStepStatus =
     | "running"

@@ -15,11 +15,11 @@ import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views
 import { WorkbenchContext } from "../../clients/ui/src/workbench/context.tsx";
 
 const pageServer: ServedPagesAnswer = { ok: true, url: "http://127.0.0.1:8372/", pages: [
-    { extensionId: "art", pageId: "artifacts", label: "Artifacts", path: "/x/art/artifacts", pane: true, place: "library",
+    { extensionId: "art", pageId: "artifacts", label: "Artifacts", path: "/x/art/artifacts", pane: true, place: "library", shipped: true,
         library: { items: "items", delete: "delete", star: "star" } },
-    { extensionId: "wb", pageId: "whiteboard", label: "Whiteboard", path: "/x/wb/whiteboard", pane: true, preferredArea: "center", place: "library",
+    { extensionId: "wb", pageId: "whiteboard", label: "Whiteboard", path: "/x/wb/whiteboard", pane: true, preferredArea: "center", place: "library", shipped: true,
         library: { items: "items", delete: "delete", star: "star", new: { label: "Drawing", query: { new: "1" } } } },
-    { extensionId: "old", pageId: "plain", label: "Plain", path: "/x/old/plain", pane: true, place: "library" },
+    { extensionId: "old", pageId: "plain", label: "Plain", path: "/x/old/plain", pane: true, place: "library", shipped: true },
 ] };
 const kinds = pageKinds(pageServer.pages);
 const none = new Set<string>();
@@ -74,6 +74,7 @@ async function withLibrary(fake: Fake, run: (container: HTMLElement, controller:
         centerTabs: { max: 8, projectMax: 1 },
         loadLayout: async () => undefined,
         saveLayout: () => {},
+        loadPins: async () => ({ sessions: [], projects: [], pages: [] }),
         onEvent: () => () => {},
         readLibraryPreview: async () => '<svg viewBox="0 0 10 10"><rect x="1" y="1" width="4" height="4"/><script>x()</script></svg>',
         readLibraryItems: async (request: LibraryItemsRequest) => {

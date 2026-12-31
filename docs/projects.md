@@ -200,7 +200,7 @@ scripts. Other extensions cannot call these handlers.
 | `for-project` | `{ project_id }` | `{ project: { id, title, folder, files, folders, plan_path } }` or `{ project: null }` |
 | `list-roots` | `{ project_id }` | `{ roots: [{ name, path, kind }] }` |
 | `list-files` | `{ project_id, folder?, cursor?, limit? }` | `{ folder, root, files, total, next_cursor, truncated }` |
-| `owned-sessions` | `{ session_ids, within? }` | `{ owned }` |
+| `owned-sessions` | `{ session_ids, within? }` | `{ owned, coordinators }` |
 
 `list` orders by `updated_at` descending, then `id` descending. The cursor is
 `{ updated_at, id }` and means "after this project". `query` is a
@@ -251,9 +251,10 @@ this from a pre-turn hook as the turn starts.
 `owned-sessions` tells the desktop which of up to 100 session ids a project
 lists, so the sessions list can leave them out. `owned` holds those of
 `session_ids` that are a project's thread or its first coordinator, in request
-order and without repeats. A later coordinator is not listed. `within`, from 1
-to 1000, keeps only sessions of the `within` most recently updated projects.
-More than 100 ids, a non-string id or an invalid `within` is refused with 400.
+order and without repeats. A later coordinator is not in `owned`. `within`,
+from 1 to 1000, keeps only sessions of the `within` most recently updated
+projects in `owned`. `coordinators` holds those of `session_ids` that are any
+coordinator of any project, whatever `within` says. More than 100 ids, a non-string id or an invalid `within` is refused with 400.
 
 `for-session` is how a session finds its folders. A coordinator's `plan_path` is
 the project's `plan.md`. A thread's is its own
@@ -557,8 +558,10 @@ skipped and the project stays due for a later pass.
 
 ## Desktop
 
-Unless `vera.projects` is disabled, the Sessions sidebar shows a Projects group above its session groups. It loads
-the first 50 projects, with their session IDs and roles, and `Show more` adds
+Unless `vera.projects` is disabled, the window loads the first 50 projects,
+with their session IDs and roles, and the Sessions sidebar shows them as a
+Projects group above its session groups. Hiding the sidebar keeps the loaded
+list and an open project view. `Show more` adds
 50 at a time up to the 200 project cap. Projects past the 200 most recently
 updated are not listed; the group then ends with `Showing the 200 most recently
 updated of N projects`, where N is the total number of projects. The line is
@@ -568,9 +571,13 @@ subagents, appear under the project and not in the sessions list, as long as
 the project's row is drawn: while the Projects group is open (a project past
 the loaded pages is reached with `Show more`, up to the 200 project cap) or
 while the project is pinned. With the group closed, an unpinned project's
-sessions appear in the sessions list. Sessions of a project past the 200 cap
-appear there too, and so does a project's second or later coordinator, which
-has no row of its own. A session pinned on its own stays under Pinned with its
+threads appear in the sessions list, as do the threads of projects past the 200
+cap. A coordinator, with its subagents, does not appear in the sessions list,
+whether the group is open or closed. A project's second or later coordinator
+has no row of its own in the sidebar. The desktop asks about the first 1000
+rows of the sessions list, so a coordinator below them, of a project outside
+the loaded pages, is listed. Until the project list has loaded, coordinators
+are listed as sessions. A session pinned on its own stays under Pinned with its
 subagents and also shows under its project; only the sessions list leaves it
 out. A pinned project sits under Pinned
 before the pinned sessions and leaves the Projects group. A pinned project
@@ -587,9 +594,10 @@ failed reload keeps them. A reload requested during another runs once after
 it. Collapsing the Projects group drops it to the first 50 projects; the
 pinned rows stay, and a reload cancelled by the collapse runs when the group
 opens again. The
-most recently updated project starts expanded. An expanded project shows up to
-25 thread rows, and `Show more` adds 25. Project pins persist; expansion and
-the thread page size last for the window run.
+first time, the most recently updated project starts expanded. An expanded
+project shows up to 25 thread rows, and `Show more` adds 25. Project pins,
+expanded projects and whether the Projects group is closed persist; the thread
+page size lasts for the window run.
 
 A project row shows the project icon at the left edge, then the title, status,
 time, an expand caret and a Pin or Unpin button. The time sits in the same
@@ -668,18 +676,24 @@ project's Threads panel in the right pane. Opening that coordinator from the
 session list, search, recents or a restored tab does the same. The center holds
 only that coordinator's chat: a coordinator chat already open in the right pane
 moves to the center, other center tabs close, and any other pane opened for the
-project goes to the right pane. Opening one of the project's threads from those
+project goes to the right pane. If you close the right pane on the project's
+page, it stays closed as the project updates, and the coordinator starting a new
+thread opens it again. Opening one of the project's threads from those
 places opens the project with that thread selected beside the coordinator.
 Opening a project closes the right pane's Chat tabs for other projects'
 sessions, including tabs restored at startup; chats that belong to no project,
 such as Help, stay. Opening a session that belongs to no project leaves the
 project: the chat takes the center under the normal tab limit and the fixed
-project tabs go away.
+project tabs go away. Hiding the sidebar does not leave the project: the
+project view, its fixed tabs and its center limit stay.
 Return to the project from the sidebar. A project with no coordinator opens
 nothing.
 
-The right pane has two fixed tabs, Threads with the project's thread count
-and Context, before the usual `+` launcher. Threads groups the project's
+The right pane has two fixed tabs, Threads, with a list icon, the project's
+thread count in a badge and the accent fill on the open Threads badge, and
+Context, with a layers icon, before the usual `+` launcher. While a project view
+is open, the main header shows the project's icon in a rounded tile and its
+name in place of the page title. Threads groups the project's
 thread sessions as Working, Waiting on you, Ready for review and Idle, and a
 group with no rows is left out. Each row shows a state icon, title,
 one-line summary, age and an unread dot; a resolved thread also shows a small

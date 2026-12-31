@@ -165,9 +165,12 @@ async function flush(ms: number): Promise<void> {
 test("@core a project session frame through the bridge reloads the project list once", async () => {
     const mounted = await mountProjectSync();
     try {
+        // The window-level project list loads once when the sync mounts; frames count from there.
+        await flush(0);
+        const baseline = mounted.lists();
         await act(async () => mounted.emit(frame(JSON.stringify({ type: "session_title", title: "Crow chart" }))));
         await flush(80);
-        expect(mounted.lists()).toBe(0);
+        expect(mounted.lists()).toBe(baseline);
         expect(eventThreadTitles().size).toBe(0);
 
         await act(async () => mounted.emit(frame(JSON.stringify({
@@ -177,7 +180,7 @@ test("@core a project session frame through the bridge reloads the project list 
             title: "Crow fix",
         }))));
         await flush(80);
-        expect(mounted.lists()).toBe(1);
+        expect(mounted.lists()).toBe(baseline + 1);
         expect(eventThreadTitles().get("thread-1")).toBe("Crow fix");
 
         await act(async () => mounted.emit(frame(JSON.stringify({
@@ -187,7 +190,7 @@ test("@core a project session frame through the bridge reloads the project list 
             title: "Gate fix",
         }))));
         await flush(80);
-        expect(mounted.lists()).toBe(2);
+        expect(mounted.lists()).toBe(baseline + 2);
     } finally {
         await mounted.close();
     }
@@ -209,6 +212,8 @@ test("@core a project_changed frame reaches the project's readers and reloads ti
     const stop = subscribeProjectChanged("project-1", () => seen.push("project-1"));
     const mounted = await mountProjectSync();
     try {
+        await flush(0);
+        const baseline = mounted.lists();
         await act(async () => mounted.emit(frame(JSON.stringify({
             type: "project_changed",
             project_id: "project-1",
@@ -216,7 +221,7 @@ test("@core a project_changed frame reaches the project's readers and reloads ti
         }))));
         await flush(80);
         expect(seen).toEqual(["project-1"]);
-        expect(mounted.lists()).toBe(0);
+        expect(mounted.lists()).toBe(baseline);
 
         await act(async () => mounted.emit(frame(JSON.stringify({
             type: "project_changed",
@@ -225,7 +230,7 @@ test("@core a project_changed frame reaches the project's readers and reloads ti
         }))));
         await flush(80);
         expect(seen).toEqual(["project-1", "project-1"]);
-        expect(mounted.lists()).toBe(1);
+        expect(mounted.lists()).toBe(baseline + 1);
     } finally {
         stop();
         await mounted.close();

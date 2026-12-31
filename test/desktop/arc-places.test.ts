@@ -52,7 +52,7 @@ function activeCenter(state: WorkbenchState) {
 
 // Opens a right-pane tab that holds the route, as a page there would.
 function openRightWith(state: WorkbenchState, route: Route): WorkbenchState {
-    const opened = reduceWorkbench(state, { type: "layout", action: { type: "openTab", area: "rightPane", container: ROUTE_PANE_KIND } }, registry);
+    const opened = reduceWorkbench(state, { type: "layout", action: { type: "openTab", area: "rightPane", container: ROUTE_PANE_KIND, automatic: true } }, registry);
     const pane = opened.layout.panes.rightPane;
     const tabs = pane.tabs.map((tab): PaneTab => ({ ...tab, route: route as PaneTab["route"] }));
     return { ...opened, layout: { ...opened.layout, panes: { ...opened.layout.panes, rightPane: { ...pane, tabs } } } };
@@ -73,13 +73,12 @@ test("an Arc list page from an Arc list tab takes that tab in place and adds a r
     expect(next.router.history.length).toBe(first.router.history.length + 1);
 });
 
-test("an Arc list page already shown in a window tab activates that tab", () => {
+test("the center keeps one Arc list tab, and another list takes it in place", () => {
     let state = navigate(start(), arcTasks);
-    const tasksTab = state.layout.panes.center.active;
     state = navigate(state, arcHome);
-    expect(centerIds(state)).toHaveLength(3);
+    expect(centerIds(state)).toHaveLength(2);
     const next = visit(state, arcTasks);
-    expect(next.layout.panes.center.active).toBe(tasksTab);
+    expect(next.layout.panes.center.active).toBe(state.layout.panes.center.active);
     expect(centerIds(next)).toEqual(centerIds(state));
     expect(currentRoute(next.router)).toEqual(arcTasks);
 });
@@ -131,12 +130,57 @@ test("the sidebar entry from another tab activates the Arc list tab used most re
     expect(centerIds(next)).toEqual(centerIds(state));
 });
 
+test("@core the sidebar entry under the Library returns to the Arc view that was shown", () => {
+    const onTasks = navigate(start(), arcTasks);
+    const library = navigate(onTasks, { kind: "library" });
+    const next = visit(library);
+    expect(currentRoute(next.router)).toEqual(arcTasks);
+    expect(activeCenter(next)?.route).toEqual(arcTasks);
+    expect(centerIds(next)).toEqual(centerIds(onTasks));
+});
+
 test("the sidebar entry with no Arc list tab opens Arc home as a navigation", () => {
     const state = navigate(start(), chat("crow"));
     const next = visit(state);
     expect(currentRoute(next.router)).toEqual(arcHome);
     expect(activeCenter(next)?.route).toEqual(arcHome);
     expect(centerIds(next)).toHaveLength(centerIds(state).length + 1);
+});
+
+test("@core the sidebar entry from another page returns to the open task", () => {
+    let state = navigate(navigate(start(), arcTasks), task("mbp-1"));
+    const taskTab = state.layout.panes.center.active;
+    state = navigate(state, { kind: "work" });
+    const next = visit(state);
+    expect(next.layout.panes.center.active).toBe(taskTab);
+    expect(currentRoute(next.router)).toEqual(task("mbp-1"));
+    expect(centerIds(next)).toEqual(centerIds(state));
+});
+
+test("the sidebar entry from another page returns to an Arc list shown after the task", () => {
+    let state = navigate(navigate(start(), arcTasks), task("mbp-1"));
+    state = navigate(navigate(state, arcTasks), { kind: "work" });
+    expect(currentRoute(visit(state).router)).toEqual(arcTasks);
+});
+
+test("the sidebar entry on an open task goes to the Arc list used last", () => {
+    const onTasks = navigate(start(), arcTasks);
+    const state = navigate(onTasks, task("mbp-1"));
+    const next = visit(state);
+    expect(next.layout.panes.center.active).toBe(onTasks.layout.panes.center.active);
+    expect(currentRoute(next.router)).toEqual(arcTasks);
+});
+
+test("the sidebar entry on an open task with no Arc list opens Arc home", () => {
+    const state = navigate(start(), task("mbp-1"));
+    expect(currentRoute(visit(state).router)).toEqual(arcHome);
+});
+
+test("the sidebar entry under the Library returns to the open task", () => {
+    const onTask = navigate(navigate(start(), arcTasks), task("mbp-1"));
+    const next = visit(navigate(onTask, { kind: "library" }));
+    expect(currentRoute(next.router)).toEqual(task("mbp-1"));
+    expect(next.layout.panes.center.active).toBe(onTask.layout.panes.center.active);
 });
 
 test("Back after two in-place switches walks the routes in the same tab", () => {

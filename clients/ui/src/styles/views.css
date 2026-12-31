@@ -287,13 +287,13 @@
 .group-title[data-kind="projects"] {
     padding-left: 0;
     color: var(--vera-text);
+    font-size: calc(var(--vera-font-size) * 12 / 13);
     font-weight: 600;
 }
 
 :where([data-theme="misanthropic"]) .group-title[data-kind="pinned"],
 :where([data-theme="misanthropic"]) .group-title[data-kind="projects"] {
     color: var(--vera-text-dim);
-    font-size: calc(var(--vera-font-size) * 12 / 13);
 }
 
 /* The caret's slot is always there so the title never shifts; it only draws on hover or while shut. */
@@ -383,16 +383,15 @@ button.group-title:hover {
     cursor: pointer;
     gap: calc(var(--vera-space) * 2);
     align-items: center;
-    height: calc(var(--vera-row-height) - var(--vera-space) / 2);
+    height: calc(var(--vera-row-height) + var(--vera-space) * 0.25);
     padding: 0;
     color: var(--vera-text-muted);
-    font-size: var(--vera-font-size);
+    font-size: calc(var(--vera-font-size) * 14 / 13);
     border-radius: var(--vera-radius);
 }
 
 :where([data-theme="misanthropic"]) .session-row {
     color: var(--vera-text);
-    font-size: calc(var(--vera-font-size) * 14 / 13);
 }
 
 .session-tag-slot {
@@ -455,9 +454,8 @@ svg[data-session-icon="glyph"] {
 .session-group[data-kind="flat"] .session-line {
     padding-left: calc(var(--vera-space) * 2);
 }
-.session-line-spacer { flex: 1 1 auto; }
-
-[data-theme="misanthropic"] .session-line-spacer {
+.session-line-spacer {
+    flex: 1 1 auto;
     min-width: var(--vera-space);
 }
 
@@ -627,6 +625,40 @@ svg[data-session-icon="glyph"] {
     color: var(--vera-text-disabled);
     font-size: var(--vera-font-size-label);
     margin-right: calc(var(--vera-space) * 2);
+}
+
+.session-shortcut {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    min-width: calc(var(--vera-space) * 8.5);
+    padding: calc(var(--vera-space) * 0.5) calc(var(--vera-space) * 1.5);
+    color: var(--vera-text);
+    font-family: inherit;
+    font-size: calc(var(--vera-font-size) * 11 / 13);
+    font-weight: 500;
+    line-height: 1.3;
+    background: color-mix(in srgb, var(--vera-text) 16%, transparent);
+    border-radius: var(--vera-radius-xl);
+    pointer-events: none;
+}
+
+html[data-mod-held="true"] .session-line[data-shortcut-slot] .session-shortcut {
+    display: inline-flex;
+}
+
+html[data-mod-held="true"] .session-line[data-shortcut-slot] .session-time,
+html[data-mod-held="true"] .session-line[data-shortcut-slot] .session-spinner,
+html[data-mod-held="true"] .session-line[data-shortcut-slot] .session-dot,
+html[data-mod-held="true"] .session-line[data-shortcut-slot] .session-more-slot,
+html[data-mod-held="true"] .session-line[data-shortcut-slot] .session-fold,
+html[data-mod-held="true"] .session-line[data-shortcut-slot] .project-fold-slot,
+html[data-mod-held="true"] .session-line[data-shortcut-slot] .session-pin {
+    visibility: hidden;
 }
 
 .session-item {

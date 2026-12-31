@@ -1,54 +1,68 @@
 ---
 name: create-skill
 description: "Create a reusable skill for a recurring job, with the user's review before saving."
-disable-model-invocation: true
 ---
 
 # Create a skill
 
-Help the user turn a recurring job into a reusable skill. Read
-`references/format.md` first. Use the tools available in this session; this
-skill grants no additional access.
+Read `references/format.md` before choosing a name or checking a path.
+Use only the tools and permissions already available in this session.
 
 ## Draft
 
-1. Identify the job, expected result, and boundaries from the request and
-   conversation. Ask only about missing choices that change the result or
-   access. Choose routine details, including a short name, and show them.
-2. Propose the repo's `.vera/skills/<name>/` unless the user wants reuse
-   across repos, in which case use the active Vera home's `skills/<name>/`.
-   If there is no repo folder or the active home cannot be determined, ask
-   for the destination rather than guessing. Show the resolved destination.
-3. Check existing skill names, including disabled skills, and inspect the
-   destination for existing files and symlinks. Use an available skill catalog
-   or ask the user to check `/plugins` and its warnings. Consider all sources
-   and precedence in the reference. If the check is incomplete, say what could
-   not be checked and ask the user to resolve it before saving. Never overwrite
-   files or shadow, or be shadowed by, an existing skill without identifying
-   the conflict and getting explicit approval.
+1. Name the skill for the main job. For a request like “an X skill with
+   conditional Y guidance”, keep X as the skill. Put the Y guidance in
+   `references/y.md` and state in `SKILL.md` when to read it. The main
+   instructions must still work when Y does not apply. Ask only about
+   missing choices that change the result or access.
+2. In a repo, default to `.vera/skills/<name>/` even if the directory does
+   not exist yet. For reuse across repos, propose `skills/<name>/` in the
+   active Vera home. With no repo folder, or when the active home is
+   unknown, ask for a destination. Show the resolved path.
+3. Check the name against the session's skill catalog. Inspect only the
+   proposed destination for existing files and symlinks. Do not search the
+   filesystem for other skill directories. The catalog leaves out disabled
+   skills and can be shortened, so unless a full listing is available, say so
+   and ask the user to check `/plugins` and its warnings before saving.
+   Never overwrite files, or shadow or be shadowed by a skill, without
+   identifying the conflict and getting explicit approval.
 4. Draft a name, description of when to use the skill, focused instructions,
    and only the reference files or scripts the job needs. For each script,
    explain what it runs, what it reads or changes, and any network or install
    steps. Do not hide network or install steps.
-5. Show the complete contents of `SKILL.md` and every proposed reference and
-   script as visible text in the chat, with each destination path and a small,
-   safe trial. Do not ask for approval until the complete files are visible.
-   Approval covers only those displayed files, destinations, and any explicitly
-   identified overwrite or shadowing. A trial needs separate approval.
-6. Call `ask_user` in the same response after the visible draft, offering save,
-   revise, or cancel. If `ask_user` is unavailable, ask in text and tell the
-   user to reply `/create-skill save` to approve the displayed files, or
-   `/create-skill <changes>` to revise. An ordinary yes in a later turn does
-   not renew this skill's authority. Cancel saves nothing.
+
+## Show the draft in chat
+
+Write a normal chat message with each destination path followed by a fenced
+code block containing the entire file. Include the frontmatter, instructions,
+every reference and any scripts. When a file contains its own code fence,
+wrap it in a longer one. Describe a small safe trial.
+
+## Ask to save
+
+Check that the chat already contains a complete code block for each path.
+If any are missing, show the full draft first. A summary or a promise to
+show the draft cannot be approved.
+
+End the message with this line and stop:
+
+Reply `/create-skill save` to save these files, or say what to change.
+
+Do not call `ask_user` or list numbered choices for this step. Only
+`/create-skill save` approves the draft. If the reply is a plain “save” or
+“yes”, repeat that line and write nothing. Show each revised draft in full.
+If the user cancels, stop without saving or asking again.
 
 ## Save and check
 
-`/create-skill save` approves the latest complete displayed draft and its
-identified conflicts in this conversation. If the draft or destination is
-missing, show it before proceeding. Recheck names, conflicts, and destination
-immediately before saving. If anything changed, show the new conflict and obtain
-approval before writing. Save only the approved files with ordinary file tools;
-preserve unrelated files. Show changes for approval before saving them.
+`/create-skill save` approves only the latest full draft displayed
+in chat and its identified conflicts. A trial needs separate approval.
+If the draft or destination is missing, show it and ask again.
+Recheck names, conflicts, and destination
+immediately before saving. If anything changed, show the new conflict and ask
+for `/create-skill save` again before writing. Save only the approved files with
+ordinary file tools; preserve unrelated files. Later changes need the same
+approval before they are saved.
 
 Check that the saved skill loads in the intended repo using an available
 catalog view, including its source and any warnings. If that view is not

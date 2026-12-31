@@ -774,6 +774,14 @@ test("@core a body edit creates one note without replacing the editor", async ()
     expect(desktop.visits.at(-1)?.query).toEqual({ note: "n4" });
 });
 
+test("@core a new note tells the desktop where it is until its first save names it", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    await desktop.openHandler!({ new: "1" }, { history: false });
+    expect(desktop.visits.at(-1)?.query).toEqual({ new: "1" });
+    root.querySelector("iframe")!.dispatchEvent(new window.CustomEvent("notes-edit", { detail: "Body" }));
+    await waitFor(() => desktop.visits.at(-1)?.query.note === "n4");
+});
+
 test("@core Close Tab from the desktop closes the active note tab and passes on a lone empty tab", async () => {
     await waitFor(() => row("Harbor log") !== undefined);
     const closeHidden = () => [...document.querySelectorAll<HTMLButtonElement>(".notes-tab-close")].map(button => button.hidden);

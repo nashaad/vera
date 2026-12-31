@@ -51,6 +51,10 @@ export function veraRuntimeDirectoryIn(veraHome: string): string {
     return join(veraHome, "runtime");
 }
 
+export function veraSessionDirectoryIn(veraHome: string): string {
+    return join(veraRuntimeDirectoryIn(veraHome), "sessions");
+}
+
 export function veraArcDatabasePathIn(veraHome: string): string {
     return join(veraRuntimeDirectoryIn(veraHome), "arc.db");
 }
@@ -112,6 +116,10 @@ export const PLUGIN_REGISTRY_FILENAME = "plugins.json";
 export function extensionDataDirectoryIn(veraHome: string, id: string): string {
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id)) throw new Error(`Invalid extension id: ${id}`);
     return join(veraHome, EXTENSION_DATA_DIRECTORY, id);
+}
+
+export function desktopPinsPathIn(veraHome: string): string {
+    return join(veraMachineDirectoryIn(veraHome), "desktop", "pins.json");
 }
 
 export function pluginsDirectoryIn(veraHome: string): string {

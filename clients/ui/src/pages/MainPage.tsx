@@ -12,6 +12,7 @@ import { useRouter } from "./router.tsx";
 import { CoveragePage } from "./CoveragePage.tsx";
 import { LibraryPage } from "./LibraryPage.tsx";
 import { PluginsPage } from "./PluginsPage.tsx";
+import { PluginDetailPage } from "./PluginDetailPage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { ExtensionPage } from "./ExtensionPage.tsx";
 import { HomePage } from "./HomePage.tsx";
@@ -69,9 +70,11 @@ function OtherPage({ route, renderContent, standaloneTask, visible, tabId }: { r
         case "devices":
             return <DevicesPage />;
         case "customize":
-            return <PluginsPage />;
+            return <PluginsPage visible={visible} />;
         case "library":
             return <LibraryPage />;
+        case "plugin":
+            return <PluginDetailPage id={route.id} visible={visible} />;
         case "settings":
             return <SettingsPage visible={visible} />;
         case "tour":
@@ -124,7 +127,7 @@ function DesktopArc({ route, standaloneTask, tabId }: { route: Route; standalone
     return <CatalogNavigation.Provider value={navigate}><TaskScopeContext.Provider value={(scope) => navigate({ kind: "arcTasks", scope })}>
         {viewing && standaloneTask ? <SteadyTask taskId={route.taskId}>{(taskId) => <ArcShellPage route={{ kind: "arcTask", taskId }} onOpenTask={open} onOpenTasks={list} visit={visit} />}</SteadyTask> : <>
         <div style={{ display: "contents" }} inert={viewing || undefined} aria-hidden={viewing || undefined}>
-            <ArcShellPage taskListRevision={revision} route={previous.current} onOpenTasks={list} onOpenTask={open} {...(tabId === undefined ? { taskPreview } : {})} visit={visit} />
+            <ArcShellPage taskListRevision={revision} route={previous.current} onOpenTasks={list} onOpenTask={open} {...(tabId === undefined ? { taskPreview } : {})} fullPage={tabId === undefined} visit={visit} />
         </div>
         {viewing && <ArcRecordSheet title="Task" close={() => canBack ? commands.execute(NAVIGATION_COMMANDS.back) : list()}>
             <ArcShellPage route={route} onOpenTask={open} onOpenTasks={list} visit={visit} />

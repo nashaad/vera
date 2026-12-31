@@ -32,6 +32,10 @@ export interface SandboxPolicyInput {
     readonly otherCheckouts: readonly string[];
     /** The shared git directory of a linked worktree; absent in a main checkout. */
     readonly sharedGitDir?: string;
+    /** Folders the user added to the session, writable like the workspace. */
+    readonly addedFolders?: readonly string[];
+    /** The shared git directories of the added folders that are linked worktrees. */
+    readonly addedSharedGitDirs?: readonly string[];
     /**
      * The folder Vera reads the repo's `.vera` settings from. It is the
      * session's working folder, which is also the command's workspace; the
@@ -88,27 +92,30 @@ export function compileSandboxPolicy(input: SandboxPolicyInput): SandboxPolicy {
         ? undefined
         : resolve(input.scratchDir);
     const temp = resolve(input.tempDir ?? tmpdir());
-    const allowWrite = new Set<string>([workspace, temp]);
+    const addedFolders = (input.addedFolders ?? []).map((folder) => resolve(folder));
+    const sharedGitDirs = [
+        ...(input.sharedGitDir === undefined ? [] : [input.sharedGitDir]),
+        ...(input.addedSharedGitDirs ?? []),
+    ].map((directory) => resolve(directory));
+    const allowWrite = new Set<string>([workspace, ...addedFolders, temp]);
     if (scratch !== undefined) allowWrite.add(scratch);
     const denyRead = new Set<string>();
     const denyWrite = new Set<string>();
 
     // A linked worktree keeps its index, objects and refs in the repository's
     // shared git directory, so git must be able to write there.
-    if (input.sharedGitDir !== undefined) {
-        allowWrite.add(resolve(input.sharedGitDir));
-    }
+    for (const directory of sharedGitDirs) allowWrite.add(directory);
 
     // srt anchors its own protected set at the folder its process runs in,
     // which is not the command's folder: the host runs from the Vera home.
     // Compile the same names at the folders that are writable here, or a
     // command can write the hooks and startup files srt means to deny.
-    // The first anchor holds the checkout, so its git directory is `.git`
-    // beneath it; the second is a git directory itself.
-    const anchors = [{ root: workspace, git: ".git" }];
-    if (input.sharedGitDir !== undefined) {
-        anchors.push({ root: resolve(input.sharedGitDir), git: "" });
-    }
+    // A folder anchor holds a checkout, so its git directory is `.git`
+    // beneath it; a shared anchor is a git directory itself.
+    const anchors = [
+        ...[workspace, ...addedFolders].map((root) => ({ root, git: ".git" })),
+        ...sharedGitDirs.map((root) => ({ root, git: "" })),
+    ];
     for (const anchor of anchors) {
         addProtected(denyWrite, anchor.root, join(anchor.git, "hooks"), true, input.platform);
         addProtected(denyWrite, anchor.root, join(anchor.git, "config"), false, input.platform);
@@ -135,6 +142,7 @@ export function compileSandboxPolicy(input: SandboxPolicyInput): SandboxPolicy {
         );
     };
     protectRepo(resolve(input.repoRoot ?? workspace));
+    for (const folder of addedFolders) protectRepo(folder);
 
     for (const scanned of input.scannedWriteDenies ?? []) {
         denyWrite.add(resolve(scanned));
@@ -164,6 +172,7 @@ export function compileSandboxPolicy(input: SandboxPolicyInput): SandboxPolicy {
         // Linux denying it also covers its git directory, which a linked
         // worktree must write.
         if (isUnder(workspace, [checkout])) continue;
+        if (isUnder(checkout, addedFolders)) continue;
         // A worktree nested in the workspace is part of it. Linux denies it
         // whole, as before; on macOS only its own repo settings are denied,
         // and the rest stays writable for tests and commits there.

@@ -303,6 +303,7 @@ export class ExtensionStore {
                 ...(entry.included && entry.filePreviews !== undefined ? { filePreviews: entry.filePreviews } : {}),
                 included: entry.included,
                 enabled: !this.off(entry, disabled),
+                ...(entry.plugin === undefined ? {} : { plugin: entry.plugin }),
             };
         });
     }
