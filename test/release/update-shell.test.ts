@@ -15,7 +15,6 @@ import {
     shellLabel,
     shellRoutes,
     shellTarball,
-    signedRoute,
     writeShellApp,
     withDesktopUpdate,
     type DesktopUpdateRun,
@@ -230,7 +229,7 @@ test("the shell archive is requested only for the release being installed", asyn
         await jsonRun(setup, feed, { fetch: ((input: string | URL | Request) => {
             const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
             calls.push(url);
-            const route = feed[url] ?? signedRoute(feed, url);
+            const route = feed[url];
             return Promise.resolve(route === undefined
                 ? new Response("not found", { status: 404 })
                 : new Response(route.body ?? "", { status: route.status ?? 200 }));

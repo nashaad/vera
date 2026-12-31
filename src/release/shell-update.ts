@@ -17,9 +17,15 @@ import { processIsAlive } from "../host/process-identity.ts";
 import { readDesktopPackageHolds } from "./desktop-package-references.ts";
 import { desktopInstallRecordPath, desktopShellDownloadsDirectory } from "./layout.ts";
 import { tarMemberText } from "./desktop-packages.ts";
-import { downloadAsset, type DownloadOptions } from "./download.ts";
+import {
+    DownloadStatusError,
+    downloadToFile,
+    fetchText,
+    releaseAssetBase,
+    verifyChecksum,
+    type DownloadOptions,
+} from "./download.ts";
 import { exitAt } from "./exit-at.ts";
-import type { SignedSums } from "./signed-sums.ts";
 import { swapPaths } from "./swap-paths.ts";
 
 export const SHELL_BUNDLE_ID = "dev.vera.desktop";
@@ -151,7 +157,6 @@ export type ShellPlan =
 export interface ShellPrepareOptions extends DownloadOptions {
     readonly prefix: string;
     readonly tag: string;
-    readonly signedSums: SignedSums;
     readonly version: string;
     readonly platform: string;
     readonly arch: string;
@@ -177,19 +182,28 @@ export async function prepareShell(options: ShellPrepareOptions): Promise<ShellP
     };
     if (existsSync(tarball)) return plan;
     const asset = shellAssetName(options.platform, options.arch);
-    const sum = (await options.signedSums()).get(asset);
-    if (sum === undefined) {
-        return {
-            kind: "held",
-            message: `Vera ${options.version} needs a newer desktop app, and the release does not include one yet.`
-                + " It turns on once the app is released; run 'vera update' again then.",
-        };
+    const url = `${releaseAssetBase(options, options.tag)}/${asset}`;
+    let checksumText: string;
+    try {
+        checksumText = await fetchText(`${url}.sha256`, options);
+    } catch (error) {
+        if (error instanceof DownloadStatusError && error.status === 404) {
+            return {
+                kind: "held",
+                message: `Vera ${options.version} needs a newer desktop app, and the release does not include one yet.`
+                    + " It turns on once the app is released; run 'vera update' again then.",
+            };
+        }
+        throw error;
     }
     const directory = dirname(tarball);
     mkdirSync(directory, { recursive: true, mode: 0o755 });
     const partial = join(directory, `.${asset}.${process.pid}.part`);
+    const checksumFile = `${partial}.sha256`;
     try {
-        await downloadAsset(asset, sum, partial, options);
+        writeFileSync(checksumFile, checksumText);
+        await downloadToFile(url, partial, options);
+        await verifyChecksum(partial, checksumFile, asset);
         const problem = await archiveProblem(partial, options.requiredApi);
         if (problem !== undefined) {
             return { kind: "held", message: `${asset} ${problem}. Nothing was changed.` };
@@ -197,6 +211,7 @@ export async function prepareShell(options: ShellPrepareOptions): Promise<ShellP
         renameSync(partial, tarball);
     } finally {
         rmSync(partial, { force: true });
+        rmSync(checksumFile, { force: true });
     }
     return plan;
 }

@@ -8,6 +8,7 @@ import {
     renameSync,
     rmSync,
     statSync,
+    writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -15,7 +16,14 @@ import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 import { flushFilesystems, recoverCurrentJunction } from "./activate.ts";
 import { desktopInstallRecorded } from "./desktop-packages.ts";
 import { readyDesktopPackage, type DesktopUpdateOutcome } from "./desktop-update.ts";
-import { downloadAsset, fetchWithTimeout, type DownloadOptions } from "./download.ts";
+import {
+    downloadToFile,
+    fetchText,
+    fetchWithTimeout,
+    releaseAssetBase,
+    verifyChecksum,
+    type DownloadOptions,
+} from "./download.ts";
 import {
     currentReleaseBuildId,
     releaseDirectory,
@@ -40,7 +48,6 @@ import {
     type ShellPlan,
     type StagedShell,
 } from "./shell-update.ts";
-import { signedSumsFor, type SignedSums } from "./signed-sums.ts";
 import { readStampedRelease } from "./stamp.ts";
 import { stagedReleaseBuild } from "./staged-release.ts";
 import { sweepStaleStaging } from "./staging-sweep.ts";
@@ -271,14 +278,12 @@ async function stageAndSwitch(
 ): Promise<UpdateReport> {
     sweepStaleStaging(prefix);
     sweepShellLeftovers(prefix);
-    const signedSums = signedSumsFor({ ...options, tag: target.tag, version: target.version });
     let createdReleaseRoot: string | undefined;
     const verify = options.verify ?? verifyPackedRelease;
     const prepared = await prepareRelease({
         ...options,
         prefix,
         target,
-        signedSums,
         notes: releases.notes,
         notesTruncated: releases.truncated,
         verify,
@@ -297,7 +302,6 @@ async function stageAndSwitch(
                 ...options,
                 prefix,
                 tag: target.tag,
-                signedSums,
                 platform,
                 arch: options.arch ?? process.arch,
                 hostBuildId: buildId,
@@ -310,7 +314,6 @@ async function stageAndSwitch(
                     ...options,
                     prefix,
                     tag: target.tag,
-                    signedSums,
                     version: target.version,
                     platform,
                     arch: options.arch ?? process.arch,
@@ -652,7 +655,6 @@ interface StagedRelease {
 interface ReleaseDownloadOptions extends UpdateOptions {
     readonly prefix: string;
     readonly target: ResolvedRelease;
-    readonly signedSums: SignedSums;
 }
 
 interface PrepareOptions extends ReleaseDownloadOptions {
@@ -695,8 +697,9 @@ async function downloadAndUnpack(options: ReleaseDownloadOptions): Promise<Stage
         return { releaseRoot, manifest: readStampedRelease(releaseRoot), created: false };
     }
     const asset = `vera-${platform}-${arch}.tar.gz`;
-    const sum = (await options.signedSums()).get(asset);
-    if (sum === undefined) throw new Error(`Vera ${target.version} has no signed ${asset}.`);
+    const base = releaseAssetBase(options, target.tag);
+    const tarballUrl = `${base}/${asset}`;
+    const checksumUrl = `${tarballUrl}.sha256`;
 
     const releases = releasesDirectory(prefix);
     mkdirSync(releases, { recursive: true, mode: 0o755 });
@@ -706,7 +709,10 @@ async function downloadAndUnpack(options: ReleaseDownloadOptions): Promise<Stage
     let createdReleaseRoot: string | undefined;
     try {
         const tarball = join(staging, asset);
-        await downloadAsset(asset, sum, tarball, { ...options, tag: target.tag });
+        const checksumFile = `${tarball}.sha256`;
+        await downloadToFile(tarballUrl, tarball, options);
+        writeFileSync(checksumFile, await fetchText(checksumUrl, options));
+        await verifyChecksum(tarball, checksumFile, asset);
 
         const extractRoot = join(staging, "x");
         mkdirSync(extractRoot);

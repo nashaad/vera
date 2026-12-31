@@ -25,8 +25,6 @@
     "dev:desktop": "bun run scripts/dev-desktop.ts",
     "catalog:build": "bun run catalog/build.ts",
     "desktop:build": "bun run clients/desktop/build.ts",
-    "release:keys": "bun run scripts/release-keys.ts",
-    "release:sign": "bun run scripts/sign-release.ts",
     "desktop:release": "bun run scripts/build-desktop-release.ts",
     "desktop:tour": "bun run desktop:build && node clients/desktop/tour/tour.mjs",
     "desktop:bench": "bun run desktop:build && node clients/desktop/bench/stream.mjs",

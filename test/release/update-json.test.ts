@@ -15,11 +15,9 @@ import {
     desktopTarball,
     fakeFetch,
     releaseJson,
-    signedRoute,
     streamedBody,
     withDesktopUpdate,
 } from "./update-fixtures.ts";
-import { TEST_KEYS } from "./signing-fixtures.ts";
 import { finalLine, jsonRun } from "./update-json-support.ts";
 
 test("@core a check prints one JSON object and exits 0 for each state", async () => {
@@ -118,15 +116,16 @@ test("download progress adds up across files and carries the declared total", as
                 if (path === "/api") return new Response(releaseJson({ version: NEW_VERSION }));
                 const file = path.split("/").pop()!;
                 if (file === "vera-darwin-arm64.tar.gz") return new Response(hostBytes);
-                const signed = signedRoute(setup.feed(), assetUrl(NEW_VERSION).replace("vera-darwin-arm64.tar.gz", file));
-                if (signed !== undefined) return new Response(signed.body);
+                if (file === "vera-darwin-arm64.tar.gz.sha256") {
+                    return new Response(setup.feed()[`${assetUrl(NEW_VERSION)}.sha256`]!.body as string);
+                }
                 return new Response("not found", { status: 404 });
             },
         });
         try {
             const run = await jsonRun(setup, {}, {
                 fetch: undefined,
-                releasesApi: `http://localhost:${server.port}/api`, releaseKeys: TEST_KEYS,
+                releasesApi: `http://localhost:${server.port}/api`,
                 downloadBase: `http://localhost:${server.port}/mirror`,
                 downloadOnly: true,
                 running: { root: setup.oldRoot, prefix: setup.prefix, version: "0.1.0-alpha.1", buildId: "vera-old" },

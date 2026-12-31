@@ -15,8 +15,6 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { writeSignedList, writeTestInstaller } from "./signing-fixtures.ts";
-
 const installer = resolve(import.meta.dir, "..", "..", "scripts", "install.sh");
 
 // Each case builds its own release feed and runs the installer.
@@ -119,10 +117,6 @@ class Scenario {
     readonly arch: "arm64" | "x64";
     readonly os: "darwin" | "linux";
     readonly hostTarball: string;
-    // The installer copy that trusts only the test key.
-    readonly script: string;
-    // The sum of each file the feed publishes, by name. The feed's signed list is made from these.
-    private readonly sums: Record<string, string> = {};
 
     constructor(private readonly feedOptions: FeedOptions = {}) {
         this.arch = feedOptions.arch ?? "arm64";
@@ -135,11 +129,9 @@ class Scenario {
         writeFileSync(this.openLog, "");
         writeFileSync(this.xattrLog, "");
         writeFileSync(join(this.feed, "releases.json"), '[{"tag_name": "v9.9.9"}]\n');
-        this.script = writeTestInstaller(this.root);
         this.hostTarball = this.buildHost();
         this.buildPackage();
         this.buildShell();
-        writeSignedList(this.feed, "9.9.9", this.sums);
         this.writeShims();
     }
 
@@ -150,7 +142,7 @@ class Scenario {
     private publish(name: string, source: string, checksum?: string): void {
         if (this.feedOptions.omit?.includes(name)) return;
         Bun.spawnSync(["cp", source, join(this.feed, name)]);
-        this.sums[name] = checksum ?? sha256(source);
+        writeFileSync(join(this.feed, `${name}.sha256`), `${checksum ?? sha256(source)}  ${name}\n`);
     }
 
     private buildHost(): string {
@@ -269,7 +261,7 @@ cp '${this.feed}'/"$name" "$out"`,
         if (options.api) env.VERA_RELEASES_API = "https://api.test/releases";
         else env.VERA_VERSION = "v9.9.9".slice(1);
         if (options.downloadBase !== false) env.VERA_RELEASES_DOWNLOAD_BASE = "https://feed.test";
-        const argv = options.localTarball ? ["sh", installer, this.hostTarball] : ["sh", this.script];
+        const argv = options.localTarball ? ["sh", installer, this.hostTarball] : ["sh", installer];
         return Bun.spawnSync(argv, { env, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
     }
 
@@ -279,6 +271,10 @@ cp '${this.feed}'/"$name" "$out"`,
 
     opened(): string[] {
         return readFileSync(this.openLog, "utf8").split("\n").filter((line) => line.length > 0);
+    }
+
+    probeUrl(): string {
+        return `https://feed.test/v9.9.9/vera-desktop-darwin-${this.arch}.tar.gz.sha256`;
     }
 
     desktopUrls(): string[] {
@@ -328,11 +324,12 @@ test("install.sh installs the desktop app from the same release when VERA_DESKTO
         expect(scenario.hasCli()).toBe(true);
         expect(scenario.urls()).toEqual([
             "https://api.test/releases",
-            "https://feed.test/v9.9.9/SHA256SUMS",
-            "https://feed.test/v9.9.9/SHA256SUMS.sig",
             "https://feed.test/v9.9.9/vera-darwin-arm64.tar.gz",
+            "https://feed.test/v9.9.9/vera-darwin-arm64.tar.gz.sha256",
+            "https://feed.test/v9.9.9/vera-desktop-darwin-arm64.tar.gz.sha256",
             "https://feed.test/v9.9.9/vera-desktop-darwin-arm64.tar.gz",
             "https://feed.test/v9.9.9/vera-desktop-shell-darwin-arm64.tar.gz",
+            "https://feed.test/v9.9.9/vera-desktop-shell-darwin-arm64.tar.gz.sha256",
         ]);
         expect(result.stdout.toString()).not.toContain("Also install the Vera desktop app?");
         const packageDirectory = scenario.packageDirectory();
@@ -357,8 +354,10 @@ test("install.sh downloads the desktop files from the GitHub release when no fee
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         const base = "https://github.com/nashaad/vera/releases/download/v9.9.9";
         expect(scenario.desktopUrls()).toEqual([
+            `${base}/vera-desktop-darwin-x64.tar.gz.sha256`,
             `${base}/vera-desktop-darwin-x64.tar.gz`,
             `${base}/vera-desktop-shell-darwin-x64.tar.gz`,
+            `${base}/vera-desktop-shell-darwin-x64.tar.gz.sha256`,
         ]);
         expect(existsSync(scenario.appPath())).toBe(true);
     });
@@ -392,7 +391,7 @@ test("install.sh leaves the desktop app out on n and says nothing more", async (
             expect(scenario.hasCli()).toBe(true);
             expect(result.stdout.toString()).toContain("Also install the Vera desktop app? [Y/n] ");
             expect(result.stdout.toString()).not.toContain("VERA_DESKTOP=yes");
-            expect(scenario.desktopUrls()).toEqual([]);
+            expect(scenario.desktopUrls()).toEqual([scenario.probeUrl()]);
             assertNothingDesktop(scenario);
         });
     }
@@ -416,7 +415,7 @@ test("install.sh skips the desktop app with one line when there is no usable ter
         );
         expect(result.stdout.toString()).not.toContain("Also install the Vera desktop app?");
         expect(scenario.hasCli()).toBe(true);
-        expect(scenario.desktopUrls()).toEqual([]);
+        expect(scenario.desktopUrls()).toEqual([scenario.probeUrl()]);
         assertNothingDesktop(scenario);
     });
 });
@@ -581,7 +580,7 @@ test("install.sh says nothing about the desktop app for a custom prefix when VER
 test("install.sh treats an explicit ~/.local prefix, with or without a trailing slash, as the default", async () => {
     for (const suffix of ["", "/"]) {
         await withScenario({}, (scenario) => {
-            const result = Bun.spawnSync(["sh", scenario.script], {
+            const result = Bun.spawnSync(["sh", installer], {
                 env: {
                     HOME: scenario.home,
                     SHELL: "/bin/sh",
@@ -619,7 +618,7 @@ test("install.sh skips without asking when the release has no desktop app", asyn
         expect(result.stdout.toString()).not.toContain("Also install the Vera desktop app?");
         expect(result.stdout.toString()).not.toContain("VERA_DESKTOP=yes");
         expect(scenario.hasCli()).toBe(true);
-        expect(scenario.desktopUrls()).toEqual([]);
+        expect(scenario.desktopUrls()).toEqual([scenario.probeUrl()]);
         assertNothingDesktop(scenario);
     });
 });
@@ -641,7 +640,7 @@ test("install.sh fails VERA_DESKTOP=yes when the release has no desktop app", as
         expect(result.stderr.toString()).toBe(`${NO_DESKTOP_LINE}\n`);
         expect(result.stdout.toString()).toContain("Installed vera-hostbuild1");
         expect(scenario.hasCli()).toBe(true);
-        expect(scenario.desktopUrls()).toEqual([]);
+        expect(scenario.desktopUrls()).toEqual([scenario.probeUrl()]);
         assertNothingDesktop(scenario);
     });
 });
@@ -712,7 +711,7 @@ test("install.sh refuses an existing Vera.app that is not the Vera desktop app",
             expect(result.stderr.toString()).toContain(`${scenario.appPath()} is not the Vera desktop app`);
             expect(Bun.spawnSync(["find", scenario.appPath()]).stdout.toString()).toBe(before);
             expect(scenario.hasCli()).toBe(true);
-            expect(scenario.desktopUrls()).toEqual([]);
+            expect(scenario.desktopUrls()).toEqual([scenario.probeUrl()]);
             expect(existsSync(join(scenario.share, "desktop"))).toBe(false);
             expect(scenario.opened()).toEqual([]);
         });
@@ -728,7 +727,7 @@ test("install.sh does not replace a running Vera and leaves the installed comman
         expect(result.stderr.toString()).toContain("The vera command is installed.");
         expect(scenario.hasCli()).toBe(true);
         expect(readFileSync(join(scenario.appPath(), "Contents", "Resources", "note.txt"), "utf8")).toBe("old shell\n");
-        expect(scenario.desktopUrls()).toEqual([]);
+        expect(scenario.desktopUrls()).toEqual([scenario.probeUrl()]);
         expect(existsSync(join(scenario.share, "desktop"))).toBe(false);
         expect(scenario.opened()).toEqual([]);
     });

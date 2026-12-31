@@ -93,17 +93,16 @@ Before installing an update, `vera update` prints the nonempty release notes
 for published releases newer than the running version, oldest first. If the
 release list exceeds the page limit, it prints the notes gathered and a link
 to the releases page for the rest. It
-checks the [release signature](installation.md#release-signatures) and the
-tarball's signed SHA-256 sum, and refuses musl Linux. It unpacks into
+verifies the tarball's SHA-256 checksum and refuses musl Linux. It unpacks into
 a staging directory inside the install prefix's `releases` directory and does
 not move `current`, `known-good`, or the running host before activation. A
-failed signature, download, checksum, or unpack leaves the previous release untouched.
+failed download, checksum, or unpack leaves the previous release untouched.
 Activation follows the same rules as
 [Activate a new release](#activate-a-new-release).
 
 On macOS, when the desktop app was installed with Vera, `vera update` keeps the
 app and the host matched. It downloads the release's
-`vera-desktop-darwin-<arch>.tar.gz`, checks its signed sum, and installs
+`vera-desktop-darwin-<arch>.tar.gz` and its checksum, verifies them, and installs
 the desktop package for the new host build before `current` moves. A checksum
 failure activates nothing. If the release has no desktop package, or its package
 was built for another host build, `vera update` still downloads and unpacks the
@@ -115,7 +114,7 @@ updates without a desktop package.
 The desktop app is a shell, `Vera.app`, that runs the desktop package for the
 host build. When a new package needs a newer shell than the installed app,
 `vera update` downloads the release's `vera-desktop-shell-darwin-<arch>.tar.gz`,
-checks its signed sum and replaces `Vera.app` in place in the folder it was installed to,
+verifies it and replaces `Vera.app` in place in the folder it was installed to,
 as part of the same update. The new app takes the old one's place in one step,
 so the app is never missing. The old copy is removed once the new one is in
 place, or by a later update when the desktop app was still running. The update

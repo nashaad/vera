@@ -1,13 +1,11 @@
 import { expect, test } from "bun:test";
-import { generateKeyPairSync } from "node:crypto";
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { writeLauncher } from "../../src/release/activate.ts";
-import { installerWithKeys } from "../../scripts/release-keys.ts";
 import { copySleep } from "../support/copied-sleep.ts";
-import { sha256Of, signedList, TEST_PUBLIC_KEY, writeSignedList, writeTestInstaller } from "./signing-fixtures.ts";
 
 const installer = resolve(import.meta.dir, "..", "..", "scripts", "install.sh");
 
@@ -51,8 +49,8 @@ function install(prefix: string, tarball: string, path = "/usr/bin:/bin:/usr/sbi
     });
 }
 
-function installDownload(script: string, prefix: string, path: string, extra: Record<string, string> = {}) {
-    return Bun.spawnSync(["sh", script], {
+function installDownload(prefix: string, path: string, extra: Record<string, string> = {}) {
+    return Bun.spawnSync(["sh", installer], {
         env: installEnv(prefix, path, {
             VERA_VERSION: "",
             VERA_RELEASES_API: "",
@@ -64,29 +62,13 @@ function installDownload(script: string, prefix: string, path: string, extra: Re
     });
 }
 
-const ASSET = "vera-darwin-arm64.tar.gz";
-
-interface DownloadCase {
-    root: string;
-    script: string;
-    prefix: string;
-    bin: string;
-    log: string;
-    feed: string;
-    api: string;
-    tarball: string;
-}
-
-// Serves the release files from root/feed: the archive, and the checksum list signed for `version`.
-function downloadShims(root: string, api: string, apiFile: string, tarball: string, log: string, version: string): string {
+function downloadShims(root: string, api: string, apiFile: string, tarball: string, log: string): string {
     const bin = join(root, "bin");
-    const feed = join(root, "feed");
     mkdirSync(bin, { recursive: true });
-    mkdirSync(feed);
-    writeFileSync(join(feed, ASSET), readFileSync(tarball));
-    writeSignedList(feed, version, { [ASSET]: sha256Of(tarball) });
     writeFileSync(join(bin, "uname"), "#!/bin/sh\ncase \"$1\" in\n  -m) echo arm64 ;;\n  *) echo Darwin ;;\nesac\n", { mode: 0o755 });
     writeFileSync(join(bin, "lsof"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const sha = `${tarball}.sha256`;
+    writeFileSync(sha, `${createHash("sha256").update(readFileSync(tarball)).digest("hex")}  vera-darwin-arm64.tar.gz\n`);
     writeFileSync(
         join(bin, "curl"),
         `#!/bin/sh
@@ -104,9 +86,10 @@ printf '%s\\n' "$url" >> '${log}'
 case "$url" in
   '${api}') cp '${apiFile}' "$out" ;;
   https://github.com/*/releases/download/*)
-    name=\${url##*/}
-    [ -f '${feed}'/"$name" ] || exit 22
-    cp '${feed}'/"$name" "$out"
+    case "$url" in
+      *.sha256) cp '${sha}' "$out" ;;
+      *) cp '${tarball}' "$out" ;;
+    esac
     ;;
   *) exit 22 ;;
 esac
@@ -114,38 +97,6 @@ esac
         { mode: 0o755 },
     );
     return bin;
-}
-
-// A download case whose feed is signed by the test key, with the installer copy that trusts it.
-function downloadCase(root: string, build: string, version = "9.9.9"): DownloadCase {
-    const api = "https://api.test/releases?per_page=1";
-    const tarball = fakeTarball(root, build);
-    const log = join(root, "curl.log");
-    const bin = downloadShims(root, api, apiFixture(root, `v${version}`), tarball, log, version);
-    return {
-        root,
-        script: writeTestInstaller(root),
-        prefix: join(root, "prefix"),
-        bin,
-        log,
-        feed: join(root, "feed"),
-        api,
-        tarball,
-    };
-}
-
-function runDownload(c: DownloadCase, script = c.script) {
-    return installDownload(script, c.prefix, `${c.bin}:/usr/bin:/bin`, { VERA_RELEASES_API: c.api });
-}
-
-function archiveRequested(log: string): boolean {
-    return readFileSync(log, "utf8").split("\n").some((url) => url.endsWith(`/${ASSET}`));
-}
-
-// Writes a copy of scripts/install.sh that trusts exactly `keys`.
-function writeInstallerWithKeys(path: string, keys: readonly string[]): string {
-    writeFileSync(path, installerWithKeys(readFileSync(installer, "utf8"), keys));
-    return path;
 }
 
 function apiFixture(root: string, tag: string, prerelease = false): string {
@@ -408,27 +359,23 @@ test("install.sh resolves the newest release from the API and downloads its expl
         const tarball = fakeTarball(root, "vera-eeee");
         const api = "https://api.test/releases?per_page=1";
         const log = join(root, "curl.log");
-        const bin = downloadShims(root, api, apiFixture(root, "v9.9.9"), tarball, log, "9.9.9");
-        const result = installDownload(writeTestInstaller(root), prefix, `${bin}:/usr/bin:/bin`, { VERA_RELEASES_API: api });
+        const bin = downloadShims(root, api, apiFixture(root, "v9.9.9"), tarball, log);
+        const result = installDownload(prefix, `${bin}:/usr/bin:/bin`, { VERA_RELEASES_API: api });
         expect(result.exitCode, result.stderr.toString()).toBe(0);
-        const base = "https://github.com/nashaad/vera/releases/download/v9.9.9";
-        expect(readFileSync(log, "utf8").split("\n").filter(Boolean)).toEqual([
-            api,
-            `${base}/SHA256SUMS`,
-            `${base}/SHA256SUMS.sig`,
-            `${base}/vera-darwin-arm64.tar.gz`,
-        ]);
+        const urls = readFileSync(log, "utf8");
+        expect(urls).toContain("https://github.com/nashaad/vera/releases/download/v9.9.9/vera-darwin-arm64.tar.gz");
+        expect(urls).toContain("https://github.com/nashaad/vera/releases/download/v9.9.9/vera-darwin-arm64.tar.gz.sha256");
         expect(readlinkSync(join(prefix, "share", "vera", "current"))).toBe("releases/vera-eeee");
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
 });
 
-test("install.sh downloads the signed list and archive from VERA_RELEASES_DOWNLOAD_BASE over real HTTP", async () => {
+test("install.sh downloads archive and checksum from VERA_RELEASES_DOWNLOAD_BASE over real HTTP", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-install-download-base-"));
     const tarball = fakeTarball(root, "vera-mirror");
     const bytes = new Uint8Array(readFileSync(tarball));
-    const signed = signedList("9.9.9", { [ASSET]: sha256Of(tarball) });
+    const checksum = `${createHash("sha256").update(bytes).digest("hex")}  vera-darwin-arm64.tar.gz\n`;
     const requests: string[] = [];
     const server = Bun.serve({
         hostname: "127.0.0.1",
@@ -441,9 +388,8 @@ test("install.sh downloads the signed list and archive from VERA_RELEASES_DOWNLO
                     headers: { "content-type": "application/json" },
                 });
             }
-            if (path === "/mirror/v9.9.9/SHA256SUMS") return new Response(signed.text);
-            if (path === "/mirror/v9.9.9/SHA256SUMS.sig") return new Response(signed.signature);
             if (path === "/mirror/v9.9.9/vera-darwin-arm64.tar.gz") return new Response(bytes);
+            if (path === "/mirror/v9.9.9/vera-darwin-arm64.tar.gz.sha256") return new Response(checksum);
             return new Response("not found", { status: 404 });
         },
     });
@@ -455,7 +401,7 @@ test("install.sh downloads the signed list and archive from VERA_RELEASES_DOWNLO
         mkdirSync(bin);
         writeFileSync(join(bin, "curl"), `#!/bin/sh\nexec /usr/bin/curl --noproxy '*' --max-time 5 "$@"\n`, { mode: 0o755 });
         writeFileSync(join(bin, "uname"), '#!/bin/sh\ncase "$1" in -m) echo arm64 ;; *) echo Darwin ;; esac\n', { mode: 0o755 });
-        const child = Bun.spawn(["sh", writeTestInstaller(root)], {
+        const child = Bun.spawn(["sh", installer], {
             env: installEnv(prefix, `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`, {
                 VERA_VERSION: "",
                 VERA_RELEASES_API: api,
@@ -474,9 +420,8 @@ test("install.sh downloads the signed list and archive from VERA_RELEASES_DOWNLO
         expect(exit, stderr).toBe(0);
         expect(requests).toEqual([
             "/api/releases",
-            "/mirror/v9.9.9/SHA256SUMS",
-            "/mirror/v9.9.9/SHA256SUMS.sig",
             "/mirror/v9.9.9/vera-darwin-arm64.tar.gz",
+            "/mirror/v9.9.9/vera-darwin-arm64.tar.gz.sha256",
         ]);
         expect(readlinkSync(join(prefix, "share", "vera", "current"))).toBe("releases/vera-mirror");
     } finally {
@@ -492,8 +437,8 @@ test("install.sh selects a pre-release when it is the newest release", () => {
         const tarball = fakeTarball(root, "vera-ffff");
         const api = "https://api.test/releases?per_page=1";
         const log = join(root, "curl.log");
-        const bin = downloadShims(root, api, apiFixture(root, "v1.2.3-beta.1", true), tarball, log, "1.2.3-beta.1");
-        const result = installDownload(writeTestInstaller(root), prefix, `${bin}:/usr/bin:/bin`, { VERA_RELEASES_API: api });
+        const bin = downloadShims(root, api, apiFixture(root, "v1.2.3-beta.1", true), tarball, log);
+        const result = installDownload(prefix, `${bin}:/usr/bin:/bin`, { VERA_RELEASES_API: api });
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         expect(readFileSync(log, "utf8")).toContain(
             "https://github.com/nashaad/vera/releases/download/v1.2.3-beta.1/vera-darwin-arm64.tar.gz",
@@ -512,8 +457,8 @@ test("install.sh fails with one message when the release API is unreachable", ()
         const api = "https://api.test/releases?per_page=1";
         const unreachable = "https://api.test/unreachable";
         const log = join(root, "curl.log");
-        const bin = downloadShims(root, api, apiFixture(root, "v9.9.9"), tarball, log, "9.9.9");
-        const result = installDownload(writeTestInstaller(root), prefix, `${bin}:/usr/bin:/bin`, { VERA_RELEASES_API: unreachable });
+        const bin = downloadShims(root, api, apiFixture(root, "v9.9.9"), tarball, log);
+        const result = installDownload(prefix, `${bin}:/usr/bin:/bin`, { VERA_RELEASES_API: unreachable });
         expect(result.exitCode).toBe(1);
         const stderr = result.stderr.toString().trim();
         expect(stderr).toContain("set VERA_VERSION");
@@ -546,8 +491,8 @@ test("install.sh fails when the release API has no usable tag_name", () => {
             const apiFile = join(root, "releases.json");
             writeFileSync(apiFile, body);
             const log = join(root, "curl.log");
-            const bin = downloadShims(root, api, apiFile, tarball, log, "9.9.9");
-            const result = installDownload(writeTestInstaller(root), prefix, `${bin}:/usr/bin:/bin`, { VERA_RELEASES_API: api });
+            const bin = downloadShims(root, api, apiFile, tarball, log);
+            const result = installDownload(prefix, `${bin}:/usr/bin:/bin`, { VERA_RELEASES_API: api });
             expect(result.exitCode, result.stderr.toString()).toBe(1);
             expect(result.stderr.toString()).toContain("set VERA_VERSION");
             expect(readFileSync(log, "utf8")).not.toContain("github.com");
@@ -564,13 +509,12 @@ test("install.sh uses VERA_REPO in the default API and asset URLs", () => {
         const tarball = fakeTarball(root, "vera-jjjj");
         const api = "https://api.github.com/repos/acme/vera/releases?per_page=1";
         const log = join(root, "curl.log");
-        const bin = downloadShims(root, api, apiFixture(root, "v2.0.0"), tarball, log, "2.0.0");
-        const result = installDownload(writeTestInstaller(root), prefix, `${bin}:/usr/bin:/bin`, { VERA_REPO: "acme/vera" });
+        const bin = downloadShims(root, api, apiFixture(root, "v2.0.0"), tarball, log);
+        const result = installDownload(prefix, `${bin}:/usr/bin:/bin`, { VERA_REPO: "acme/vera" });
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         const urls = readFileSync(log, "utf8");
         expect(urls).toContain(api);
         expect(urls).toContain("https://github.com/acme/vera/releases/download/v2.0.0/vera-darwin-arm64.tar.gz");
-        expect(urls).toContain("https://github.com/acme/vera/releases/download/v2.0.0/SHA256SUMS.sig");
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
@@ -583,8 +527,8 @@ test("install.sh uses VERA_VERSION without asking the release API", () => {
         const tarball = fakeTarball(root, "vera-hhhh");
         const api = "https://api.test/releases?per_page=1";
         const log = join(root, "curl.log");
-        const bin = downloadShims(root, api, apiFixture(root, "v9.9.9"), tarball, log, "1.2.3");
-        const result = installDownload(writeTestInstaller(root), prefix, `${bin}:/usr/bin:/bin`, {
+        const bin = downloadShims(root, api, apiFixture(root, "v9.9.9"), tarball, log);
+        const result = installDownload(prefix, `${bin}:/usr/bin:/bin`, {
             VERA_RELEASES_API: api,
             VERA_VERSION: "1.2.3",
         });
@@ -596,94 +540,6 @@ test("install.sh uses VERA_VERSION without asking the release API", () => {
         rmSync(root, { recursive: true, force: true });
     }
 });
-
-test("install.sh refuses a download whose checksum list has no release signature", () => {
-    const root = mkdtempSync(join(tmpdir(), "vera-install-unsigned-"));
-    try {
-        const c = downloadCase(root, "vera-unsigned");
-        rmSync(join(c.feed, "SHA256SUMS.sig"));
-        const result = runDownload(c);
-        expectRefused(c, result, "may not be signed");
-    } finally {
-        rmSync(root, { recursive: true, force: true });
-    }
-});
-
-test("install.sh refuses a checksum list changed after it was signed", () => {
-    const root = mkdtempSync(join(tmpdir(), "vera-install-changed-"));
-    try {
-        const c = downloadCase(root, "vera-changed");
-        writeFileSync(join(c.feed, "SHA256SUMS"), `# Vera release 9.9.9\n${"0".repeat(64)}  ${ASSET}\n`);
-        const result = runDownload(c);
-        expectRefused(c, result, "does not match a Vera release key");
-    } finally {
-        rmSync(root, { recursive: true, force: true });
-    }
-});
-
-test("install.sh refuses a checksum list signed for another version", () => {
-    const root = mkdtempSync(join(tmpdir(), "vera-install-other-version-"));
-    try {
-        const c = downloadCase(root, "vera-other");
-        writeSignedList(c.feed, "1.0.0", { [ASSET]: sha256Of(c.tarball) });
-        const result = runDownload(c);
-        expectRefused(c, result, "is not for Vera 9.9.9");
-    } finally {
-        rmSync(root, { recursive: true, force: true });
-    }
-});
-
-test("install.sh refuses every download when it has no release signing key", () => {
-    const root = mkdtempSync(join(tmpdir(), "vera-install-no-key-"));
-    try {
-        const c = downloadCase(root, "vera-nokey");
-        const script = writeInstallerWithKeys(join(root, "no-keys.sh"), []);
-        const result = runDownload(c, script);
-        expectRefused(c, result, "no release signing key");
-    } finally {
-        rmSync(root, { recursive: true, force: true });
-    }
-});
-
-test("install.sh accepts a checksum list signed by any release key it holds", () => {
-    const root = mkdtempSync(join(tmpdir(), "vera-install-second-key-"));
-    try {
-        const c = downloadCase(root, "vera-second");
-        const { publicKey } = generateKeyPairSync("rsa", { modulusLength: 4096 });
-        const other = publicKey.export({ type: "spki", format: "pem" }).toString();
-        const script = writeInstallerWithKeys(join(root, "two-keys.sh"), [other, TEST_PUBLIC_KEY]);
-        const result = runDownload(c, script);
-        expect(result.exitCode, result.stderr.toString()).toBe(0);
-        expect(readlinkSync(join(c.prefix, "share", "vera", "current"))).toBe("releases/vera-second");
-    } finally {
-        rmSync(root, { recursive: true, force: true });
-    }
-});
-
-test("install.sh refuses an archive whose bytes differ from the signed checksum", () => {
-    const root = mkdtempSync(join(tmpdir(), "vera-install-bytes-"));
-    try {
-        const c = downloadCase(root, "vera-served");
-        const other = fakeTarball(root, "vera-other-bytes");
-        writeSignedList(c.feed, "9.9.9", { [ASSET]: sha256Of(other) });
-        const result = runDownload(c);
-        expect(result.exitCode, result.stderr.toString()).toBe(1);
-        expect(result.stderr.toString()).toContain("checksum mismatch");
-        expect(existsSync(join(c.prefix, "share", "vera", "current"))).toBe(false);
-        // The archive has to be fetched before its bytes can be compared with the signed sum.
-        expect(archiveRequested(c.log)).toBe(true);
-    } finally {
-        rmSync(root, { recursive: true, force: true });
-    }
-});
-
-// Each refusal stops before the archive is requested and leaves no current build.
-function expectRefused(c: DownloadCase, result: ReturnType<typeof runDownload>, message: string): void {
-    expect(result.exitCode, result.stderr.toString()).toBe(1);
-    expect(result.stderr.toString()).toContain(message);
-    expect(existsSync(join(c.prefix, "share", "vera", "current"))).toBe(false);
-    expect(archiveRequested(c.log)).toBe(false);
-}
 
 const pathMarker = "# Added by the Vera installer";
 const standardPath = "/usr/bin:/bin:/usr/sbin";

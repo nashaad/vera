@@ -25,44 +25,6 @@ function Download([string]$Url, [string]$Destination) {
     }
 }
 
-# The public keys that may sign a release. scripts/release-keys.ts writes them.
-$releaseKeys = @'
-'@
-
-# Windows PowerShell cannot load a PEM key. In an RSA 4096 public key the 512-byte modulus always starts at byte 33.
-function Get-ReleaseKeys {
-    foreach ($match in [regex]::Matches($releaseKeys, '-----BEGIN PUBLIC KEY-----([^-]+)-----END PUBLIC KEY-----')) {
-        $der = [Convert]::FromBase64String(($match.Groups[1].Value -replace '\s', ''))
-        if ($der.Length -ne 550) { Fail 'this installer holds a release key it cannot read' }
-        $parameters = New-Object Security.Cryptography.RSAParameters
-        $parameters.Modulus = [byte[]]$der[33..544]
-        $parameters.Exponent = [byte[]]$der[547..549]
-        $rsa = New-Object Security.Cryptography.RSACryptoServiceProvider
-        $rsa.ImportParameters($parameters)
-        $rsa
-    }
-}
-
-# Downloads the checksum list of the release at $Base, stops unless a release key signed it for $Version,
-# and returns the signed sum of $Asset.
-function Get-SignedSum([string]$Base, [string]$Version, [string]$Asset, [string]$Directory) {
-    $keys = @(Get-ReleaseKeys)
-    if ($keys.Count -eq 0) { Fail 'this installer has no release signing key, so it cannot check a download' }
-    $list = Join-Path $Directory 'SHA256SUMS'
-    Download "$Base/SHA256SUMS" $list
-    Download "$Base/SHA256SUMS.sig" "$list.sig"
-    $content = [IO.File]::ReadAllBytes($list)
-    $signature = [IO.File]::ReadAllBytes("$list.sig")
-    $signed = @($keys | Where-Object { $_.VerifyData($content, 'SHA256', $signature) }).Count -gt 0
-    if (-not $signed) { Fail "the signature on Vera $Version does not match a Vera release key, so it was not installed" }
-    $lines = [Text.Encoding]::ASCII.GetString($content) -split "`n"
-    if ($lines[0] -cne "# Vera release $Version") { Fail "the signed checksum list is not for Vera $Version, so it was not installed" }
-    foreach ($line in $lines) {
-        if ($line -cmatch '^([0-9a-f]{64})  (.+)$' -and $Matches[2] -ceq $Asset) { return $Matches[1] }
-    }
-    Fail "Vera $Version has no signed $Asset"
-}
-
 function Test-PathEntry([string]$PathValue, [string]$Directory) {
     foreach ($entry in ($PathValue -split ';')) {
         $candidate = [Environment]::ExpandEnvironmentVariables($entry.Trim().Trim('"')).TrimEnd('\', '/')
@@ -169,7 +131,6 @@ try {
         $archive = (Resolve-Path -LiteralPath $Tarball).Path
         $checksum = "$archive.sha256"
         if (-not (Test-Path -LiteralPath $checksum -PathType Leaf)) { Fail "checksum not found: $checksum" }
-        $expected = ((Get-Content -LiteralPath $checksum -Raw).Trim() -split '\s+')[0]
     } else {
         $architecture = [Environment]::GetEnvironmentVariable('PROCESSOR_ARCHITEW6432')
         if (-not $architecture) { $architecture = $env:PROCESSOR_ARCHITECTURE }
@@ -195,11 +156,13 @@ try {
         }
         $base = (Get-Setting 'VERA_RELEASES_DOWNLOAD_BASE' "https://github.com/$repo/releases/download").TrimEnd('/') + "/v$version"
         $archive = Join-Path $work $asset
-        $expected = Get-SignedSum $base $version $asset $work
+        $checksum = "$archive.sha256"
         Write-Host "Downloading $asset"
         Download "$base/$asset" $archive
+        Download "$base/$asset.sha256" $checksum
     }
 
+    $expected = ((Get-Content -LiteralPath $checksum -Raw).Trim() -split '\s+')[0]
     if ($expected -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine $expected) {
         Fail "checksum mismatch for $archive"
     }

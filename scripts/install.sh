@@ -67,39 +67,6 @@ download() {
     fi
 }
 
-# The public keys that may sign a release. scripts/release-keys.ts writes them.
-release_keys() {
-    cat <<'VERA_RELEASE_KEYS'
-VERA_RELEASE_KEYS
-}
-
-# Downloads the checksum list of the release at $base and stops unless a release key signed it for $version.
-fetch_signed_sums() {
-    need openssl
-    signed_sums="$work/SHA256SUMS"
-    mkdir "$work/keys"
-    release_keys | (cd "$work/keys" && awk '/BEGIN PUBLIC KEY/ { n++ } n { print > (n ".pem") }')
-    [ -f "$work/keys/1.pem" ] || die "this installer has no release signing key, so it cannot check a download"
-    for part in SHA256SUMS SHA256SUMS.sig; do
-        download "$base/$part" "$work/$part" ||
-            die "could not download $base/$part. Vera $version may not be signed, so it was not installed"
-    done
-    signed=no
-    for key in "$work/keys"/*.pem; do
-        if openssl dgst -sha256 -verify "$key" -signature "$signed_sums.sig" "$signed_sums" >/dev/null 2>&1; then
-            signed=yes
-        fi
-    done
-    [ "$signed" = yes ] || die "the signature on Vera $version does not match a Vera release key, so it was not installed"
-    [ "$(head -n 1 "$signed_sums")" = "# Vera release $version" ] ||
-        die "the signed checksum list is not for Vera $version, so it was not installed"
-}
-
-# The signed sum of a release file, or nothing when the release does not have it.
-signed_sum() {
-    awk -v name="$1" '$2 == name { print $1; exit }' "$signed_sums"
-}
-
 latest_version() {
     api=${VERA_RELEASES_API:-https://api.github.com/repos/$repo/releases?per_page=1}
     download "$api" "$work/release.json" 2>/dev/null ||
@@ -395,7 +362,7 @@ install_desktop() {
     shell_asset="vera-desktop-shell-$target.tar.gz"
     desk="$work/desktop"
     mkdir -p "$desk"
-    if [ -z "$(signed_sum "$package_asset")" ]; then
+    if ! download "$base/$package_asset.sha256" "$desk/$package_asset.sha256" 2>/dev/null; then
         if [ "$desktop" = yes ]; then
             echo "This release has no desktop app yet. The vera command is installed." >&2
             exit 1
@@ -436,9 +403,12 @@ install_desktop() {
     for part in "$package_asset" "$shell_asset"; do
         echo "Downloading $part"
         download "$base/$part" "$desk/$part" || desktop_fail "download failed: $base/$part"
+        [ -f "$desk/$part.sha256" ] ||
+            download "$base/$part.sha256" "$desk/$part.sha256" || desktop_fail "download failed: $base/$part.sha256"
     done
     for part in "$package_asset" "$shell_asset"; do
-        [ "$(sha256_of "$desk/$part")" = "$(signed_sum "$part")" ] || desktop_fail "checksum mismatch for $part"
+        expected=$(awk '{print $1}' "$desk/$part.sha256")
+        [ "$(sha256_of "$desk/$part")" = "$expected" ] || desktop_fail "checksum mismatch for $part"
         archive_is_plain "$desk/$part" || desktop_fail "$part holds a path outside its directory"
     done
 
@@ -626,12 +596,12 @@ else
     download_base=${VERA_RELEASES_DOWNLOAD_BASE:-https://github.com/$repo/releases/download}
     download_base=${download_base%/}
     base="$download_base/v$version"
-    fetch_signed_sums
-    [ -n "$(signed_sum "$asset")" ] || die "Vera $version has no signed $asset"
     echo "Downloading $asset"
     tarball="$work/$asset"
     download "$base/$asset" "$tarball" || die "download failed: $base/$asset"
-    [ "$(sha256_of "$tarball")" = "$(signed_sum "$asset")" ] || die "checksum mismatch for $asset"
+    download "$base/$asset.sha256" "$tarball.sha256" || die "download failed: $base/$asset.sha256"
+    expected=$(awk '{print $1}' "$tarball.sha256")
+    [ "$(sha256_of "$tarball")" = "$expected" ] || die "checksum mismatch for $asset"
 fi
 
 mkdir "$work/x"

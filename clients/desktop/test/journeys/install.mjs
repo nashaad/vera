@@ -36,12 +36,7 @@ function command(file, args) {
 
 export async function installTrial({ root, appPath, repository, env, version }) {
     mkdirSync(join(root, "Applications"), { recursive: true });
-    // The feed's installer trusts the key the feed signs with. The checkout's own trusts only the real release keys.
-    const installer = join(root, "install.sh");
-    const response = await fetch(`${env.VERA_RELEASES_DOWNLOAD_BASE}/install.sh`);
-    if (!response.ok) throw new Error(`The feed has no installer: HTTP ${response.status}`);
-    writeFileSync(installer, await response.text());
-    await execFileAsync("/bin/sh", [installer], {
+    await execFileAsync("/bin/sh", [join(repository, "scripts/install.sh")], {
         cwd: root,
         env: { ...env, VERA_VERSION: version, VERA_DESKTOP: "yes", VERA_NO_MODIFY_PATH: "1", VERA_INSTALL_NO_OPEN: "1", VERA_INSTALL_APPLICATIONS: join(root, "Applications") },
         maxBuffer: 4 * 1024 * 1024,
