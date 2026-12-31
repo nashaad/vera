@@ -1,3 +1,4 @@
+import { resolveHostLoad } from "../airlock/host-loads.ts";
 import { runtimePath } from "../release/runtime-path.ts";
 import {
     readdir,
@@ -10,6 +11,7 @@ import { join } from "node:path";
 
 import {
     loadSkillPackage,
+    SKILL_FILENAME,
     type LoadedSkillPackage,
 } from "./package.ts";
 import { veraProfileDirectory } from "../profile-paths.ts";
@@ -122,7 +124,8 @@ export async function loadSkillCatalog(
 
     for (const root of roots) {
         const rootWarnings = root.scope === "plugin" ? pluginWarnings : warnings;
-        const packages = await loadRoot(root.path, root.scope, rootWarnings);
+        const confineTo = root.scope === "project" ? options.repoRoot : undefined;
+        const packages = await loadRoot(root.path, root.scope, rootWarnings, confineTo);
         for (const loaded of packages) {
             const skill: CatalogSkill = {
                 ...loaded,
@@ -183,6 +186,7 @@ async function loadRoot(
     configuredRoot: string,
     scope: SkillScope,
     warnings: string[],
+    confineTo?: string,
 ): Promise<readonly CatalogSkill[]> {
     let root: string;
     try {
@@ -218,6 +222,14 @@ async function loadRoot(
             continue;
         }
         const directory = join(root, entry.name);
+        const skillFile = join(directory, SKILL_FILENAME);
+        const allowed = confineTo === undefined
+            ? resolveHostLoad(skillFile, directory, false)
+            : resolveHostLoad(skillFile, confineTo);
+        if ("refusal" in allowed) {
+            warnings.push(`${directory}: ${allowed.refusal}`);
+            continue;
+        }
         try {
             skills.push({
                 ...(await loadSkillPackage(directory)),

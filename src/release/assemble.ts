@@ -1,3 +1,4 @@
+import { writeHelperStamp } from "../airlock/helper-version.ts";
 import { buildNotesPage } from "./notes-page.ts";
 import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
@@ -47,6 +48,7 @@ export async function assembleRunnableRelease(
         );
     }
     copyRuntimeEntries(releaseRoot, sourceRoot, platform);
+    writeHelperStamp(releaseRoot, sourceRoot);
     writeOldEntryStandIn(releaseRoot);
     buildNotesPage(sourceRoot, join(releaseRoot, "extensions", "notes", "editor.html"));
     // docs/site is the website build project, not reading material.

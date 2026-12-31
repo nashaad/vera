@@ -5,7 +5,7 @@ import type { RegisteredTool } from "./types.ts";
 import type { HookToolCall } from "../sdk/hooks.ts";
 import { skillFileRefusal } from "../skills/file-check.ts";
 import { SKILL_FILENAME } from "../skills/package.ts";
-import { secretFileRefusal } from "./home-secrets.ts";
+import { secretFileRefusal } from "../secret-files.ts";
 import { misleadsWindows } from "./windows-paths.ts";
 
 export const READ_MAX_LINES = 1000;

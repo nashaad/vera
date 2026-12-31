@@ -1,3 +1,5 @@
+import { airlockOnInHome } from "../airlock/home-setting.ts";
+import { airlockConfigFromToolOptions } from "../config/airlock.ts";
 import { toolsForSubmittingClient, type ClientToolServices } from "../tools/client-tools.ts";
 import type { AgentDefinition } from "../agents/definition.ts";
 import { withSubagentCatalog } from "../tools/subagent-catalog.ts";
@@ -1483,14 +1485,17 @@ export async function runTurn(
                     reason: preflight.reason,
                 });
             }
+            const airlockOn = state.toolRuntime.toolOptions.airlockUnreadable !== undefined
+                || airlockConfigFromToolOptions(state.toolRuntime.toolOptions) !== undefined
+                || airlockOnInHome();
             const userInstructions = state.loadOptionalContext !== false
                 ? await loadUserInstructions()
                 : undefined;
             const repoInstructions = state.loadOptionalContext !== false
-                ? await loadRepoInstructions(state.toolRuntime.workspace)
+                ? await loadRepoInstructions(state.toolRuntime.workspace, airlockOn)
                 : { files: [], warnings: [] };
             const rules = state.loadOptionalContext !== false
-                ? await loadRules(ruleDirectories(state.toolRuntime.workspace))
+                ? await loadRules({ ...ruleDirectories(state.toolRuntime.workspace), airlockOn })
                 : undefined;
             const memory = MEMORY_ENABLED
                     && state.loadOptionalContext !== false

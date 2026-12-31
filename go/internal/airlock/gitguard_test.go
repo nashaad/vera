@@ -50,14 +50,3 @@ func gitGuard(t *testing.T) string {
 	}
 	return "for p in /work/.git" + body + "\ndone\n"
 }
-
-func run(t *testing.T, dir, name string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command(name, args...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("%s: %v\n%s", name, err, out)
-	}
-	return string(out)
-}

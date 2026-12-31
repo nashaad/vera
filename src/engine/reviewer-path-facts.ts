@@ -1,3 +1,4 @@
+import { hostGit } from "../airlock/host-git.ts";
 import {
     lstat,
     readdir,
@@ -290,11 +291,12 @@ async function gitCheck(
         ? timeout
         : AbortSignal.any([parentSignal, timeout]);
     try {
-        const child = Bun.spawn(["git", "-C", path, "-c", "core.fsmonitor=false", "--literal-pathspecs", ...args], {
+        const command = hostGit(path, ["-c", "core.fsmonitor=false", "--literal-pathspecs", ...args]);
+        const child = Bun.spawn(["git", "-C", path, ...command.args], {
             ...backgroundWindowsSpawnOptions(),
             stdout: "ignore",
             stderr: "pipe",
-            env: { ...process.env, LC_ALL: "C" },
+            env: { ...command.env, LC_ALL: "C" },
             signal,
         });
         const reader = child.stderr.getReader();

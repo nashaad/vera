@@ -1,3 +1,4 @@
+import { resolveHostLoad } from "../airlock/host-loads.ts";
 import {
     existsSync,
     mkdirSync,
@@ -208,10 +209,12 @@ export function loadRepoInboxAdmission(
 ): readonly string[] {
     const path = repoInboxConfigPath(repoRoot);
     if (!existsSync(path)) return [];
+    const allowed = resolveHostLoad(path, repoRoot);
+    if ("refusal" in allowed) return [];
 
     let value: unknown;
     try {
-        value = JSON.parse(readRegularFileTextSync(path));
+        value = JSON.parse(readRegularFileTextSync(allowed.path));
     } catch {
         return [];
     }
@@ -225,7 +228,10 @@ function writeRepoInboxAdmission(
     sourceFamily: string,
 ): readonly string[] {
     const path = repoInboxConfigPath(repoRoot);
-    const raw = readJsonRecord(path);
+    // A link to a secret file would otherwise be copied into the workspace.
+    const allowed = resolveHostLoad(path, repoRoot);
+    if ("refusal" in allowed) throw new Error(allowed.refusal);
+    const raw = readJsonRecord(allowed.path);
     const currentInbox = raw.inbox === undefined
         ? {}
         : asRecord(raw.inbox);

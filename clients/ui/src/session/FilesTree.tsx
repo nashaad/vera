@@ -3,7 +3,7 @@ import { FileTree as PierreFileTree, type FileTreeDirectoryHandle, type FileTree
 import { SearchIcon } from "../components/Icons.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 
-import type { GitPathEntry, GitSearchResult } from "../../../shared/git-wire.ts";
+import { DIFF_UNAVAILABLE_PREFIX, type GitPathEntry, type GitSearchResult } from "../../../shared/git-wire.ts";
 import { type DesktopBridge } from "../protocol/bridge.ts";
 import { childPath, pathUnder } from "../views/files.ts";
 import { useTurnsEnded } from "../views/useTurnsEnded.ts";
@@ -33,6 +33,8 @@ interface TreeState {
     readonly fallback: boolean;
     readonly gitAvailable: boolean;
     readonly notice: string;
+    // Kept apart from the search notice, which comes and goes with the query.
+    readonly refusal?: string;
 }
 
 function rowHeight(): number {
@@ -132,7 +134,8 @@ export function FilesTree({ bridge, root, visible, running, selected, onOpenFile
             await readFolders([root, ...[...openFolders.current].map((path) => toAbsolute(root, path))], false);
             return;
         }
-        setTree({ entries: [], results: new Map(), fallback: true, gitAvailable: false, notice: "" });
+        const refusal = reply.kind === "failure" && !reply.ok && reply.reason.startsWith(DIFF_UNAVAILABLE_PREFIX) ? reply.reason : undefined;
+        setTree({ entries: [], results: new Map(), fallback: true, gitAvailable: false, notice: "", refusal });
         await readFolders([root, ...[...openFolders.current].map((path) => toAbsolute(root, path))], false);
     }, [bridge, readFolders, root]);
 
@@ -162,7 +165,7 @@ export function FilesTree({ bridge, root, visible, running, selected, onOpenFile
             return;
         }
         if (!tree.gitAvailable) {
-            setTree((current) => ({ ...current, notice: "Search in files needs a Git repository." }));
+            setTree((current) => ({ ...current, notice: current.refusal === undefined ? "Search in files needs a Git repository." : "" }));
             return;
         }
         const runNext = (): void => {
@@ -274,6 +277,7 @@ export function FilesTree({ bridge, root, visible, running, selected, onOpenFile
             <input aria-label="Filter, or ? to search in files" placeholder="Filter, or ? to search in files" value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
         </label>
         {tree.fallback && !query.startsWith("?") ? <p className="files-tree-note">Filter covers opened folders.</p> : null}
+        {tree.refusal === undefined ? null : <p className="files-tree-note">{tree.refusal}</p>}
         {tree.notice ? <p className="files-tree-note">{tree.notice}</p> : null}
         <FileTree model={model} className="vera-file-tree" />
     </div>;

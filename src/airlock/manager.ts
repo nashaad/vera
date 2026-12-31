@@ -1,13 +1,18 @@
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
 
 import type { AirlockConfig } from "../config/airlock.ts";
-import { veraHomeDirectory } from "../profile-paths.ts";
+import { socketPlatformName, UNIX_SOCKET_PATH_LIMIT } from "../host/startup-failure.ts";
+import { defaultVeraHomeDirectory, VERA_HOME_ENV, veraHomeDirectory } from "../profile-paths.ts";
+import { veraSecretPaths } from "../secret-files.ts";
+import { expectedHelperVersion } from "./helper-version.ts";
+import { airlockInstanceName, airlockStateDirectory } from "./state-paths.ts";
 import { AirlockPathMap, type AirlockLend } from "./paths.ts";
 import type { AirlockToolContext } from "./tools.ts";
 import { limactlEnv } from "./vm-exec.ts";
+
+export { airlockInstanceName, airlockStateDirectory };
 
 /** What `vera install airlock` records; see src/airlock/install.ts. */
 export interface AirlockInstall {
@@ -15,14 +20,44 @@ export interface AirlockInstall {
     readonly guest_bin: string;
     readonly limactl: string;
     readonly version: string;
+    /** The sources the binaries were built from; see helper-version.ts. */
+    readonly helper_version?: string;
 }
+
+const NOT_INSTALLED = "Airlock is turned on in config but not installed. Run `vera install airlock`.";
+const STALE_HELPER = "The installed Airlock helper does not match this version of Vera, so Airlock runs no tools. "
+    + "Run `vera install airlock`.";
+const STALE_VM = "this Airlock VM was started by a different Airlock helper. "
+    + "Run `vera host stop`, close other Vera windows, then try again.";
 
 const START_TIMEOUT_MS = 15 * 60 * 1000;
 /** Matches LeaseRefresh in go/internal/airlock/lease.go. */
 const LEASE_REFRESH_MS = 30 * 1000;
 
-export function airlockStateDirectory(): string {
-    return join(veraHomeDirectory(), "airlock");
+/** The variables that change which config git reads. */
+function gitConfigEnv(): Record<string, string> {
+    return Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] =>
+        entry[1] !== undefined && (entry[0].startsWith("GIT_CONFIG") || entry[0] === "XDG_CONFIG_HOME")));
+}
+
+// Lima refuses an instance unless this, the longest socket under its home, fits a socket path.
+const LIMA_SOCKET_TAIL = `/airlock/lima/${airlockInstanceName("")}/ssh.sock.1234567890123456`;
+
+/** Why no VM can be made under this Vera home, or undefined when the path is short enough. */
+export function airlockHomeProblem(home: string = veraHomeDirectory()): string | undefined {
+    if (process.platform === "win32") return undefined;
+    const limit = UNIX_SOCKET_PATH_LIMIT - 1 - Buffer.byteLength(LIMA_SOCKET_TAIL);
+    // Lima resolves links, so the length that counts is the resolved one.
+    const resolved = existsSync(home) ? realpathSync(home) : home;
+    const length = Buffer.byteLength(resolved);
+    if (length <= limit) return undefined;
+    const usual = defaultVeraHomeDirectory();
+    const shorter = usual !== home && Buffer.byteLength(usual) <= limit ? usual : "/tmp/vera";
+    return `Vera's home path is too long for Airlock.\n`
+        + `Home: ${resolved}\n`
+        + `On ${socketPlatformName()} a home that uses Airlock can be at most ${limit} characters, and this one is ${length}.\n`
+        + `Start Vera with a shorter home, for example: ${VERA_HOME_ENV}=${shorter} vera\n`
+        + `Another home has its own settings: run \`${VERA_HOME_ENV}=${shorter} vera install airlock\` and turn Airlock on there.`;
 }
 
 export function airlockInstallPath(): string {
@@ -37,20 +72,34 @@ export function readAirlockInstall(): AirlockInstall | undefined {
     }
 }
 
+/** Why the installed binaries may not run anything, or undefined when they may. */
+export function airlockInstallProblem(install: AirlockInstall | undefined = readAirlockInstall()): string | undefined {
+    if (install === undefined || !existsSync(install.binary)) return NOT_INSTALLED;
+    const expected = expectedHelperVersion();
+    if (expected === undefined || install.helper_version !== expected) return STALE_HELPER;
+    return undefined;
+}
+
 /** What the process that runs a VM says about it. Matches Serving in go/internal/airlock/serving.go. */
 interface Serving {
     readonly ready: boolean;
     readonly allowed_hosts: readonly string[];
+    readonly helper_version?: string;
 }
 
 /** Why no command may run in a VM yet, or undefined when it may be used. */
-export function vmProblem(servingPath: string, config: AirlockConfig): string | undefined {
+export function vmProblem(
+    servingPath: string,
+    config: AirlockConfig,
+    helperVersion: string | undefined = expectedHelperVersion(),
+): string | undefined {
     let serving: Serving;
     try {
         serving = JSON.parse(readFileSync(servingPath, "utf8")) as Serving;
     } catch {
         return "the Airlock VM is not ready yet; try again in a moment";
     }
+    if (serving.helper_version !== helperVersion) return STALE_VM;
     if (serving.ready !== true) return "the Airlock VM is restarting; try again in a moment";
     if (hostsKey(serving.allowed_hosts) !== hostsKey(config.allowed_hosts)) {
         return "another Vera process runs this Airlock VM with different allowed hosts. "
@@ -64,10 +113,6 @@ function hostsKey(hosts: readonly string[]): string {
 }
 
 /** One Lima instance per workspace; sessions in the same folder share it. */
-export function airlockInstanceName(workspace: string): string {
-    return `airlock-${createHash("sha256").update(workspace).digest("hex").slice(0, 10)}`;
-}
-
 interface ServeReply {
     readonly id?: number;
     readonly event?: string;
@@ -199,13 +244,17 @@ class AirlockInstance {
     }
 
     private async start(config: AirlockConfig): Promise<void> {
+        const tooLong = airlockHomeProblem();
+        if (tooLong !== undefined) throw new Error(tooLong);
         mkdirSync(join(this.stateDir, "run"), { recursive: true, mode: 0o700 });
         const configPath = this.configPath;
         writeFileSync(configPath, JSON.stringify({
             name: this.name,
             workspace: this.workspace,
+            secret_paths: veraSecretPaths(),
             allowed_hosts: config.allowed_hosts,
             state_dir: this.stateDir,
+            helper_version: expectedHelperVersion(),
             limactl: this.install.limactl,
             ...(config.cpus === undefined ? {} : { cpus: config.cpus }),
             ...(config.memory === undefined ? {} : { memory: config.memory }),
@@ -221,8 +270,8 @@ class AirlockInstance {
                 stdin: "pipe",
                 stdout: "pipe",
                 stderr: "inherit",
-                // limactl needs PATH and HOME; nothing else from the host.
-                env: limactlEnv(),
+                // limactl needs PATH and HOME; serve also asks git where hooks are.
+                env: { ...limactlEnv(), ...gitConfigEnv() },
             },
         );
         this.child = child;
@@ -355,13 +404,17 @@ const instances = new Map<string, AirlockInstance>();
 
 /** The Airlock instance for a workspace, or the reason there is none. */
 export function airlockInstance(workspace: string): AirlockInstance | string {
-    const existing = instances.get(workspace);
-    if (existing !== undefined) return existing;
+    // Checked on every use: an install can be replaced while this process runs.
     const install = readAirlockInstall();
-    if (install === undefined || !existsSync(install.binary)) {
-        return "Airlock is turned on in config but not installed. Run `vera install airlock`.";
+    const problem = airlockInstallProblem(install);
+    const existing = instances.get(workspace);
+    if (problem !== undefined) {
+        existing?.close();
+        instances.delete(workspace);
+        return problem;
     }
-    const instance = new AirlockInstance(workspace, install, airlockStateDirectory());
+    if (existing !== undefined) return existing;
+    const instance = new AirlockInstance(workspace, install!, airlockStateDirectory());
     instances.set(workspace, instance);
     return instance;
 }

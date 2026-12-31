@@ -1,6 +1,7 @@
 import type { RegisteredTool, ToolOutput } from "./types.ts";
 import { resolveReadPath } from "./files.ts";
-import { redactCutEnd, secretFileRefusal, secretSearchGlobs } from "./home-secrets.ts";
+import { secretFileRefusal } from "../secret-files.ts";
+import { redactCutEnd, secretSearchGlobs } from "./home-secrets.ts";
 import { waitForReadPath } from "./read-path-wait.ts";
 import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 import { findRipgrep } from "./ripgrep-binary.ts";
@@ -110,6 +111,8 @@ export function ripgrepArgs(
     pattern: string,
     targetPath: string,
     skipPaths: readonly string[] = [],
+    // The path on this computer, when rg searches it under another name.
+    hostTargetPath = targetPath,
 ): {
     readonly args: string[];
     readonly maxResults: number;
@@ -161,7 +164,7 @@ export function ripgrepArgs(
         args.push(excludeFlag, ripgrepExclusion(targetPath, path));
     }
     // After the caller's glob: the later glob wins.
-    const secretGlobs = secretSearchGlobs(targetPath);
+    const secretGlobs = secretSearchGlobs(hostTargetPath);
     for (const glob of SECRET_SEARCH_GLOBS) args.push(excludeFlag, `!${glob}`);
     for (const glob of secretGlobs.globs) args.push(excludeFlag, glob);
     args.push("--", pattern, targetPath);

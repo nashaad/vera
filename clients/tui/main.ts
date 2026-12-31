@@ -728,6 +728,7 @@ export interface TuiStartOptions {
     readonly confirmBusyUpgrade?: (error: Error) => boolean | Promise<boolean>;
     readonly dispatchedHost?: VerifiedHostLock;
     readonly hostLockfile?: HostLockfile;
+    readonly startupNotices?: readonly string[];
 }
 
 export function removeSessionPickerOption(
@@ -890,6 +891,7 @@ export async function startConfiguredTui(
             listAgentPageThroughHost(await pairedSocket(), options);
         const worktreeNotice = worktreeRuntimeNotice();
         const startupNotices = [
+            ...(options.startupNotices ?? []),
             ...(worktreeNotice === undefined ? [] : [worktreeNotice]),
             ...poolFileIssueNotices(
                 loadPoolFile({ repoRoot: process.cwd() }).issues,

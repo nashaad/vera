@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+    cpSync,
     existsSync,
     lstatSync,
     mkdirSync,
@@ -12,6 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
+import { HELPER_SOURCES, helperVersionAt } from "../src/airlock/helper-version.ts";
 import { assembleRunnableRelease } from "../src/release/assemble.ts";
 import { ARC_RUNTIME_FILES } from "../src/release/verify.ts";
 import { tarCommand } from "../scripts/pack-release.ts";
@@ -33,11 +35,14 @@ test("@core copies the Arc runtime into a Unix release without other packages", 
             "packages/arc/test/fixture.ts", "packages/other/fixture.ts",
         ]) writeFileSync(join(source, name), name.endsWith("package.json") ? "{}" : "fixture");
         writeFileSync(join(source, "packages", "markdown-editor", "package.json"), "{}");
+        const repo = join(import.meta.dir, "..");
+        for (const path of HELPER_SOURCES) cpSync(join(repo, path), join(source, path), { recursive: true });
         await expect(assembleRunnableRelease(release, source, "linux")).rejects.toThrow("Release source has no node_modules");
         expect(readFileSync(join(release, "packages", "arc", "src", "index.ts"), "utf8")).toBe("fixture");
         expect(readFileSync(join(release, "packages", "arc", "package.json"), "utf8")).toBe("{}");
         expect(existsSync(join(release, "packages", "arc", "test"))).toBe(false);
         expect(existsSync(join(release, "packages", "other"))).toBe(false);
+        expect(helperVersionAt(release)).toBe(helperVersionAt(repo));
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

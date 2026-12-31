@@ -1,5 +1,6 @@
 import { basename, posix } from "node:path";
 
+import { secretFileRefusal } from "../secret-files.ts";
 import { applyTextEdits, parseEditInput } from "../tools/edit.ts";
 import {
     formatReadPage,
@@ -92,9 +93,15 @@ function vmFailure(result: VmRunResult, requested: string): Error {
     return new Error(stderr || `Airlock command failed (exit ${result.code}) for ${requested}`);
 }
 
-// Prints the resolved path and size, then at most MAX bytes of the file.
-const READ_SCRIPT = 'p=$(realpath -e -- "$1") && [ -f "$p" ] || { echo "$1: No such file" >&2; exit 2; }; '
-    + 'printf "%s\\n%s\\n" "$p" "$(stat -c %s -- "$p")" && head -c "$2" -- "$p"';
+// Prints the resolved path, then for a file its size and at most MAX bytes.
+// `realpath -m` resolves links on the way to a file that does not exist yet.
+const READ_SCRIPT = 'p=$(realpath -m -- "$1") && printf "%s\\n" "$p" && [ -f "$p" ] || { echo "$1: No such file" >&2; exit 2; }; '
+    + 'printf "%s\\n" "$(stat -c %s -- "$p")" && head -c "$2" -- "$p"';
+
+/** The refusal for a Vera home's secret file; `resolved` has no links left in it. */
+function secretRefusal(airlock: AirlockToolContext, resolved: string, requested: string): string | undefined {
+    return secretFileRefusal(hostPath(airlock, resolved), requested);
+}
 
 interface GuestFile {
     readonly exists: boolean;
@@ -105,15 +112,17 @@ interface GuestFile {
 
 async function readGuestFile(airlock: AirlockToolContext, guest: string, requested: string, signal: AbortSignal): Promise<GuestFile> {
     const result = await vmRun(airlock, ["sh", "-c", READ_SCRIPT, "sh", guest, String(READ_LIMIT_BYTES)], { signal });
-    if (result.code === 2 && /No such file/.test(result.stderr)) {
-        return { exists: false, resolved: guest, size: 0, bytes: Buffer.alloc(0) };
-    }
-    if (result.code !== 0) throw vmFailure(result, requested);
+    const missing = result.code === 2 && /No such file/.test(result.stderr);
+    if (result.code !== 0 && !missing) throw vmFailure(result, requested);
     const first = result.stdout.indexOf(10);
+    const resolved = first < 0 ? guest : result.stdout.subarray(0, first).toString("utf8");
+    const refusal = secretRefusal(airlock, resolved, requested);
+    if (refusal !== undefined) throw new Error(refusal);
+    if (missing) return { exists: false, resolved, size: 0, bytes: Buffer.alloc(0) };
     const second = result.stdout.indexOf(10, first + 1);
     return {
         exists: true,
-        resolved: result.stdout.subarray(0, first).toString("utf8"),
+        resolved,
         size: Number(result.stdout.subarray(first + 1, second).toString("utf8")),
         bytes: result.stdout.subarray(second + 1),
     };
@@ -225,10 +234,20 @@ const edit: AirlockExecutor = async (input, runtime, airlock, signal) => {
 const grep: AirlockExecutor = async (input, _runtime, airlock, signal) => {
     const pattern = grepRequiredString(input, "pattern");
     const requested = typeof input.path === "string" && input.path.length > 0 ? input.path : ".";
-    const guest = guestPath(airlock, requested);
-    const { args, maxResults, offset } = ripgrepArgs(input, pattern, guest);
-    return runRipgrep(args, maxResults, offset, signal, undefined, undefined, vmArgvPrefix(airlock));
+    const resolved = await resolveGuestPath(airlock, guestPath(airlock, requested), requested, signal);
+    const refusal = secretRefusal(airlock, resolved, requested);
+    if (refusal !== undefined) return { kind: "output", output: refusal, isError: true };
+    // Exclusions come from the host path: the guest path hides which folders are Vera homes.
+    const { args, maxResults, offset, anchored } = ripgrepArgs(input, pattern, resolved, [], hostPath(airlock, resolved));
+    const cwd = anchored ? resolved : undefined;
+    return runRipgrep(args, maxResults, offset, signal, undefined, undefined, vmArgvPrefix(airlock, cwd));
 };
+
+async function resolveGuestPath(airlock: AirlockToolContext, guest: string, requested: string, signal: AbortSignal): Promise<string> {
+    const result = await vmRun(airlock, ["realpath", "-m", "--", guest], { signal });
+    if (result.code !== 0) throw vmFailure(result, requested);
+    return result.stdout.toString("utf8").replace(/\n$/, "");
+}
 
 const list: AirlockExecutor = async (input, _runtime, airlock, signal) => {
     signal.throwIfAborted();

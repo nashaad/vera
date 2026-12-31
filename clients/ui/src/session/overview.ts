@@ -1,4 +1,4 @@
-import type { GitState } from "../../../shared/git-wire.ts";
+import { DIFF_UNAVAILABLE_PREFIX, type GitState } from "../../../shared/git-wire.ts";
 import { isAbsolutePath } from "../platform-paths.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import { collectChanges } from "./changes.ts";
@@ -41,6 +41,8 @@ export interface RepoChanges {
     readonly added: number;
     readonly removed: number;
     readonly partial: boolean;
+    // Why there are no counts. The totals mean nothing when this is set.
+    readonly unavailable?: string;
 }
 
 interface RepoGroup {
@@ -142,15 +144,16 @@ export async function readRepoChanges(
     const repos = await Promise.all([...groups.entries()].map(async ([root, group]) => {
         if (!group.state.hasCommits || group.state.defaultDestination === null) return undefined;
         const files = await readFiles(bridge, root, "branch", group.state.defaultDestination);
+        const listed = { root, name: repoName(root), branch: branchLabel(group.state), order: group.order };
+        if (!files.ok && files.reason.startsWith(DIFF_UNAVAILABLE_PREFIX)) {
+            return { ...listed, added: 0, removed: 0, partial: false, unavailable: files.reason };
+        }
         if (!files.ok || files.value.noMergeBase) return undefined;
         return {
-            root,
-            name: repoName(root),
-            branch: branchLabel(group.state),
+            ...listed,
             added: files.value.added,
             removed: files.value.removed,
             partial: files.value.totalsPartial,
-            order: group.order,
         };
     }));
     const ordered = repos
