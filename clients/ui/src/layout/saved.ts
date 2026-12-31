@@ -169,8 +169,6 @@ function savedSidebarFolds(value: unknown, fallback: SidebarFolds): SidebarFolds
     const saved = record(value);
     if (saved === undefined) return fallback;
     return {
-        ...(Array.isArray(saved.expandedProjects) ? { expandedProjects: idList(saved.expandedProjects) } : {}),
-        projectsCollapsed: saved.projectsCollapsed === true,
         closedSections: Array.isArray(saved.closedSections) ? idList(saved.closedSections) : fallback.closedSections,
     };
 }

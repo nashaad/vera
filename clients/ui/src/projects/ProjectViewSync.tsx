@@ -5,13 +5,14 @@ import { chatTabs } from "../chat/store.ts";
 import { CONTENT_AREAS } from "../layout/model.ts";
 import type { ResolvedLayout } from "../layout/resolve.ts";
 import { useRouter } from "../pages/router.tsx";
+import { usePinnedProjects } from "../state/usePins.ts";
 import { fullPageShown } from "../workbench/state.ts";
 import type { SessionRow } from "../protocol/sessions.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { syncProjectForRoute } from "./open.ts";
 import { useProjectSessionEvents } from "./sessionEvents.ts";
-import { eventThreadTitles, useWindowProjects } from "./store.ts";
+import { ensurePinnedProjects, eventThreadTitles, knownProjects, useWindowProjects } from "./store.ts";
 import { clearProjectView, refreshProjectView, useProjectView } from "./selection.ts";
 import type { ProjectRowLookup } from "./threadRows.ts";
 
@@ -59,6 +60,13 @@ export function ProjectViewSync() {
             ?? loaded.pinnedProjects.get(stored.project.id)
             ?? stored.project;
     const fullPage = fullPageShown(router.workbench);
+    const pins = usePinnedProjects(loaded.status === "ready");
+    const openId = stored?.project.id;
+    // Pins and the open project can sit outside the loaded pages, so their summaries are read by id.
+    useEffect(() => {
+        if (loaded.status !== "ready") return;
+        ensurePinnedProjects(pins, openId);
+    }, [loaded.status, loaded.projects, loaded.pinnedProjects, pins, openId]);
     useEffect(() => {
         // A full page covers the center for a while; the project is still open when its chat comes back.
         if (stored === undefined || fullPage) return;
@@ -93,7 +101,7 @@ export function ProjectViewSync() {
         const result = syncProjectForRoute({
             host: { layout, dispatch },
             route: router.route,
-            projects: loaded.projects,
+            projects: knownProjects(),
             rows: rowsForSync(layout, chats, sessionRows ?? []),
             chats,
             view: stored,
@@ -104,7 +112,7 @@ export function ProjectViewSync() {
         if (result.kind === "thread" && route.kind === "session" && result.coordinator.id !== route.agentId) {
             router.navigate({ kind: "session", agentId: result.coordinator.id, title: result.project.title });
         }
-    }, [layout, dispatch, router, loaded.projects, chats, stored, sessionRows]);
+    }, [layout, dispatch, router, loaded.projects, loaded.pinnedProjects, chats, stored, sessionRows]);
     useEffect(() => {
         if (stored === undefined || project === undefined || project === stored.project) return;
         refreshProjectView(project);

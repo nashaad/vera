@@ -182,6 +182,7 @@ import { findOutgoingSecret, withOutgoingSecretCheck } from "./outgoing-secrets.
 import { userWordsForDelegate } from "./review-transcript.ts";
 import {
     bashTargetPaths,
+    readInputPaths,
     type DecideToolPermissionOptions,
     canonicalPermissionToolCall,
     decideToolPermission,
@@ -3296,10 +3297,10 @@ async function executePreparedTool(
         state.toolRuntime.workspace,
         reviewToolCall,
     );
-    const realShellTargets = await resolveRealTargets(bashTargetPaths(
-        permissionContext.toolCall,
-        permissionContext.workspace,
-    ));
+    const realShellTargets = await resolveRealTargets([
+        ...bashTargetPaths(permissionContext.toolCall, permissionContext.workspace),
+        ...readInputPaths(permissionContext.toolCall, permissionContext.workspace, state.turnTools),
+    ]);
     let approvalMode = state.approvalMode;
     permissionCheck: while (true) {
         throwIfTurnInterrupted(signal);
@@ -3311,6 +3312,7 @@ async function executePreparedTool(
             permissionPreferences: state.readPermissionPreferences?.() ?? [],
             extensionTools: state.turnTools,
             realShellTargets,
+            writtenToolCall: reviewToolCall,
             ...folderPermissions(state),
             ...(state.readRoots === undefined
                 ? {}
@@ -3357,6 +3359,7 @@ async function executePreparedTool(
             ...(action.path === undefined ? {} : { path: action.path }),
             ...(action.scope === undefined ? {} : { scope: action.scope }),
         }));
+        const copiesSecret = permission.actions.some(({ action }) => action.secretCopy === true);
         // A classifier that gives no decision asks instead of ending the turn.
         let askReason: string | undefined;
         if (permission.behavior === "review") {
@@ -3535,6 +3538,7 @@ async function executePreparedTool(
                     ...(ruleAsk || grantProposals.length === 0
                         ? {}
                         : { permissionGrants: grantProposals }),
+                    ...(copiesSecret ? { copiesSecret: true as const } : {}),
                     warningPredicates,
                     workspace: permissionContext.workspace,
                     ...(state.chatFolder === true ? { chat: true as const } : {}),

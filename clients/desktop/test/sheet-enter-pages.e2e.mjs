@@ -66,12 +66,16 @@ try {
     const folder = join(trial.trialRoot, "crow-yard");
     mkdirSync(folder, { recursive: true });
     await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, folder);
+    await page.locator('.nav-row[data-page="projects"]').click();
     await page.locator(".project-new-button").click();
     await page.locator('input[placeholder="Project title"]').fill("Crow chart");
     await page.getByRole("button", { name: "Create", exact: true }).click();
+    await page.waitForSelector('main[data-page="session"]', { timeout: LONG_TIMEOUT });
+    await page.locator('.nav-row[data-page="projects"]').click();
     const projectRow = page.locator(".project-row[data-project]");
     await projectRow.waitFor({ timeout: LONG_TIMEOUT });
     const projectId = await projectRow.getAttribute("data-project");
+    await projectRow.click();
     await page.locator('[data-project-tab="context"]').click();
     // The Context tab is its own web contents, so it is read and keyed through the main process.
     const panelRun = (source) => app.evaluate(async ({ webContents }, code) => {

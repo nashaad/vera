@@ -17,6 +17,7 @@ import { DevicesPage } from "./DevicesPage.tsx";
 import { ExtensionPage } from "./ExtensionPage.tsx";
 import { HomePage } from "./HomePage.tsx";
 import type { ArcListRoute, HomeRoute, Route } from "./routes.ts";
+import { ProjectsPage } from "./ProjectsPage.tsx";
 import { SearchPage } from "./SearchPage.tsx";
 import { SessionPage } from "./SessionPage.tsx";
 import { SettingsPage } from "./SettingsPage.tsx";
@@ -61,6 +62,8 @@ function OtherPage({ route, renderContent, standaloneTask, visible, tabId }: { r
             return <DesktopArc route={route} standaloneTask={standaloneTask} tabId={tabId} />;
         case "work":
             return <WorkPage />;
+        case "projects":
+            return <ProjectsPage visible={visible} />;
         case "session":
             return renderContent ? <SessionPage key={route.agentId} route={route} /> : null;
         case "search":

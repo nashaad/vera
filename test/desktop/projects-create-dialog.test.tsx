@@ -15,7 +15,7 @@ import type { ProjectRequestName, ProjectsResult, ProjectSummary, StartProjectCo
 import { NO_SESSION_TAGS } from "../../clients/ui/src/protocol/session-tags.ts";
 import type { PaneKind } from "../../clients/ui/src/registry/core.ts";
 import { resetSessionTags } from "../../clients/ui/src/state/useSessionTags.ts";
-import { SessionsView } from "../../clients/ui/src/views/SessionsView.tsx";
+import { ProjectsPage } from "../../clients/ui/src/pages/ProjectsPage.tsx";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
 import { WorkbenchContext, type WorkbenchApi } from "../../clients/ui/src/workbench/context.tsx";
 
@@ -136,7 +136,7 @@ async function mount(options: FakeHostOptions = {}): Promise<Mounted> {
     const { createRoot } = await import("react-dom/client");
     const root = createRoot(container as unknown as HTMLElement);
     await act(async () => {
-        root.render(<Shell initialRows={options.rows ?? []} view={options.view ?? <SessionsView visible />} />);
+        root.render(<Shell initialRows={options.rows ?? []} view={options.view ?? <ProjectsPage />} />);
         await new Promise((resolve) => setTimeout(resolve, 0));
     });
     return {
@@ -263,7 +263,7 @@ test("@core dialog adds a folder, creates with it, and opens the coordinator", a
         },
     }));
 
-    const trigger = view.window.document.querySelector('[aria-label="New project"]') as unknown as HTMLElement | null;
+    const trigger = view.window.document.querySelector('.project-new-button') as unknown as HTMLElement | null;
     expect(trigger).not.toBeNull();
     await act(async () => {
         trigger!.click();
@@ -327,7 +327,7 @@ test("@core dialog creates with only a name and can remove an added folder", asy
         },
     }));
     await act(async () => {
-        (view.window.document.querySelector('[aria-label="New project"]') as unknown as HTMLElement).click();
+        (view.window.document.querySelector('.project-new-button') as unknown as HTMLElement).click();
     });
     await waitFor(() => view.window.document.querySelector('[role="dialog"]') !== null);
 
@@ -355,7 +355,7 @@ test("@core dialog accepts folders dropped on the form", async () => {
         },
     }));
     await act(async () => {
-        (view.window.document.querySelector('[aria-label="New project"]') as unknown as HTMLElement).click();
+        (view.window.document.querySelector('.project-new-button') as unknown as HTMLElement).click();
     });
     await waitFor(() => view.window.document.querySelector('[role="dialog"]') !== null);
 
@@ -378,7 +378,7 @@ test("@core dialog shows too-long title, too-long ask, and project cap errors wh
     }));
 
     await act(async () => {
-        (view.window.document.querySelector('[aria-label="New project"]') as unknown as HTMLElement).click();
+        (view.window.document.querySelector('.project-new-button') as unknown as HTMLElement).click();
     });
     await waitFor(() => view.window.document.querySelector('[role="dialog"]') !== null);
     const createBtn = buttonNamed(view.window, "Create");
@@ -452,7 +452,7 @@ test("@core errors keep typed text and a partial start failure switches the acti
     }));
 
     await act(async () => {
-        (view.window.document.querySelector('[aria-label="New project"]') as unknown as HTMLElement).click();
+        (view.window.document.querySelector('.project-new-button') as unknown as HTMLElement).click();
     });
     await waitFor(() => view.window.document.querySelector('[role="dialog"]') !== null);
 
@@ -549,7 +549,7 @@ test("@core Escape and outside click close without creating and release the Esca
         },
     }));
     await act(async () => {
-        (second.window.document.querySelector('[aria-label="New project"]') as unknown as HTMLElement).click();
+        (second.window.document.querySelector('.project-new-button') as unknown as HTMLElement).click();
     });
     await waitFor(() => second.window.document.querySelector(".sheet-scrim") !== null);
     await act(async () => {
@@ -577,7 +577,7 @@ test("@core a failed folder check shows its own message and sends no create requ
     }));
 
     await act(async () => {
-        (view.window.document.querySelector('[aria-label="New project"]') as unknown as HTMLElement).click();
+        (view.window.document.querySelector('.project-new-button') as unknown as HTMLElement).click();
     });
     await waitFor(() => view.window.document.querySelector('[role="dialog"]') !== null);
     await setInput(view.window, 'input[placeholder="Project title"]', "Crow");
