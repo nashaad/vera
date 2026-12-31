@@ -144,7 +144,21 @@ try {
     const shots = join(process.cwd(), ".agent-notes", "plugins-task", "out");
     mkdirSync(shots, { recursive: true });
 
-    const app = await trial.launch({ args: COUNT_PROCESSES });
+    // The desktop runs the CLI through this script, which notes the process of each search.
+    const searchLog = join(trial.trialRoot, "search-processes");
+    const loggingBun = join(trial.trialRoot, "logging-bun");
+    const bun = process.env.VERA_DESKTOP_BUN || execFileSync("which", ["bun"], { encoding: "utf8" }).trim();
+    writeFileSync(loggingBun, `#!/bin/sh\ncase "$*" in *session-search*) echo $$ >> "${searchLog}";; esac\nexec "${bun}" "$@"\n`, { mode: 0o755 });
+    const searchProcessIds = () => existsSync(searchLog) ? readFileSync(searchLog, "utf8").trim().split("\n").map(Number) : [];
+    const isRunning = (pid) => {
+        try {
+            return process.kill(pid, 0);
+        } catch {
+            return false;
+        }
+    };
+
+    const app = await trial.launch({ args: COUNT_PROCESSES, env: { VERA_DESKTOP_BUN: loggingBun } });
     // The Plugins page also reads who needs a sign-in in this process, so previews and installs are counted by their task.
     await app.evaluate(({ utilityProcess }) => {
         const fork = utilityProcess.fork.bind(utilityProcess);
@@ -189,7 +203,8 @@ try {
     await page.waitForSelector(`text=${REPLY}`, { timeout: 45_000 });
     await until("the turn to end", async () => (await send.getAttribute("data-mode")) === "send");
 
-    // Search finds the session by what was said in it, and marks the word.
+    // Search finds the session by what was said in it, and marks the word. Each query runs in its own process.
+    if (searchProcessIds().length !== 0) throw new Error("A search process started before a search.");
     await openPage("search");
     await page.locator("input[aria-label=\"Search sessions\"]").fill(RARE.toLowerCase());
     const hit = page.locator(".list-row[data-session]").first();
@@ -198,6 +213,9 @@ try {
     if (marked !== RARE) throw new Error(`Search marked ${marked}`);
     await page.locator("input[aria-label=\"Search sessions\"]").fill("albatross");
     await page.locator(".empty-state-title", { hasText: "No matches" }).waitFor({ timeout: 15_000 });
+    await until("the search processes to stop", async () => !searchProcessIds().some(isRunning));
+    const searched = searchProcessIds().length;
+    if (searched !== 2) throw new Error(`Two queries started ${searched} search processes.`);
     await page.locator("input[aria-label=\"Search sessions\"]").fill(RARE);
     await hit.click();
     await page.waitForSelector(`text=${REPLY}`, { timeout: 15_000 });

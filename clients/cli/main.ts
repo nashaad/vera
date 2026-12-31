@@ -581,6 +581,12 @@ export async function runCli(
         return runMigrateHomeCommand(args.slice(1), output, errorOutput, dependencies);
     }
 
+    // The desktop's session search. It reads this home's session files, so it runs on this build without a host.
+    if (args[0] === "session-search" && args.length === 1) {
+        const { serveSessionSearch } = await import("../../src/session-search/child.ts");
+        process.exit(await serveSessionSearch());
+    }
+
     // The check every new build passes before it is made current: `vera update`, `vera reset` and install.sh run it.
     // It runs before the dispatch to a live host's build, since it checks this build. It starts this build's host in a throwaway home and stops it again; the user's home is never touched.
     if (args[0] === "self-check" && args.length === 1) {

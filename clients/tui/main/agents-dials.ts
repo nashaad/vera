@@ -470,7 +470,6 @@ export function closeTransientOverlaysForUiRequest(rt: TuiRuntime): void {
         rt.workspaceSidebar = undefined;
     }
     rt.searchOverlay = undefined;
-    rt.queuedSearch = undefined;
     rt.workTabView.surface.visible = false;
     if (rt.workspaceRail === undefined) {
         rt.workspaceSidebarView.surface.visible = false;

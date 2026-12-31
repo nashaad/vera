@@ -5,6 +5,7 @@ import {
     isSessionImportProvenance,
     type SessionImportTool,
 } from "./session-import-provenance.ts";
+import { readSearchLines, searchToken } from "./session-search-lines.ts";
 import { realToolCall } from "../tools/on-demand.ts";
 
 export type SessionSearchKind =
@@ -49,6 +50,7 @@ export const MAX_HITS_IN_ONE_SESSION = 50;
 export const MAX_SNIPPET_LENGTH = 96;
 const MAX_LINE_BYTES = 512 * 1_024;
 const SNIPPET_LEAD = 24;
+const FILES_READ_AT_ONCE = 8;
 
 export const NO_SEARCH_RESULTS: SessionSearchResults = Object.freeze({
     results: Object.freeze([]) as readonly SessionSearchResult[],
@@ -79,6 +81,9 @@ export interface SessionSearchShard {
     readonly truncated: boolean;
     readonly lastFile?: SearchFileRank;
 }
+
+// `session_id` searches one session. `session_path` names its file when that is outside the session directory.
+export type LocatedSessionSearchQuery = SessionSearchQuery & { readonly session_path?: string };
 
 export async function searchSessions(
     sessionDirectory: string,
@@ -145,18 +150,21 @@ export async function searchSessionShard(
 
     const results: RankedSessionSearchResult[] = [];
     let truncated = false;
-    for (const file of files) {
+    // Files are read several at a time and taken in rank order.
+    const reading: Promise<SessionSearchResult | undefined>[] = [];
+    for (const [index, file] of files.entries()) {
         if (results.length >= maxResults) {
             truncated = true;
             break;
         }
-        const result = await searchSessionFile(
-            file.path,
-            file.updatedAt,
-            needle,
-            query,
-            maxHits,
-        );
+        while (reading.length < Math.min(files.length, index + FILES_READ_AT_ONCE)) {
+            const ahead = files[reading.length]!;
+            const search = searchSessionFile(ahead.path, ahead.updatedAt, needle, query, maxHits);
+            // A failure counts only if the loop reaches this file.
+            search.catch(() => {});
+            reading.push(search);
+        }
+        const result = await reading[index];
         if (result !== undefined) results.push({ result, rank: { updatedAt: file.updatedAt, order: file.order } });
     }
     const last = files.at(-1);
@@ -182,21 +190,8 @@ export async function searchSessionFile(
     let title: string | undefined;
     let name: string | null | undefined;
     const hits: SessionSearchHit[] = [];
-    const filterToken = /^[\x20-\x7e]+$/.test(needle)
-        ? needle.split(" ").reduce(
-            (longest, token) => token.length > longest.length ? token : longest,
-            "",
-        ).toLowerCase()
-        : "";
-
-    const stream = Bun.file(path).stream();
-    const decoder = new TextDecoder("utf-8");
-    let buffered = "";
-
     const consume = (line: string): void => {
         if (line.length === 0 || line.length > MAX_LINE_BYTES) return;
-        if (title !== undefined && filterToken.length > 0
-            && canSkipSearchLine(line, filterToken)) return;
         let record: Record<string, unknown>;
         try {
             record = JSON.parse(line) as Record<string, unknown>;
@@ -234,17 +229,12 @@ export async function searchSessionFile(
         }
     };
 
-    for await (const chunk of stream) {
-        buffered += decoder.decode(chunk, { stream: true });
-        let newline = buffered.indexOf("\n");
-        while (newline !== -1) {
-            consume(buffered.slice(0, newline));
-            buffered = buffered.slice(newline + 1);
-            newline = buffered.indexOf("\n");
-        }
-        if (buffered.length > MAX_LINE_BYTES) buffered = "";
-    }
-    consume(buffered);
+    await readSearchLines(path, {
+        token: searchToken(needle),
+        maxLineChars: MAX_LINE_BYTES,
+        wantsEveryLine: () => title === undefined,
+        read: consume,
+    });
 
     if (header === undefined || hits.length === 0) return undefined;
     const workspace = typeof header.cwd === "string" ? header.cwd : "";
@@ -264,16 +254,6 @@ export async function searchSessionFile(
             : {}),
         hits,
     };
-}
-
-function canSkipSearchLine(line: string, token: string): boolean {
-    // Escapes, non-ASCII text and session metadata require the decoded record.
-    // A null message must retain its normal error path.
-    if (line[0] !== "{" || line.at(-1) !== "}" || line.includes("\\")
-        || !/^[\x20-\x7e]+$/.test(line)
-        || line.includes('"session"') || line.includes('"session_name"')
-        || /"message" *: *null/.test(line)) return false;
-    return !line.toLowerCase().includes(token);
 }
 
 function blockHit(

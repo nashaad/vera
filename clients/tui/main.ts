@@ -224,7 +224,7 @@ import { createTuiAnimationsPreviewView } from "./animations-preview.ts";
 import { createTuiProviderForgetConfirmView } from "./provider-forget-confirm.ts";
 import { createTuiOverridesResetConfirmView } from "./overrides-reset-confirm.ts";
 import { createTuiAdmissionDialogView } from "./admission-dialog.ts";
-import { searchSessionsThroughHost } from "../../src/host/session-search-client.ts";
+import { sessionSearchProcesses } from "../../src/session-search/client.ts";
 import { parseRawInputEvent, tuiInterruptAction } from "./interrupt.ts";
 import { createTuiLinesView } from "./lines-view.ts";
 import { wheelCursor } from "./list-window.ts";
@@ -988,9 +988,7 @@ export async function startConfiguredTui(
             resumeSession: agentClients.resume,
             closeSession: async (targetAgentId) =>
                 closeAgentThroughHost(await pairedSocket(), targetAgentId),
-            // Search through the host; a client-resolved path can miss the attached profile.
-            searchSessions: async (query) =>
-                searchSessionsThroughHost(await pairedSocket(), query),
+            searchSessions: sessionSearchProcesses(),
             reconnectSession: async (currentAgentId, options) => {
                 await reconnectHost(options, false, currentAgentId);
                 return attach(currentAgentId);
@@ -1209,7 +1207,7 @@ export async function startTui(
     rt.workspacePinnedIds = loadTuiPinnedSessionIds();
     // /back is a single origin, not a stack. Hold the id; resolve path and title from the listing.
     rt.terminalFocused = true;
-    rt.searchInFlight = false;
+    rt.searchRequest = 0;
 
     rt.diagnosticsScope = "session";
     rt.diagnosticsMenu = true;

@@ -92,9 +92,13 @@ window.
   the shortcut that shows or hides the panel. The New note row opens Notes and
   starts a note; it is shown while Notes is available. The composer is described
   under Composer.
-- Search finds sessions by what was said in them and by their titles. The host
-  searches the messages, tool commands and file edits of every session, and the
-  window matches titles of the sessions it has listed. Each result shows the
+- Search finds sessions by what was said in them and by their titles. A search
+  of the messages, tool commands and file edits of every session runs in a
+  separate process that reads the session files in the Vera home and exits when
+  it has answered, so it does not wait on the host or delay it. A newer query
+  stops the older one from the same place: the Search page and Cmd+K do not stop
+  each other. A search that takes longer than a minute says it did not finish.
+  This conversation reads that session's own file, wherever it is. The window matches titles of the sessions it has listed. Each result shows the
   session's title, folder (`Chat` for a chat) and age, and under it the lines
   that matched, with the words you typed marked. Everything searches all sessions; This conversation
   searches only the session last open. A menu limits the search to one folder and

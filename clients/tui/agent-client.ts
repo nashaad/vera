@@ -13,6 +13,7 @@ import type {
 export interface TuiAgentClient {
     readonly agentId?: string;
     readonly workspace?: string;
+    readonly sessionPath?: AttachedAgentClient["sessionPath"];
     readonly scratchDirectory?: string;
     readonly failed?: boolean;
     readonly viewOnly?: boolean;

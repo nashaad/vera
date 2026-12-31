@@ -291,6 +291,10 @@ export interface SessionSearchRequest {
     readonly workspace?: string;
     // Searches only this session.
     readonly agentId?: string;
+    // That session's file, which may be outside the session directory.
+    readonly sessionPath?: string;
+    // Set by the Search page. A query replaces only an older one from the same surface.
+    readonly surface?: "page";
 }
 
 export interface SessionSearchAnswer {
