@@ -45,6 +45,8 @@ export interface CompletionServiceSettings {
     readonly timeoutMs?: number;
     readonly maxOutputTokens?: number;
     readonly retryFailures?: boolean;
+    /** The session these calls are made for, when there is one. */
+    readonly sessionId?: string;
 }
 
 // How long a call may go without a stream event. Some providers send nothing while the model reasons.
@@ -134,7 +136,7 @@ export function createRoutedCompletionService(
             }
             let outcome = await attemptWithRetries(
                 adapter, candidate, safeRequest, candidateMaxTokens, signal,
-                idleMs, settings.retryFailures === true,
+                idleMs, settings.retryFailures === true, settings.sessionId,
             );
             if (
                 outcome.kind === "failed"
@@ -143,7 +145,7 @@ export function createRoutedCompletionService(
             ) {
                 outcome = await attemptWithRetries(
                     adapter, candidate, safeRequest, outcome.allowance, signal,
-                    idleMs, settings.retryFailures === true,
+                    idleMs, settings.retryFailures === true, settings.sessionId,
                 );
             }
             if (outcome.kind === "answered") {
@@ -207,11 +209,12 @@ async function attemptWithRetries(
     signal: AbortSignal,
     idleMs: number,
     retryFailures: boolean,
+    sessionId: string | undefined,
 ): Promise<AttemptOutcome> {
     let retries = 0;
     while (true) {
         const outcome = await attempt(
-            adapter, candidate, request, maxTokens, signal, idleMs,
+            adapter, candidate, request, maxTokens, signal, idleMs, sessionId,
         );
         if (!retryFailures || outcome.kind !== "failed"
             || outcome.failure?.resolution !== "retry") {
@@ -240,6 +243,7 @@ async function attempt(
     maxTokens: number,
     signal: AbortSignal,
     idleMs: number,
+    sessionId: string | undefined,
 ): Promise<AttemptOutcome> {
     const idle = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -255,7 +259,10 @@ async function attempt(
     });
     rearm();
     try {
+        // Everything that uses this service is a side call, never a turn.
         const stream = adapter.stream({
+            requestRole: "chore",
+            ...(sessionId === undefined ? {} : { sessionId }),
             ...(candidate.provider === undefined
                 ? {}
                 : { provider: candidate.provider }),

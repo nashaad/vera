@@ -135,6 +135,7 @@ test("a failed prefix append does not write a later result", async () => {
     const writes: string[] = [];
     const runtime = new ToolRuntime(process.cwd());
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [], events, hooks: new ToolHooks(), toolRuntime: runtime,
         inbound: new InboundCommandRouter(channel.engine, events),
         approvalMode: "auto", enabledToolEffects: ["agent_roster"],
@@ -193,6 +194,7 @@ test("an inbox acknowledgement follows its durable result before a slow call set
         },
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [], store, events, toolRuntime: runtime, hooks: new ToolHooks(),
         inbound: new InboundCommandRouter(channel.engine, events),
         approvalMode: "auto", enabledToolEffects: ["agent_inbox", "agent_roster"],
@@ -253,6 +255,7 @@ test("a missing committed-effect owner fails after the result is saved", async (
     const writes: string[] = [];
     const runtime = new ToolRuntime(process.cwd());
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [], events, hooks: new ToolHooks(), toolRuntime: runtime,
         inbound: new InboundCommandRouter(channel.engine, events),
         approvalMode: "auto", enabledToolEffects: ["agent_roster"],
@@ -328,6 +331,7 @@ async function runBatch(firstHeld: boolean): Promise<string> {
         },
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [], store, events, hooks, toolRuntime: runtime,
         inbound: new InboundCommandRouter(channel.engine, events),
         approvalMode: "auto", extensionTools: [probe],

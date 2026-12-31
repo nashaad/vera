@@ -42,6 +42,7 @@ test.skipIf(process.platform === "win32")("@core a stopped grep turn finishes an
     const inbound = new InboundCommandRouter(channel.engine, events);
     const runtime = new ToolRuntime(fixture.workspace);
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [], store, toolRuntime: runtime, inbound, events,
         hooks: new ToolHooks(), approvalMode: "auto", loadOptionalContext: false,
     };
@@ -134,6 +135,7 @@ test.skipIf(process.platform === "win32")("@core a timed out search is visible a
         },
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [], store, toolRuntime: runtime, inbound, events,
         hooks: new ToolHooks(), approvalMode: "auto", loadOptionalContext: false,
         extensionTools: [shortSearch],

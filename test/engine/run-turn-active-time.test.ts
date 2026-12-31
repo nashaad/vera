@@ -61,6 +61,7 @@ test("runTurn excludes time spent waiting for an ask_user answer", async () => {
     const events = new EngineEventBus();
     events.subscribe(createProtocolEncoder(channel.engine));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store,
         toolRuntime: new ToolRuntime(process.cwd()),

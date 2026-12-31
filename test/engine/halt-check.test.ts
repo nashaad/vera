@@ -67,6 +67,7 @@ async function setup(
     const channel = createInProcessChannel();
     const events = new EngineEventBus();
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),

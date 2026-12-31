@@ -160,6 +160,11 @@ export function sessionIsSubagent(header: SessionHeader): boolean {
     return header.parentId !== undefined || header.delegation !== undefined;
 }
 
+/** A subagent and a project thread are both spawned to do work for another session. */
+export function sessionTurnRole(header: SessionHeader): "lead" | "worker" {
+    return sessionIsSubagent(header) || header.projectRole === "thread" ? "worker" : "lead";
+}
+
 export interface SessionDelegation {
     readonly kind: "subagent";
     readonly parentId: string;

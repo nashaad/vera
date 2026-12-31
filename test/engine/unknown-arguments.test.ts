@@ -16,6 +16,7 @@ test("unknown arguments on an effect tool are noted on the resolved result", asy
     const events = new EngineEventBus();
     events.subscribe(createProtocolEncoder(channel.engine));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),

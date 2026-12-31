@@ -120,6 +120,7 @@ test("@core the host replicates an active completion to the worker and settles i
         },
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         sessionId: "parent",
         messages: [],
         store: worker,

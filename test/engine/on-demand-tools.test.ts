@@ -125,6 +125,7 @@ async function session(script: readonly AssistantMessage[], options: SessionOpti
     const events = new EngineEventBus();
     events.subscribe(createProtocolEncoder(channel.engine));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store,
         toolRuntime: new ToolRuntime(root),

@@ -136,6 +136,7 @@ for (const { vision, removeBeforeAttachment } of [
             const events = new EngineEventBus();
             let reviews = 0;
             const state: RunTurnState = {
+                turnRole: "lead",
                 messages: [],
                 store,
                 events,

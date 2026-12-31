@@ -87,6 +87,7 @@ test("a turn fans out to updates and a per-session event log", async () => {
     });
 
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),
@@ -221,6 +222,7 @@ test("a turn given no event log path writes no log at all", async () => {
     const channel = createInProcessChannel();
     const events = new EngineEventBus();
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),
@@ -567,6 +569,7 @@ test("@core a turn saves only its last request and the next turn replaces it", a
     const sessionPath = join(workspace, "session.jsonl");
     const store = await SessionStore.create(sessionPath, { sessionId: "crow", cwd: workspace });
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store,
         toolRuntime: new ToolRuntime(workspace),
@@ -635,6 +638,7 @@ test("@core a thrown turn saves and releases its last request", async () => {
         return append(message);
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [], store, toolRuntime: new ToolRuntime(workspace),
         inbound: new InboundCommandRouter(channel.engine, events), events,
         hooks: new ToolHooks(), approvalMode: "auto", loadOptionalContext: false,

@@ -158,6 +158,8 @@ export async function askSession(
         && message.content.some((block) => block.type === "image_attachment")
     );
     const request: ModelRequest = {
+        requestRole: "chore",
+        sessionId: id,
         provider,
         model: saved.model,
         maxTokens: call.maxTokens ?? saved.maxTokens,

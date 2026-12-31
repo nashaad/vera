@@ -33,6 +33,7 @@ test("@core an interrupted turn persists partial output and a separate tool-free
         let toolsStarted = 0;
         hooks.registerTurnEnding(() => { endingHooks += 1; return { power: "observe" }; });
         const state: RunTurnState = {
+            turnRole: "lead",
             messages: [], store, inbound: router, events, hooks,
             toolRuntime: new ToolRuntime(workspace), approvalMode: "auto",
         };
@@ -119,6 +120,7 @@ test("@core closing output is published only after append and append failure is 
             events.subscribe(protocol);
             const router = new InboundCommandRouter(channel.engine, events);
             const state: RunTurnState = {
+                turnRole: "lead",
                 messages: [], store, inbound: router, events, hooks: new ToolHooks(),
                 toolRuntime: new ToolRuntime(workspace), approvalMode: "auto", loadOptionalContext: false,
             };
@@ -197,6 +199,7 @@ test("@core interruption cancels a foreground tool and prevents later hooks and 
         const requests: ModelRequest[] = [];
         const faux = new FauxAdapter([request, closing]);
         const state: RunTurnState = {
+            turnRole: "lead",
             messages: [], store, inbound: router, events, hooks,
             toolRuntime: new ToolRuntime(workspace), approvalMode: "auto", extensionTools: [tool],
             reviewToolCall: async () => ({ decision: "allow", reason: "Allowed", riskLevel: "low", userAuthorization: "unknown" }),
@@ -259,6 +262,7 @@ test("@core interruption closes a non-cooperative tool before its late result", 
         const faux = new FauxAdapter([request, closing]);
         const runtime = new ToolRuntime(workspace);
         const state: RunTurnState = {
+            turnRole: "lead",
             messages: [], store, inbound: router, events, hooks, toolRuntime: runtime,
             approvalMode: "auto", extensionTools: [tool], loadOptionalContext: false,
             applyToolEffect: async () => { effects += 1; return { kind: "output", output: "effect", isError: false }; },
@@ -329,6 +333,7 @@ test("@core interruption retains a finished parallel result and cancels its stuc
         };
         const closing: AssistantMessage = { ...request, content: [{ type: "text", text: "Stopped" }], stopReason: "stop" };
         const state: RunTurnState = {
+            turnRole: "lead",
             messages: [], store, inbound: router, events, hooks: new ToolHooks(),
             toolRuntime: new ToolRuntime(workspace), approvalMode: "auto", extensionTools: [tool], loadOptionalContext: false,
             reviewToolCall: async () => ({ decision: "allow", reason: "Allowed", riskLevel: "low", userAuthorization: "unknown" }),
@@ -386,6 +391,7 @@ test("@core interruption closes a pending approval and ignores a late approval",
         const faux = new FauxAdapter([request, closing]);
         const requests: ModelRequest[] = [];
         const state: RunTurnState = {
+            turnRole: "lead",
             messages: [], store, inbound: router, events, hooks: new ToolHooks(),
             toolRuntime: new ToolRuntime(workspace), approvalMode: "ask", extensionTools: [tool],
             loadOptionalContext: false,
@@ -443,6 +449,7 @@ test("@core interruption during a continuation write prevents normal compaction"
             const requests: ModelRequest[] = [];
             let compactions = 0;
             const state: RunTurnState = {
+                turnRole: "lead",
                 messages: [], store, inbound: router, events, hooks,
                 toolRuntime: new ToolRuntime(workspace), approvalMode: "auto", loadOptionalContext: false,
                 async compact() { compactions += 1; },
@@ -485,6 +492,7 @@ test("@core continuation compaction follows the interruption signal", async () =
             const faux = new FauxAdapter([first, closing]);
             const requests: ModelRequest[] = [];
             const state: RunTurnState = {
+                turnRole: "lead",
                 messages: [], store, inbound: router, events, hooks,
                 toolRuntime: new ToolRuntime(workspace), approvalMode: "auto", loadOptionalContext: false,
                 async compact(signal) {
@@ -550,6 +558,7 @@ test("@core interruption detaches non-cooperative pre-turn and ending hooks", as
             };
             const faux = new FauxAdapter([response, response]);
             const state: RunTurnState = {
+                turnRole: "lead",
                 messages: [], store, inbound: router, events, hooks,
                 toolRuntime: new ToolRuntime(workspace), approvalMode: "auto", loadOptionalContext: false,
             };
@@ -608,6 +617,7 @@ test("@core interruption stops a hook chain before closing", async () => {
         const faux = new FauxAdapter([toolRequest, closing]);
         const adapter: ModelAdapter = { stream(request) { requests.push(request); return faux.stream(request); } };
         const state: RunTurnState = {
+            turnRole: "lead",
             messages: [], store, inbound: router, events, hooks,
             toolRuntime: new ToolRuntime(workspace), approvalMode: "auto",
         };

@@ -228,6 +228,7 @@ function setup(
     const events = new EngineEventBus();
     events.subscribe(createProtocolEncoder(channel.engine as AgentUpdateSender));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store,
         ...(readImageContent === undefined ? {} : { readImageContent }),

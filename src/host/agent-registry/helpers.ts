@@ -414,6 +414,7 @@ export interface RoutedOneshotRequest {
     readonly systemPrompt?: string;
     readonly messages: readonly OneshotMessage[];
     readonly maxTokens?: number;
+    readonly sessionId?: string;
 }
 
 export function routedOneshot(
@@ -422,6 +423,7 @@ export function routedOneshot(
     signal: AbortSignal,
 ): Promise<CompletionResult> {
     const complete = createRoutedCompletionService(adapter, {
+        ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
         models: [{
             model: request.model,
             ...(request.provider === undefined

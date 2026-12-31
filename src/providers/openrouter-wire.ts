@@ -14,6 +14,7 @@ import type {
     ModelStopReason,
     ModelTool,
     ModelUsage,
+    ModelRequestRole,
 } from "../model/types.ts";
 import type { ProviderReasoningEffort } from "../model/reasoning-effort.ts";
 import type { CacheRetention } from "../model/prompt-cache.ts";
@@ -27,6 +28,8 @@ import {
 } from "./definitions.ts";
 
 export interface OpenRouterChatRequest {
+    readonly requestRole?: ModelRequestRole;
+    readonly sessionId?: string;
     readonly model: string;
     readonly maxTokens?: number;
     readonly messages: ChatMessages[];

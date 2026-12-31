@@ -35,6 +35,7 @@ export interface ToolReviewRequest {
     readonly reason: string;
     readonly pathFacts?: readonly ReviewerPathFacts[];
     readonly transcript?: readonly ModelMessage[];
+    readonly sessionId?: string;
 }
 
 export type ToolReviewRiskLevel = ClassifierRiskLevel;
@@ -377,6 +378,10 @@ export function createToolReviewer(
             for (;;) {
                 try {
                     const stream = options.adapter.stream({
+                        requestRole: "chore",
+                        ...(request.sessionId === undefined
+                            ? {}
+                            : { sessionId: request.sessionId }),
                         ...(options.provider === undefined
                             ? {}
                             : { provider: options.provider }),

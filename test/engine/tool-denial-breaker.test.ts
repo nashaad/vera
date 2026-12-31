@@ -76,6 +76,7 @@ async function harness(
     events.subscribe(createProtocolEncoder(channel.engine));
     events.subscribe((event) => observed.push(event));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),
@@ -367,6 +368,7 @@ test("the breaker's terminal outcome survives to the real session file and log",
     });
     events.subscribe(logger);
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store,
         toolRuntime: new ToolRuntime(root),

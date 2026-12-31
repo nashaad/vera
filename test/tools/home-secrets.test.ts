@@ -312,6 +312,7 @@ test("@core the stored session record holds the redacted result", async () => {
         },
         { role: "assistant", content: [{ type: "text", text: "done" }], source, usage: emptyUsage(), stopReason: "stop" },
     ]), "test", {
+        turnRole: "lead",
         messages: [],
         store: await SessionStore.create(sessionPath, { sessionId: "secrets", cwd: workspace }),
         toolRuntime: new ToolRuntime(workspace),

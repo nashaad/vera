@@ -112,6 +112,7 @@ test("a deny added while the call waits denies that call", async () => {
     events.subscribe(createProtocolEncoder(channel.engine));
     let rules: readonly PermissionRule[] = [];
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -210,6 +211,7 @@ function permissionTurn(
     const events = new EngineEventBus();
     events.subscribe(createProtocolEncoder(channel.engine));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),

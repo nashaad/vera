@@ -66,6 +66,7 @@ function testState(
     approvalMode: "auto" | "readonly",
 ): RunTurnState {
     return {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),

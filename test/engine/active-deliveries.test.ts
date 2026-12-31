@@ -126,6 +126,7 @@ async function setup(options: {
         },
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         sessionId: "parent",
         messages: [],
         store,
