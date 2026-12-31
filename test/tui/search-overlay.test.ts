@@ -731,3 +731,8 @@ test("the query is drawn in the card's input box, not as a result row", () => {
     expect(searchOverlayText(state, { width: 78, now: NOW }))
         .toStartWith("> fallback\n");
 });
+
+test("this conversation search names the session's file", () => {
+    const state = { ...startSearchOverlay("/p", { sessionId: "s1", sessionPath: "/elsewhere/s1.jsonl", scope: "conversation" }), query: "crow" };
+    expect(searchOverlayQuery(state)).toEqual({ query: "crow", session_id: "s1", session_path: "/elsewhere/s1.jsonl" });
+});

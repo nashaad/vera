@@ -65,6 +65,7 @@ export interface SessionRow {
     // Milliseconds since the epoch; absent when the host reported no usable time.
     readonly updatedAt?: number;
     readonly live: boolean;
+    readonly sessionPath?: string;
     readonly kind?: string;
     // A chat has no outside folder; its workspace is the session's own files folder.
     readonly chat: boolean;
@@ -97,6 +98,7 @@ export function sessionRows(list: AgentListFacts): readonly SessionRow[] {
             status: statusOf(fields.status),
             ...(Number.isFinite(updated) ? { updatedAt: updated } : {}),
             live: fields.live === true,
+            ...(typeof fields.session_path === "string" ? { sessionPath: fields.session_path } : {}),
             ...(typeof fields.kind === "string" ? { kind: fields.kind } : {}),
             archived: fields.archived === true,
             chat: fields.chat === true,

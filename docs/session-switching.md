@@ -59,6 +59,11 @@ whenever Vera starts, set `tui.sidebar.open_at_launch` to `true` in
 
 ## Search for past work
 
+Each query is searched in a separate process that reads the session files in the
+Vera home and exits when it has answered, so it does not wait on the host or
+delay it. A newer query stops the search before it, and a search that takes
+longer than a minute says it did not finish.
+
 | Command or key | Search scope |
 | --- | --- |
 | Ctrl+F | The conversation on screen. |

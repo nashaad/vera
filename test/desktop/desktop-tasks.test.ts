@@ -398,6 +398,9 @@ test("@core the main process loads no task code; each task process loads its own
     expect(inDesktop(main.files, "update")).toEqual(["update/task-protocol.ts"]);
     expect(inDesktop(main.files, "git")).toEqual(["git/task-protocol.ts"]);
     expect(inDesktop(main.files, "arc-assessment")).toEqual(["arc-assessment/task-protocol.ts"]);
+    expect(inDesktop(main.files, "session-search")).toEqual(["session-search/task-protocol.ts"]);
+    expect(main.files).not.toContain(join(REPOSITORY, "src", "store", "session-search.ts"));
+    expect(main.files).not.toContain(join(REPOSITORY, "src", "session-search", "child.ts"));
     expect(main.files).not.toContain(join(REPOSITORY, "clients", "shared", "updates.ts"));
     expect(main.files).not.toContain(join(REPOSITORY, "src", "config.ts"));
     expect([...main.packages].filter((name) => name.startsWith("zod"))).toEqual([]);

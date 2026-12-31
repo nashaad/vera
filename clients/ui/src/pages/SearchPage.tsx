@@ -58,6 +58,7 @@ export function SearchPage() {
         ? chosenWorkspace
         : undefined;
     const filter: SearchFilter = { workspace, agentId: conversationId };
+    const conversationPath = rows.find((row) => row.id === conversationId)?.sessionPath;
     const current: SearchKey = { query: query.trim(), ...filter };
 
     useEffect(() => {
@@ -81,8 +82,10 @@ export function SearchPage() {
             query,
             ...(workspace === undefined ? {} : { workspace }),
             ...(conversationId === undefined ? {} : { agentId: conversationId }),
+            ...(conversationPath === undefined ? {} : { sessionPath: conversationPath }),
+            surface: "page",
         }).then(land, () => land({ ok: false, reason: "The search did not finish." }));
-    }, [query, workspace, conversationId]);
+    }, [query, workspace, conversationId, conversationPath]);
 
     const hostMatches = answer !== undefined && answer.result.ok
         ? answer.result.matches.filter((match) => inScope(match.agentId, match.workspace, filter))

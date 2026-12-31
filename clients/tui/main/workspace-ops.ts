@@ -382,7 +382,6 @@ export function openResumePicker(rt: TuiRuntime): void {
 export function closeWorkSurfaces(rt: TuiRuntime): void {
     rt.workTab = undefined;
     rt.searchOverlay = undefined;
-    rt.queuedSearch = undefined;
     rt.workTabView.surface.visible = false;
     rt.searchOverlayView.surface.visible = false;
     rt.composer.focus();
@@ -458,40 +457,24 @@ export function runSearchOverlayAction(rt: TuiRuntime,
     beginSearch(rt, action.query);
 }
 
+// Only the answer to the newest search is shown.
 export function beginSearch(rt: TuiRuntime, query: SessionSearchQuery): void {
-    if (rt.searchInFlight) {
-        rt.queuedSearch = query;
-        return;
-    }
-    rt.searchInFlight = true;
-    const finish = (): void => {
-        rt.searchInFlight = false;
-        const next = rt.queuedSearch;
-        rt.queuedSearch = undefined;
-        if (next !== undefined && !rt.shuttingDown
-            && rt.searchOverlay !== undefined) {
-            beginSearch(rt, next);
-        }
-    };
+    const request = ++rt.searchRequest;
+    const wanted = (): boolean => request === rt.searchRequest && !rt.shuttingDown
+        && rt.searchOverlay !== undefined;
     void rt.dependencies.searchSessions!(query).then((results) => {
-        if (!rt.shuttingDown && rt.searchOverlay !== undefined) {
-            rt.searchOverlay = applySearchResults(
-                rt.searchOverlay,
-                query,
-                results,
-            );
-            renderState(rt);
-        }
+        if (!wanted()) return;
+        rt.searchOverlay = applySearchResults(rt.searchOverlay!, query, results);
+        renderState(rt);
     }, (error) => {
-        if (!rt.shuttingDown && rt.searchOverlay !== undefined) {
-            rt.searchOverlay = applySearchFailure(
-                rt.searchOverlay,
-                query,
-                error instanceof Error ? error.message : String(error),
-            );
-            renderState(rt);
-        }
-    }).finally(finish);
+        if (!wanted()) return;
+        rt.searchOverlay = applySearchFailure(
+            rt.searchOverlay!,
+            query,
+            error instanceof Error ? error.message : String(error),
+        );
+        renderState(rt);
+    });
 }
 
 export function openNamePrompt(rt: TuiRuntime, 
@@ -513,6 +496,9 @@ export function openSearchOverlay(rt: TuiRuntime, scope?: SearchScope): void {
         ...(target.agentId === undefined
             ? {}
             : { sessionId: target.agentId }),
+        ...(target.sessionPath === undefined
+            ? {}
+            : { sessionPath: target.sessionPath }),
         ...(scope === undefined ? {} : { scope }),
     });
     rt.composer.blur();

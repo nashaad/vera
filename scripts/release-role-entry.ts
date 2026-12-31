@@ -36,6 +36,9 @@ switch (role) {
     case "page-server":
         await (await import("../src/page-server/main.ts")).runPageServerEntrypoint();
         break;
+    case "session-search":
+        process.exit(await (await import("../src/session-search/child.ts")).serveSessionSearch());
+        break;
     case "import":
         await import("../src/host/session-import-child.ts");
         break;

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { parseResults, searchArgument } from "../../clients/desktop/src/search-requests.ts";
+import { searchArgument } from "../../clients/desktop/src/session-search/task-protocol.ts";
 import { inScope, markSnippet, mergeMatches, titleMatches, workspaceChoices } from "../../clients/ui/src/pages/search.ts";
 import type { SessionSearchMatch } from "../../clients/ui/src/protocol/bridge.ts";
 import type { SessionRow } from "../../clients/ui/src/protocol/sessions.ts";
@@ -24,69 +24,6 @@ test("@core the search argument trims the query and drops empty, over-long and r
     expect(searchArgument({ query: "plan", workspace: "crow/vera" })).toEqual({ query: "plan" });
     expect(searchArgument({ query: "plan", agentId: "" })).toEqual({ query: "plan" });
     expect(searchArgument("plan")).toBeUndefined();
-});
-
-test("@core a search reply maps session_id to agentId and keeps the host order", () => {
-    const parsed = parseResults({
-        truncated: true,
-        results: [
-            {
-                session_id: "s1",
-                title: "Plan",
-                workspace: "/p/crow",
-                updated_at: "2026-11-01T10:00:00Z",
-                hits: [
-                    { kind: "user_message", snippet: "the plan", entry_id: "entry-1" },
-                    { kind: "tool_command", snippet: "a command", entry_id: null },
-                ],
-            },
-            { session_id: "s2", title: "Other", workspace: "/p/parrot", updated_at: "not a time", hits: [] },
-        ],
-    });
-    expect(parsed?.ok).toBe(true);
-    if (parsed?.ok !== true) return;
-    expect(parsed.truncated).toBe(true);
-    expect(parsed.matches.map((match) => match.agentId)).toEqual(["s1", "s2"]);
-    expect(parsed.matches[0]?.hits).toEqual([
-        { kind: "user_message", snippet: "the plan", entryId: "entry-1" },
-        { kind: "tool_command", snippet: "a command", entryId: null },
-    ]);
-    expect(Number.isNaN(parsed.matches[1]?.updatedAt)).toBe(true);
-});
-
-test("@core a search reply with an unknown hit kind is refused", () => {
-    expect(parseResults({
-        truncated: false,
-        results: [{
-            session_id: "s1",
-            title: "Plan",
-            workspace: "/p",
-            updated_at: "2026-11-01T10:00:00Z",
-            hits: [{ kind: "system_prompt", snippet: "x", entry_id: null }],
-        }],
-    })).toBeUndefined();
-});
-
-test("@core a search reply requires a string or null entry_id on each hit", () => {
-    const reply = (hit: unknown) => ({
-        truncated: false,
-        results: [{ session_id: "s1", title: "Plan", workspace: "/p", updated_at: "2026-11-01T10:00:00Z", hits: [hit] }],
-    });
-    expect(parseResults(reply({ kind: "user_message", snippet: "x" }))).toBeUndefined();
-    expect(parseResults(reply({ kind: "user_message", snippet: "x", entry_id: 42 }))).toBeUndefined();
-    expect(parseResults(reply({ kind: "user_message", snippet: "x", entry_id: {} }))).toBeUndefined();
-});
-
-test("@core a search reply with more than 20 results is refused", () => {
-    const result = (index: number) => ({
-        session_id: `s${index}`,
-        title: "t",
-        workspace: "/p",
-        updated_at: "2026-11-01T10:00:00Z",
-        hits: [],
-    });
-    expect(parseResults({ truncated: false, results: Array.from({ length: 20 }, (_, i) => result(i)) })?.ok).toBe(true);
-    expect(parseResults({ truncated: false, results: Array.from({ length: 21 }, (_, i) => result(i)) })).toBeUndefined();
 });
 
 test("a snippet marks the query case-insensitively and leaves a miss unmarked", () => {

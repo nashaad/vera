@@ -94,7 +94,7 @@ import {
 } from "../startup-profile.ts";
 import {
     selectedVeraHome,
-    veraRuntimeDirectoryIn,
+    veraSessionDirectoryIn,
 } from "../profile-paths.ts";
 import {
     isContextMeasurement,
@@ -3455,7 +3455,7 @@ export function defaultSessionPath(sessionId: string): string {
 }
 
 export function defaultSessionDirectory(home?: string): string {
-    return join(veraRuntimeDirectoryIn(selectedVeraHome(home)), "sessions");
+    return veraSessionDirectoryIn(selectedVeraHome(home));
 }
 
 function messageStamps(
