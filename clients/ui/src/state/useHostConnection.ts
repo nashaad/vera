@@ -18,7 +18,8 @@ export interface HostConnection {
     // Reads the session list now rather than at the next poll.
     refreshSessions(): void;
     refreshApprovalDefault(): void;
-    showMoreSessions(): void;
+    /** `onNoPage` runs when no host is attached or the request ends without a page. */
+    showMoreSessions(onNoPage?: () => void): void;
     listAgents(options?: ListAgentsOptions): Promise<AgentListFacts>;
     getWorkRows(ids: readonly string[], signal?: AbortSignal): Promise<{ readonly sessions: Readonly<Record<string, WorkRowFacts>> }>;
     backgroundCommands(request: BackgroundTaskRequest): Promise<BackgroundTaskResponse>;
@@ -119,15 +120,20 @@ export function useHostConnection(log: OutputLog): HostConnection {
         });
     }, []);
 
-    const showMoreSessions = useCallback((): void => {
+    const showMoreSessions = useCallback((onNoPage?: () => void): void => {
         const client = clientRef.current;
+        if (client === undefined) onNoPage?.();
+        // A request already in flight answers for this one.
         if (client === undefined || pagerRef.current.isBusy) return;
         const generation = generationRef.current;
         void pagerRef.current.loadMore((cursor) => client.listAgents(sessionPageOptions(cursor))).then((update) => {
             if (generationRef.current === generation && update !== undefined) {
                 dispatch({ type: "sessions", ...update });
+            } else {
+                onNoPage?.();
             }
         }).catch((error: unknown) => {
+            onNoPage?.();
             if (generationRef.current === generation) {
                 log.append("warning", `Session page failed: ${messageOf(error)}`);
                 dispatch({ type: "notice", message: messageOf(error) });

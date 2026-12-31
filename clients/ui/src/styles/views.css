@@ -691,21 +691,21 @@ html[data-mod-held="true"] .session-line[data-shortcut-slot] .session-pin {
 }
 
 .session-line:hover .session-spinner,
-.session-line:focus-within .session-spinner {
+.session-line:has(:focus-visible) .session-spinner {
     animation-play-state: paused;
 }
 
 .session-line:hover .session-more,
-.session-line:focus-within .session-more {
+.session-line:has(:focus-visible) .session-more {
     opacity: 1;
 }
 
 .session-line:hover .session-time,
-.session-line:focus-within .session-time,
+.session-line:has(:focus-visible) .session-time,
 .session-line:hover .session-spinner,
-.session-line:focus-within .session-spinner,
+.session-line:has(:focus-visible) .session-spinner,
 .session-line:hover .session-dot,
-.session-line:focus-within .session-dot {
+.session-line:has(:focus-visible) .session-dot {
     visibility: hidden;
 }
 

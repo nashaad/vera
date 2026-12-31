@@ -40,6 +40,8 @@ export interface SidebarRowEntry {
 const CHATS_KEY = "chats";
 const FOLDER_KEY = "folder:";
 export const ARCHIVED_KEY = "archived";
+/** How many chats the sidebar list starts with, and how many Show more adds. */
+export const CHATS_PER_STEP = 20;
 
 // Drops each session in `ids` and every subagent below it at any depth, even when the owned parent row is not loaded.
 export function withoutFamilies(rows: readonly SessionRow[], ids: ReadonlySet<string>): readonly SessionRow[] {
@@ -183,6 +185,66 @@ export function buildSidebarTree(
         });
     }
     return { sections };
+}
+
+export interface LimitedSidebarTree {
+    readonly tree: SidebarTree;
+    /** Chats in the flat list and the folder groups that are listed, a family counting as one. */
+    readonly listed: number;
+    readonly leftOut: number;
+    /** The limit that lists the next step of chats, counting rows still to be loaded. */
+    readonly nextLimit: number;
+}
+
+// A row with no usable time cannot be called old, so it ranks as newest.
+function updateTime(row: SessionRow): number {
+    return row.updatedAt !== undefined && Number.isFinite(row.updatedAt) ? row.updatedAt : Number.MAX_VALUE;
+}
+
+function familyTime(node: SidebarNode): number {
+    return node.children.reduce((newest, child) => Math.max(newest, familyTime(child)), updateTime(node.row));
+}
+
+function inUse(node: SidebarNode, openIds: ReadonlySet<string>): boolean {
+    return openIds.has(node.row.id) || node.row.status === "working" || node.row.status === "waiting"
+        || node.children.some((child) => inUse(child, openIds));
+}
+
+/**
+ * Keeps the `limit` newest families of the flat list and the folder groups, and any
+ * other family that is open, working or waiting. Pinned, Archived and a collapsed
+ * Chats section are whole and use none of the count. An expanded Chats section
+ * lists at least its newest family.
+ */
+export function limitSidebarChats(
+    tree: SidebarTree,
+    limit: number,
+    openIds: ReadonlySet<string>,
+    closedSections: ReadonlySet<string> = new Set(),
+): LimitedSidebarTree {
+    const limitedSection = (section: SidebarSection): boolean => section.kind !== "pinned" && section.kind !== "archived"
+        && !(section.kind === "chats" && closedSections.has(section.key));
+    const newestFirst = tree.sections.filter(limitedSection)
+        .flatMap((section) => section.nodes)
+        .sort((left, right) => familyTime(right) - familyTime(left));
+    const listed = new Set(newestFirst.filter((node, rank) => rank < limit || inUse(node, openIds)));
+    // An expanded heading never opens onto nothing.
+    const chats = tree.sections.find((section) => section.kind === "chats" && limitedSection(section));
+    if (chats !== undefined && !chats.nodes.some((node) => listed.has(node))) {
+        const newest = newestFirst.find((node) => chats.nodes.includes(node));
+        if (newest !== undefined) listed.add(newest);
+    }
+    const sections = tree.sections.flatMap((section) => {
+        if (!limitedSection(section)) return [section];
+        const nodes = section.nodes.filter((node) => listed.has(node));
+        return nodes.length === 0 ? [] : [{ ...section, nodes }];
+    });
+    const leftOut = newestFirst.filter((node) => !listed.has(node));
+    const lastOfStep = leftOut[CHATS_PER_STEP - 1];
+    const nextLimit = lastOfStep === undefined
+        ? newestFirst.length + CHATS_PER_STEP - leftOut.length
+        : newestFirst.indexOf(lastOfStep) + 1;
+    return { tree: { sections }, listed: listed.size, leftOut: leftOut.length, nextLimit };
 }
 
 // Every listed row in tree order, for a page that shows all of them without grouping.
