@@ -50,6 +50,7 @@ import {
     type PlacementRoots,
     placeInWorkspace,
 } from "./workspace-scope.ts";
+import { keepsProjectEnv, loneCopy } from "./secret-copy.ts";
 import {
     applyPermissionGrant,
     isPermissionGrant,
@@ -106,6 +107,8 @@ export interface PermissionAction {
     readonly otherWorktree?: true;
     // Set only for a command that reads a file or folder that is secret by its place.
     readonly secretPlace?: true;
+    // A `.env` that a command copies within the project under the same name.
+    readonly secretCopy?: true;
     // Set only for a write by a file tool under a declared session write root.
     readonly writeRoot?: true;
     readonly operation?: string;
@@ -118,8 +121,10 @@ export interface PermissionRequest {
     readonly toolCall: HookToolCall;
     readonly workspace: string;
     readonly homeDirectory: string;
-    // Keyed by bashTargetPaths output. When set, a target missing from it is unknown.
+    // Keyed by bashTargetPaths and readInputPaths output. A shell write missing from it is unknown.
     readonly realShellTargets?: ReadonlyMap<string, string>;
+    // The call before file tools replaced a path with the file it leads to.
+    readonly writtenToolCall?: HookToolCall;
     // Canonical roots; only file-tool writes use them.
     readonly writeRoots?: readonly string[];
     // Canonical roots; only reads of a path use them.
@@ -215,6 +220,7 @@ export interface DecideToolPermissionOptions {
     readonly extensionTools?: readonly RegisteredTool[];
     readonly scratchDir?: string;
     readonly realShellTargets?: ReadonlyMap<string, string>;
+    readonly writtenToolCall?: HookToolCall;
     // Canonical roots from the session header; only file-tool writes match them.
     readonly writeRoots?: readonly string[];
     // Canonical roots from the session header; only reads of a path match them.
@@ -500,10 +506,14 @@ const NPM_QUERY_FLAG = new RegExp(
 const NPM_QUERY_OPERAND = /^(?:@[\w.-]+\/)?\w[\w.-]*(?:@[\w.^~<>=*+ -]*)?$/;
 
 function queryingNpm(args: readonly string[]): boolean {
-    return matchingSubcommand(["list", "ls", "view", "outdated", "why"])(args)
-        && args.slice(1).every((word) =>
-            NPM_QUERY_FLAG.test(word) || NPM_QUERY_OPERAND.test(word)
-        );
+    if (!matchingSubcommand(["list", "ls", "view", "outdated", "why"])(args)) {
+        return false;
+    }
+    // `-r` means nothing to npm when it lists.
+    const lists = args[0] === "list" || args[0] === "ls";
+    return args.slice(1).every((word) =>
+        (lists && word === "-r") || NPM_QUERY_FLAG.test(word) || NPM_QUERY_OPERAND.test(word)
+    );
 }
 
 // --python runs the interpreter it names and --log writes a file.
@@ -815,6 +825,9 @@ export function decideToolPermission(
         ...(options.realShellTargets === undefined
             ? {}
             : { realShellTargets: options.realShellTargets }),
+        ...(options.writtenToolCall === undefined
+            ? {}
+            : { writtenToolCall: options.writtenToolCall }),
         ...(writeRoots === undefined ? {} : { writeRoots }),
         ...(readRoots === undefined ? {} : { readRoots }),
         addedFolders,
@@ -1144,7 +1157,48 @@ export function extractPermissionActions(
     const operationActions = operationHost === undefined
         ? actions
         : actions.map((action) => ({ ...action, host: operationHost }));
-    return [...operationActions, ...inputActions];
+    const otherNameReads = declaredInputs.flatMap((spec, index) =>
+        secretReadsUnderOtherNames(toolCall, spec, inputActions[index]!, request)
+    );
+    return [...operationActions, ...inputActions, ...otherNameReads];
+}
+
+// A path input is opened under one name and may have been written as another,
+// or lead to another. A secret under any of them is a secret read.
+function secretReadsUnderOtherNames(
+    toolCall: HookToolCall,
+    spec: PermissionInputSpec,
+    action: PermissionAction,
+    request: PermissionRequest,
+): readonly PermissionAction[] {
+    const raw = toolCall.input[spec.field];
+    if (spec.kind !== "path" || spec.verb !== "read" || typeof raw !== "string") {
+        return [];
+    }
+    const { workspace } = request;
+    const written = request.writtenToolCall?.input[spec.field];
+    const names = [
+        typeof written === "string" ? resolve(workspace, written || ".") : undefined,
+        request.realShellTargets?.get(resolve(workspace, raw || ".")),
+    ];
+    const placement = {
+        ...placementRoots("read", undefined, request.readRoots),
+        addedFolders: request.addedFolders ?? [],
+    };
+    return [...new Set(names)].flatMap((path) => {
+        if (path === undefined || path === action.path) {
+            return [];
+        }
+        if (!namesSecretFile(path) && !isInSecretPlace(path)) {
+            return [];
+        }
+        return [markSecretPlace({
+            tool: toolCall.name,
+            verb: "read",
+            path,
+            ...pathPlacement(path, workspace, placement),
+        })];
+    });
 }
 
 const MODES_THAT_REFUSE_SECRETS = new Set(["readonly", "ask", "auto"]);
@@ -1199,6 +1253,10 @@ export function evaluateAction(
     }
 
     if (mode.name === "ask" || mode.name === "auto") {
+        // Ahead of the mode's deny rules, and no user allow rule or grant lifts it.
+        if (action.secretCopy === true) {
+            return { action, outcome: "ask", rule: `${mode.name}.secret_copy_ask`, liftable: false };
+        }
         for (const rule of mode.rules) {
             if (
                 rule.then === "deny"
@@ -1371,8 +1429,23 @@ function placementRoots(
     return writeRoots === undefined ? {} : { writeRoots };
 }
 
-// The bash write and delete targets as the shell would open them, unnormalized,
-// for the caller to resolve into realShellTargets.
+// The paths a tool declares it reads, for the caller to resolve into realShellTargets.
+export function readInputPaths(
+    requestedToolCall: HookToolCall,
+    workspace: string,
+    extensionTools: readonly RegisteredTool[] = [],
+): readonly string[] {
+    const toolCall = canonicalPermissionToolCall(requestedToolCall, extensionTools);
+    return (toolPermissionInputs(toolCall.name, extensionTools) ?? []).flatMap((spec) => {
+        const raw = toolCall.input[spec.field];
+        return spec.kind === "path" && spec.verb === "read" && typeof raw === "string"
+            ? [resolve(workspace, raw || ".")]
+            : [];
+    });
+}
+
+// The bash targets as the shell would open them, unnormalized, for the caller
+// to resolve into realShellTargets.
 export function bashTargetPaths(
     requestedToolCall: HookToolCall,
     workspace: string,
@@ -1501,7 +1574,17 @@ function extractBashActions(
     if (depth === 0 && writesThroughCopy(command, actions)) {
         actions.push(notReusable({ tool: "bash", verb: "unknown", executable: "cp" }));
     }
+    if (depth === 0 && copiesProjectEnv(command, workspace, homeDirectory, targetPath)) {
+        return known(actions.map(asSecretCopy));
+    }
     return known(actions);
+}
+
+// Turns the refused read of the copied `.env` into the one the person is asked about.
+function asSecretCopy(action: PermissionAction): PermissionAction {
+    return action.verb === "read" && action.path !== undefined
+        ? notReusable({ ...action, secretCopy: true })
+        : action;
 }
 
 // Variables that change how output looks and nothing about what runs.
@@ -1513,6 +1596,19 @@ const INERT_VARIABLE_PATTERN = /^LC_\w+$/;
 
 function isInertVariable(name: string): boolean {
     return INERT_VARIABLES.has(name) || INERT_VARIABLE_PATTERN.test(name);
+}
+
+// Values under which these variables pick no program: `cat` or nothing for a
+// pager, and a plain switch for DEBUG.
+const HARMLESS_VALUES: Readonly<Record<string, readonly string[]>> = {
+    PAGER: ["", "cat"],
+    GIT_PAGER: ["", "cat"],
+    DEBUG: ["", "0", "1", "false", "true"],
+};
+
+function isHarmlessSetting(name: string, value: string | undefined): boolean {
+    return isInertVariable(name)
+        || (value !== undefined && HARMLESS_VALUES[name]?.includes(value) === true);
 }
 
 // The marker that keeps a command with unknown shell state from being known.
@@ -1548,7 +1644,7 @@ function changesShellState(script: ParsedBashScript): boolean {
                 ? !/[a-z]/.test(assignment.name) && !isInertVariable(assignment.name)
                 : !assignment.prefix
                     || !assignment.literal
-                    || !isInertVariable(assignment.name)
+                    || !isHarmlessSetting(assignment.name, assignment.value)
         )
         || script.commands.some((command) => {
             const index = simpleCommandExecutableIndex(command.words);
@@ -1571,8 +1667,10 @@ function changesLookupState(script: ParsedBashScript): boolean {
     );
     const picksCode = (name: string) =>
         LOOKUP_VARIABLE_PATTERN.test(name) || (configures && !isInertVariable(name));
-    return script.assignments.some(({ name, loop }) =>
-        picksCode(name) && !(loop === true && /[a-z]/.test(name))
+    return script.assignments.some(({ name, value, prefix, loop }) =>
+        picksCode(name)
+        && !(prefix && isHarmlessSetting(name, value))
+        && !(loop === true && /[a-z]/.test(name))
     )
         || script.commands.some((command) => {
             const index = simpleCommandExecutableIndex(command.words);
@@ -1581,8 +1679,11 @@ function changesLookupState(script: ParsedBashScript): boolean {
             const env = prefix.findIndex(({ value }) => value !== undefined && basename(value) === "env");
             return written !== undefined && prefix.some(({ source, value }, at) => {
                 const assigned = /^["']?([A-Za-z_]\w*)=/.exec(source)?.[1];
+                // A word before the program is a setting of its own only after `env`;
+                // the plain assignments were judged above.
                 return assigned !== undefined
                     ? picksCode(assigned)
+                        && !isHarmlessSetting(assigned, value?.slice(assigned.length + 1))
                     : env !== -1 && at > env && value?.startsWith("-") === true
                         && !ENV_VARIABLE_OPTION.test(value);
             });
@@ -1598,7 +1699,8 @@ function envChangesState(prefix: readonly BashWord[]): boolean {
         const assigned = /^["']?([A-Za-z_]\w*)=/.exec(source)?.[1];
         return assigned === undefined
             ? value === undefined || value.startsWith("-")
-            : value === undefined || !isInertVariable(assigned);
+            : value === undefined
+                || !isHarmlessSetting(assigned, value.slice(assigned.length + 1));
     });
 }
 
@@ -2015,28 +2117,78 @@ function secretReadActions(
         operator === "<" && target !== undefined ? [target] : []
     );
     const recursive = copies || RECURSIVE_SEARCH_PROGRAMS.has(executable);
+    const isSecretPlaceRead = (path: string): boolean =>
+        isInSecretPlace(path) || (recursive && isSecretFolder(path, homeDirectory));
+    const opens = (word: string): string | undefined =>
+        openedPlace(word, workingDirectory, homeDirectory, targetPath);
     return [...read, ...inputs].flatMap((target) => {
-        // The name is checked as written first: resolving a path records it
-        // as a target the host looks up, which other operands must not be.
-        const place = writtenPlace(target, workingDirectory, homeDirectory);
-        const secretFolder = recursive && isSecretFolder(place, homeDirectory);
-        if (!namesSecretFile(target) && !isInSecretPlace(place) && !secretFolder) {
+        if (target === COMPUTED_WORD) {
             return [];
         }
-        const requested = requestedShellTarget(target, workingDirectory, homeDirectory);
-        const path = requested === undefined
-            ? place
-            : targetPath.resolve(requested) ?? requested;
-        return [{
+        const written = writtenPlace(target, workingDirectory, homeDirectory);
+        const opened = openedPlace(target, workingDirectory, homeDirectory, targetPath)
+            ?? written;
+        // A link can put a secret behind a plain name, or a plain file behind a
+        // secret one, so both are checked and either makes this a secret read.
+        const secretPlace = isSecretPlaceRead(written) || isSecretPlaceRead(opened);
+        if (!secretPlace && !namesSecretFile(target) && !namesSecretFile(opened)) {
+            return [];
+        }
+        return [...new Set([written, opened])].map((path) => ({
             tool: "bash",
             verb: "read" as const,
             path,
             executable,
-            // Kept from the written place, since a link may lead elsewhere.
-            ...(secretFolder || isInSecretPlace(place) ? { secretPlace: true as const } : {}),
+            ...(secretPlace ? { secretPlace: true as const } : {}),
             ...pathPlacement(path, workspace, { addedFolders: targetPath.addedFolders }),
-        }];
+        }));
     });
+}
+
+// True when the whole command is a `cp` that leaves a project `.env` a project
+// `.env`, so the only file it reads is that one.
+function copiesProjectEnv(
+    command: string,
+    workspace: string,
+    homeDirectory: string,
+    targetPath: ShellTargetPath,
+): boolean {
+    const copy = loneCopy(command);
+    if (copy === undefined) {
+        return false;
+    }
+    const directory = resolve(workspace);
+    const written = writtenPlace(copy.source, directory, homeDirectory);
+    if (basename(written) !== ".env") {
+        return false;
+    }
+    const source = openedPlace(copy.source, directory, homeDirectory, targetPath);
+    const destination = openedPlace(copy.destination, directory, homeDirectory, targetPath);
+    return source !== undefined && destination !== undefined && keepsProjectEnv(
+        { written, opened: source },
+        { word: copy.destination, opened: destination },
+        workspace,
+    );
+}
+
+// Where an operand leads once links are followed. A glob is followed only
+// through the folders written before it, so links it matches are not seen.
+function openedPlace(
+    target: string,
+    workingDirectory: string | undefined,
+    homeDirectory: string,
+    targetPath: ShellTargetPath,
+): string | undefined {
+    if (hasUnresolvedExpansion(target)) {
+        return undefined;
+    }
+    const parts = target.split("/");
+    const glob = parts.findIndex(hasShellExpansion);
+    const plain = glob === -1 ? parts : parts.slice(0, glob);
+    const folder = plain.join("/") || (target.startsWith("/") ? "/" : ".");
+    const requested = requestedShellTarget(folder, workingDirectory, homeDirectory);
+    const real = requested === undefined ? undefined : targetPath.resolve(requested);
+    return real === undefined || glob === -1 ? real : join(real, ...parts.slice(glob));
 }
 
 // Programs that take every file of a folder they are given.

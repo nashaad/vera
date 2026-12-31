@@ -81,6 +81,8 @@ export interface BashAssignment {
     // True when it sits before a command and so lasts only for that command.
     readonly prefix: boolean;
     readonly literal: boolean;
+    // The text assigned, when it is literal and not appended with `+=`.
+    readonly value?: string;
     // A `for` loop variable; it is set to each word in turn.
     readonly loop?: true;
 }
@@ -154,9 +156,8 @@ export function parseBashScript(source: string): ParsedBashScript {
             "parseBashScript called before initBashParser() resolved",
         );
     }
-    const tree = resolvedParser.parse(source);
-    const root = tree?.rootNode;
-    if (root === undefined || root === null) {
+    const root = parseKeepingLines(resolvedParser, source);
+    if (root === undefined) {
         return {
             statements: [],
             commands: [],
@@ -186,6 +187,51 @@ export function parseBashScript(source: string): ParsedBashScript {
         malformed: root.hasError || misreadsScript(root),
         ...collectShellState(root),
     };
+}
+
+// Each repair parses the script again, so a script needing more stays misread.
+const MAX_JOINED_LINES = 16;
+
+// The grammar can read a line break as a space, as after a pipeline of three
+// stages when the next line has a redirect. A `;` there means the same to bash.
+function parseKeepingLines(parser: Parser, source: string): SyntaxNode | undefined {
+    let text = source;
+    let root = parser.parse(text)?.rootNode ?? undefined;
+    for (let repairs = 0; root !== undefined && repairs < MAX_JOINED_LINES; repairs += 1) {
+        const at = joinedLineBreak(root, text);
+        if (at === undefined) {
+            break;
+        }
+        text = `${text.slice(0, at)};${text.slice(at + 1)}`;
+        root = parser.parse(text)?.rootNode ?? undefined;
+    }
+    return root;
+}
+
+// A line break inside one command that bash would end the command at.
+function joinedLineBreak(root: SyntaxNode, text: string): number | undefined {
+    let found: number | undefined;
+    walk(root, (node) => {
+        if (found !== undefined || node.type !== "command") {
+            return;
+        }
+        const children = childrenOf(node);
+        for (const [index, child] of children.slice(1).entries()) {
+            const before = children[index]!;
+            const gap = text.slice(before.endIndex, child.startIndex);
+            const newline = gap.search(/(?<!\\)\n/);
+            // A `;` would land in a comment, or before a heredoc body.
+            if (newline === -1 || before.type === "comment") {
+                continue;
+            }
+            const at = before.endIndex + newline;
+            if (!text.slice(0, at).includes("<<")) {
+                found = at;
+                return;
+            }
+        }
+    });
+    return found;
 }
 
 function namedChildrenOf(node: SyntaxNode): SyntaxNode[] {
@@ -670,11 +716,14 @@ function collectShellState(
         ) {
             declares = true;
         } else if (node.type === "variable_assignment") {
-            const value = node.childForFieldName("value");
+            const word = node.childForFieldName("value");
+            const value = word === null ? "" : literalWord(word);
+            const appends = node.children.some((child) => child?.type === "+=");
             assignments.push({
                 name: node.childForFieldName("name")?.text ?? "",
                 prefix: node.parent?.type === "command",
-                literal: value === null || literalWord(value) !== undefined,
+                literal: value !== undefined,
+                ...(value === undefined || appends ? {} : { value }),
             });
         } else if (node.type === "for_statement") {
             const name = node.childForFieldName("variable")?.text ?? "";
@@ -731,7 +780,7 @@ function hidesLineBreak(node: SyntaxNode, field?: string): boolean {
         const gap = end === undefined
             ? ""
             : node.text.slice(end - node.startIndex, child.startIndex - node.startIndex);
-        if (!/^(?:[ \t\r]|\\\r?\n)*$/.test(gap) || /^\s*\n/.test(child.text)) {
+        if (!/^(?:[ \t\r]|\\\n)*$/.test(gap) || /^\s*\n/.test(child.text)) {
             return true;
         }
         end = child.endIndex;

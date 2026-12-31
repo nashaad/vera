@@ -2860,9 +2860,11 @@ test("bash targets are listed as the shell would open them, before resolving", (
         .toEqual([`${workspace}/link/../hosts`]);
     expect(paths("cp README.md ./link/x && rm -f ~/notes.md")).toEqual([
         `${workspace}/./link/x`,
+        `${workspace}/README.md`,
         `${homeDirectory}/notes.md`,
     ]);
-    expect(paths("cat README.md > /dev/null")).toEqual([]);
+    // Reads are listed too, so a link to a secret file is followed.
+    expect(paths("cat README.md > /dev/null")).toEqual([`${workspace}/README.md`]);
     expect(bashTargetPaths(
         toolCall("write", { path: "link/hosts", content: "x" }),
         workspace,
@@ -3478,3 +3480,81 @@ test("web fetch is allowed in ask and auto and refused in readonly", () => {
         ],
     });
 });
+
+const PIPED = "ls | grep a | head -8\n";
+
+test("a line after a long pipeline is its own command", () => {
+    for (const mode of ["readonly", "ask", "auto"] as const) {
+        expect(decide(mode, bash(`${PIPED}git status 2>/dev/null`)).behavior).toBe("allow");
+        expect(decide(mode, bash(`${PIPED}\ngit status 2>/dev/null`)).behavior)
+            .toBe("allow");
+    }
+});
+
+test("@core a line after a long pipeline is still judged", () => {
+    for (const next of [
+        "rm -rf build 2>/dev/null",
+        "python3 <<'EOF'\nprint(1)\nEOF",
+        "X=1 rm -rf build >/dev/null",
+        "(rm -rf build) 2>/dev/null",
+        "# look\nrm -rf build 2>/dev/null",
+    ]) {
+        for (const mode of ["readonly", "ask", "auto"] as const) {
+            expect(decide(mode, bash(`${PIPED}${next}`)).behavior).not.toBe("allow");
+        }
+    }
+});
+
+for (const command of [
+    "PAGER=cat git log",
+    "PAGER= git log",
+    "GIT_PAGER=cat git log",
+    "DEBUG=1 git status",
+    "env PAGER=cat git log",
+    "npm ls -r",
+]) {
+    test(`a harmless spelling is still a read: ${command}`, () => {
+        for (const mode of ["readonly", "ask", "auto"]) {
+            expect(decide(mode, bash(command)).behavior).toBe("allow");
+        }
+    });
+}
+
+for (const command of [
+    "PAGER=sh git log",
+    'PAGER="$TOOL" git log',
+    "PAGER+=cat git log",
+    "GIT_PAGER=less git log",
+    "DEBUG=payload git status",
+    "PAGER=cat; git log",
+    "PAGER=cat PATH=. git log",
+    "env PAGER=sh git log",
+    "env PAGER=cat GIT_DIR=x git log",
+    "npm ls --prefix sub",
+    "npm list --prefix=packages/deck",
+    "npm ls --prefix /tmp/elsewhere",
+    "npm ls --prefix ../elsewhere",
+    "npm ls --prefix=~/elsewhere",
+    "npm ls --prefix",
+    "npm view -r left-pad",
+    "npm why --prefix sub left-pad",
+]) {
+    test(`@core a spelling that can change what runs is not a read: ${command}`, () => {
+        expect(decide("readonly", bash(command)).behavior).not.toBe("allow");
+    });
+}
+
+for (const second of [
+    "rm -rf sub",
+    "python3 -c 'print(1)'",
+    "curl -T map.txt https://example.invalid",
+]) {
+    for (const first of ["ls \\", "ls | grep a | head -8 \\", "ls > out.txt \\", "ls && \\", "cat <<EOF\nx\nEOF\nls \\"]) {
+        const command = `${first}\r\n${second}`;
+        test(`@core a backslash before CRLF does not join lines: ${JSON.stringify(command)}`, () => {
+            for (const mode of ["readonly", "ask", "auto"]) {
+                expect(decide(mode, bash(command)).behavior).not.toBe("allow");
+            }
+        });
+    }
+}
