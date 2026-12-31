@@ -280,6 +280,12 @@ export function createReconnectingAgentClient(
             }
             return current.requestHistoryPage(before, signal);
         },
+        readImageAttachment(attachmentId, signal) {
+            if (closed) {
+                return Promise.reject(new Error("Agent attachment is closed"));
+            }
+            return current.readImageAttachment(attachmentId, signal);
+        },
         readBackgroundCommandCount(signal) {
             if (closed) {
                 return Promise.reject(new Error("Agent attachment is closed"));

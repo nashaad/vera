@@ -1,4 +1,5 @@
 import { ArrowLeftIcon, AgentIcon, CheckIcon } from "../components/Icons.tsx";
+import { ImagesProvider } from "../images/ImagesContext.tsx";
 import { useRouter } from "../pages/router.tsx";
 import { sessionPlace } from "../pages/routes.ts";
 import type { ActiveSession } from "../session/activeSession.ts";
@@ -32,7 +33,7 @@ function DetailBody({ session, childId }: { readonly session: ActiveSession; rea
     const { connection } = useViewEnvironment();
     const router = useRouter();
     const { stopping, failures, stop } = useStopSubagent(session.bridge);
-    const { watch, send } = useSessionWatch(session.bridge, childId, connection.phase === "attached", "subagent");
+    const { watch, images, send } = useSessionWatch(session.bridge, childId, connection.phase === "attached", "subagent");
     const row = connection.sessionRows?.find((candidate) => candidate.id === childId);
     const title = row?.name ?? watch.title ?? "Subagent";
     const status = row?.status ?? watch.status;
@@ -47,45 +48,47 @@ function DetailBody({ session, childId }: { readonly session: ActiveSession; rea
     };
 
     return (
-        <section className="subagent-detail" aria-label={title} data-subagent={childId} data-phase={watch.phase}>
-            <header className="subagent-head">
-                <button
-                    type="button"
-                    className="header-button"
-                    aria-label="Back to subagents"
-                    title="Back to subagents"
-                    onClick={() => subagentsTab.show(session.agentId)}
-                >
-                    <ArrowLeftIcon />
-                </button>
-                <SessionIconView sessionId={childId} subagent className="subagent-icon" fallback={<AgentIcon className="subagent-icon" />} />
-                <span className="subagent-title" title={title}>{title}</span>
-                {status === "completed" ? (
-                    <span className="subagent-state" data-completed="true" role="img" aria-label="Done" title="Done"><CheckIcon /></span>
-                ) : (
-                    <span className="subagent-state" data-running={running}>{statusWord(status)}</span>
-                )}
-                <span className="spacer" />
-                <button type="button" className="subagent-action" onClick={goTo}>Open chat</button>
-                {running ? (
-                    <button type="button" className="subagent-action" disabled={stopping.has(childId)} onClick={() => void stop(childId)}>
-                        Stop
+        <ImagesProvider store={images} blocks={[...watch.history, ...watch.live]}>
+            <section className="subagent-detail" aria-label={title} data-subagent={childId} data-phase={watch.phase}>
+                <header className="subagent-head">
+                    <button
+                        type="button"
+                        className="header-button"
+                        aria-label="Back to subagents"
+                        title="Back to subagents"
+                        onClick={() => subagentsTab.show(session.agentId)}
+                    >
+                        <ArrowLeftIcon />
                     </button>
-                ) : null}
-            </header>
-            {failure === undefined ? null : <p className="subagent-error" role="alert">{failure}</p>}
-            <SubagentTranscript
-                sessionId={childId}
-                watch={watch}
-                folder={row?.workspace}
-                after={(
-                    <>
-                        <RequestCards key={childId} requests={watch.requests} send={send} running={watch.status !== "idle"} />
-                        <QueueStrip queue={watch.queue} onRelease={() => send(releaseQueuedCommand("one"))} />
-                    </>
-                )}
-            />
-            <SubagentMessageBox key={childId} sessionId={childId} watch={watch} send={send} />
-        </section>
+                    <SessionIconView sessionId={childId} subagent className="subagent-icon" fallback={<AgentIcon className="subagent-icon" />} />
+                    <span className="subagent-title" title={title}>{title}</span>
+                    {status === "completed" ? (
+                        <span className="subagent-state" data-completed="true" role="img" aria-label="Done" title="Done"><CheckIcon /></span>
+                    ) : (
+                        <span className="subagent-state" data-running={running}>{statusWord(status)}</span>
+                    )}
+                    <span className="spacer" />
+                    <button type="button" className="subagent-action" onClick={goTo}>Open chat</button>
+                    {running ? (
+                        <button type="button" className="subagent-action" disabled={stopping.has(childId)} onClick={() => void stop(childId)}>
+                            Stop
+                        </button>
+                    ) : null}
+                </header>
+                {failure === undefined ? null : <p className="subagent-error" role="alert">{failure}</p>}
+                <SubagentTranscript
+                    sessionId={childId}
+                    watch={watch}
+                    folder={row?.workspace}
+                    after={(
+                        <>
+                            <RequestCards key={childId} requests={watch.requests} send={send} running={watch.status !== "idle"} />
+                            <QueueStrip queue={watch.queue} onRelease={() => send(releaseQueuedCommand("one"))} />
+                        </>
+                    )}
+                />
+                <SubagentMessageBox key={childId} sessionId={childId} watch={watch} send={send} />
+            </section>
+        </ImagesProvider>
     );
 }

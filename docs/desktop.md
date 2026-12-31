@@ -1543,8 +1543,15 @@ Files and images:
   range, selected code and note.
 - On New Chat the images are attached once the new session is open, and the
   message is sent when they are all attached. If one is refused, the message
-  stays in the box. Sent images appear as numbered cards with the message,
+  stays in the box. Sent images appear as thumbnails with the message,
   including in reopened conversations.
+- Click a thumbnail on a chip or a sent message to see the image over the whole
+  window. Left and Right step through the sent images of the loaded
+  conversation, then the images still in the box. Click or Escape closes it,
+  and neither key reaches the session while it is open.
+- A sent image shows its number instead of a thumbnail when the host cannot
+  return it. On New Chat, an image chosen with the file picker or pasted as a
+  path has no thumbnail until it is sent.
 
 Slash commands:
 
