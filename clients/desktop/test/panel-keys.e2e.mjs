@@ -50,21 +50,23 @@ try {
     page = await app.firstWindow();
     await page.waitForSelector('.app[data-sessions="0"]', { timeout: LONG_TIMEOUT });
     hostPid = await trial.waitForHost();
+    await page.locator('.nav-row[data-page="projects"]').click();
     await page.locator(".project-new-button").waitFor({ timeout: LONG_TIMEOUT });
     await page.locator(".project-new-button").click();
     await page.locator('input[placeholder="Project title"]').fill("Crow chart");
     await page.getByRole("button", { name: "Create", exact: true }).click();
-    await page.waitForSelector('.project-row[data-project]', { timeout: LONG_TIMEOUT });
     await page.locator('.composer-input[placeholder="Reply to Vera, or type / for commands"]').waitFor({ timeout: LONG_TIMEOUT });
-    // The coordinator's first turn may still be running; the sheet then offers to stop it first.
-    await page.locator('.project-row[data-project] [data-status="idle"]').first()
-        .waitFor({ timeout: 15_000 }).catch(() => {});
-
-    // A second project gives the sidebar somewhere to step to.
+    // Two pinned projects give the sidebar somewhere to step to.
+    await page.locator('.nav-row[data-page="projects"]').click();
     await page.locator(".project-new-button").click();
     await page.locator('input[placeholder="Project title"]').fill("Heron chart");
     await page.getByRole("button", { name: "Create", exact: true }).click();
-    await page.waitForSelector('.project-row[title="Heron chart"]', { timeout: LONG_TIMEOUT });
+    await page.locator('.nav-row[data-page="projects"]').click();
+    for (const title of ["Crow chart", "Heron chart"]) {
+        await page.locator(`.project-page-list .project-row[title="${title}"]`).hover();
+        await page.getByRole("button", { name: `Pin ${title}`, exact: true }).click();
+    }
+    await page.locator('[data-location="sidebar"] .project-row[title="Heron chart"]').click();
     const composer = page.locator('[data-placement="center"] .composer-input[placeholder="Reply to Vera, or type / for commands"]');
     await composer.waitFor({ timeout: LONG_TIMEOUT });
     await page.waitForSelector('[data-project-tab="context"]', { timeout: LONG_TIMEOUT });

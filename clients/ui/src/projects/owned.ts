@@ -50,7 +50,7 @@ export interface OwnedLookup {
 // A session joins or leaves a project only through a change that sets that project's updated_at to the
 // current time, which makes it the newest project and keeps it on the first loaded page. The stamp is the
 // newest updated_at plus the counts of the projects sharing it, so a reload that returns the same projects,
-// Show more, and collapsing Projects leave it alone.
+// Show more, and releasing the extra pages leave it alone.
 export function ownershipStamp(projects: readonly ProjectSummary[]): string {
     let newest = 0;
     for (const project of projects) newest = Math.max(newest, project.updated_at);
@@ -62,7 +62,7 @@ export function ownershipStamp(projects: readonly ProjectSummary[]): string {
 }
 
 // `owned` holds the ids among the loaded rows that belong to one of the MAX_PROJECTS most recently
-// updated projects, which Projects can list. A project past the loaded pages is reached with Show more.
+// updated projects, which the Projects page can list. A project past the loaded pages is reached with Show more.
 // `coordinators` holds the loaded rows that coordinate any project.
 // Answers are kept per session id across reloads. A change in the stamp marks them stale: they stay
 // published, so a session never flashes into the flat list, and each is asked again.

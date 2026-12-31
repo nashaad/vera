@@ -254,8 +254,7 @@
     font-size: var(--vera-font-size-label);
 }
 
-.group-head[data-kind="pinned"],
-.group-head[data-kind="projects"] {
+.group-head[data-kind="pinned"] {
     padding-left: calc(var(--vera-space) * 2);
 }
 
@@ -283,16 +282,14 @@
     font-weight: 600;
 }
 
-.group-title[data-kind="pinned"],
-.group-title[data-kind="projects"] {
+.group-title[data-kind="pinned"] {
     padding-left: 0;
     color: var(--vera-text);
     font-size: calc(var(--vera-font-size) * 12 / 13);
     font-weight: 600;
 }
 
-:where([data-theme="misanthropic"]) .group-title[data-kind="pinned"],
-:where([data-theme="misanthropic"]) .group-title[data-kind="projects"] {
+:where([data-theme="misanthropic"]) .group-title[data-kind="pinned"] {
     color: var(--vera-text-dim);
 }
 
@@ -312,8 +309,7 @@
     opacity: 0;
 }
 
-.session-group:not([data-kind="projects"]):hover .group-disclose,
-.group-head[data-kind="projects"]:hover .group-disclose,
+.session-group:hover .group-disclose,
 .session-group[data-open="false"] .group-disclose,
 .group-disclose:focus-visible {
     opacity: 1;
@@ -656,7 +652,6 @@ html[data-mod-held="true"] .session-line[data-shortcut-slot] .session-spinner,
 html[data-mod-held="true"] .session-line[data-shortcut-slot] .session-dot,
 html[data-mod-held="true"] .session-line[data-shortcut-slot] .session-more-slot,
 html[data-mod-held="true"] .session-line[data-shortcut-slot] .session-fold,
-html[data-mod-held="true"] .session-line[data-shortcut-slot] .project-fold-slot,
 html[data-mod-held="true"] .session-line[data-shortcut-slot] .session-pin {
     visibility: hidden;
 }

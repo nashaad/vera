@@ -231,19 +231,14 @@ test("an open project shows its icon and name in the center header and icons on 
     });
 });
 
-test("@core collapsing Projects releases threads without a number and leaves the coordinator unlisted", async () => {
+test("@core an unpinned project's sessions stay out of the chat list and out of tab stepping", async () => {
     await fixture(async (f) => {
-        const collapse = f.root.querySelector<HTMLElement>('[aria-label="Collapse Projects"]')!;
-        await act(async () => { collapse.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
         expect(f.root.querySelector(`[data-session="${COORDINATOR}"]`)).toBeNull();
-        expect(f.root.querySelector(`[data-session="${THREAD}"]`)!.closest("[data-shortcut-slot]")).toBeNull();
-        // With no numbered row left, stepping does not open the released thread.
-        for (let step = 0; step < 2; step += 1) {
-            await act(async () => {
-                f.controller().commands.execute("layout.nextTab");
-                await new Promise((resolve) => setTimeout(resolve, 0));
-            });
-            expect(f.root.querySelector(`[data-session="${THREAD}"]`)!.getAttribute("aria-current")).toBeNull();
-        }
+        expect(f.root.querySelector(`[data-session="${THREAD}"]`)).toBeNull();
+        await act(async () => {
+            f.controller().commands.execute("layout.nextTab");
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        expect(projectViewState()).toBeUndefined();
     });
 });

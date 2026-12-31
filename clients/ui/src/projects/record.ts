@@ -37,10 +37,13 @@ let requestId = 0;
 let inFlight: { readonly projectId: string; readonly id: number } | undefined;
 let waiting: string | undefined;
 const listeners = new Set<() => void>();
+// Watchers hear changes without keeping the record cached.
+const watchers = new Set<() => void>();
 
 function publish(next: ProjectRecordState): void {
     current = next;
     for (const listener of listeners) listener();
+    for (const watcher of watchers) watcher();
 }
 
 // Closing the last view drops what it cached and invalidates reads still in flight.
@@ -184,6 +187,16 @@ export async function setProjectThreadResolved(
 
 function snapshot(): ProjectRecordState {
     return current;
+}
+
+function watch(watcher: () => void): () => void {
+    watchers.add(watcher);
+    return () => watchers.delete(watcher);
+}
+
+// Whatever record a project view is holding. This neither reads one nor keeps it cached.
+export function useHeldProjectRecord(): ProjectRecordState {
+    return useSyncExternalStore(watch, snapshot, snapshot);
 }
 
 // The record as it stands, for readers that translate it into another shape.

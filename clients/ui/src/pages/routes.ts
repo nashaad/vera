@@ -1,7 +1,7 @@
 import { catalogListing } from "../plugins/catalog.ts";
 import { folderName } from "../protocol/sessionGroups.ts";
 
-export type PageKind = "home" | "search" | "work" | "customize" | "library" | "settings" | "devices" | "tour" | "coverage" | "arcHome" | "arcTasks" | "arcTodos" | "arcProjects";
+export type PageKind = "home" | "search" | "projects" | "work" | "customize" | "library" | "settings" | "devices" | "tour" | "coverage" | "arcHome" | "arcTasks" | "arcTodos" | "arcProjects";
 
 export interface PageRoute {
     readonly kind: Exclude<PageKind, "home" | "arcHome" | "arcTasks" | "arcProjects">;
@@ -140,6 +140,7 @@ export function serializeSessionRoute(route: Route): string | undefined {
 export const PAGE_TITLES: Readonly<Record<PageKind, string>> = {
     home: "New Chat",
     search: "Search",
+    projects: "Projects",
     work: "Work",
     customize: "Plugins",
     library: "Library",

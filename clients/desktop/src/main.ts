@@ -60,6 +60,7 @@ import type { MoveSessionOutcome } from "../../ui/src/protocol/sessionMove.ts";
 import type { ExtensionCommandResult } from "../../ui/src/protocol/extension-commands.ts";
 import { BROWSER_STATE_CHANGED } from "../../ui/src/browser/native-types.ts";
 import { hiddenCommandsFor, parseHiddenIds } from "../../ui/src/state/surfaces.ts";
+import { NAVIGATION_COMMANDS } from "../../ui/src/commands/navigation-commands.ts";
 import { FILES_SAVE_COMMAND } from "../../ui/src/commands/keys.ts";
 import { LAYOUT_COMMANDS } from "../../ui/src/commands/layout-commands.ts";
 import { DEFAULT_THEME, importedThemeSlug, isThemeChoice, type ThemeChoice } from "../../ui/src/theme/tokens.ts";
@@ -533,8 +534,9 @@ function startBoot(): void {
 
 // Rebuilt when the page reports a theme or the imported themes change, so the View menu lists and checks them.
 function installMenu(): void {
+    const hidden = projectsEnabled ? hiddenCommands : new Set([...hiddenCommands, NAVIGATION_COMMANDS.projects]);
     Menu.setApplicationMenu(Menu.buildFromTemplate(
-        buildMenuTemplate(process.platform, (id) => sendCommand(id), activeTheme, themeService.themes(), hiddenCommands, extensionStore.menu("theme")),
+        buildMenuTemplate(process.platform, (id) => sendCommand(id), activeTheme, themeService.themes(), hidden, extensionStore.menu("theme")),
     ));
 }
 

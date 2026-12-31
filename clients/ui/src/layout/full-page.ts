@@ -6,6 +6,7 @@ import type { LayoutState, PaneTab } from "./model.ts";
 // in the center, where it is left off the strip and out of the tab limit.
 
 const ROUTE_PAGES: Readonly<Record<string, string>> = {
+    projects: "projects",
     work: "work",
     customize: "plugins",
     arcHome: "arc",

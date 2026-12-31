@@ -58,6 +58,7 @@ export function RenameProjectDialog({
         <OverlaySheet
             title="Rename the project"
             name="rename-project"
+            holdFocus
             onClose={onClose}
             foot={
                 <>
