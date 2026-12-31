@@ -801,7 +801,9 @@ Nine views ship with the app:
   Cmd+1 to Cmd+9 open the first nine projects and top-level sessions in the
   sidebar, counted from the top: pinned projects, pinned sessions, the projects
   in an open Projects group, then the other sessions. Threads and rows in closed
-  groups are not counted. Holding Cmd alone shows each row's number on the row,
+  groups are not counted. A project coordinator is never listed among the other
+  sessions, so closing the Projects group leaves no row for it unless the
+  coordinator itself is pinned. Holding Cmd alone shows each row's number on the row,
   also while the project panel or a Browser page has focus, until Cmd is released
   or the app loses focus. The keys work from both.
   The keys do nothing while the sidebar is hidden. On Windows and Linux the
@@ -843,8 +845,8 @@ Nine views ship with the app:
   coordinator and threads, and their subagents, appear under it and not in the
   sessions list while its row is drawn: with Projects open (a project past the
   loaded pages is reached with Show more) or while it is pinned. With Projects
-  closed, an unpinned project's sessions appear in the sessions list, as do
-  those of a project past the 200 cap and a second or later coordinator. A
+  closed, an unpinned project's threads appear in the sessions list, as do the
+  threads of a project past the 200 cap. A coordinator does not appear there. A
   session you pinned yourself stays under Pinned, with its subagents, and also
   shows under its project; only the sessions list leaves it out. A
   project with more than 100 sessions is left out of the list, pinned
@@ -1541,8 +1543,15 @@ Files and images:
   range, selected code and note.
 - On New Chat the images are attached once the new session is open, and the
   message is sent when they are all attached. If one is refused, the message
-  stays in the box. Sent images appear as numbered cards with the message,
+  stays in the box. Sent images appear as thumbnails with the message,
   including in reopened conversations.
+- Click a thumbnail on a chip or a sent message to see the image over the whole
+  window. Left and Right step through the sent images of the loaded
+  conversation, then the images still in the box. Click or Escape closes it,
+  and neither key reaches the session while it is open.
+- A sent image shows its number instead of a thumbnail when the host cannot
+  return it. On New Chat, an image chosen with the file picker or pasted as a
+  path has no thumbnail until it is sent.
 
 Slash commands:
 

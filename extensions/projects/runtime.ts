@@ -216,7 +216,7 @@ export function openProjects(profile: string, options: ProjectStoreOptions = {})
             }
             within = input.within;
         }
-        return { owned: store.ownedSessions(ids as string[], within) } as unknown as JsonValue;
+        return store.ownedSessions(ids as string[], within) as unknown as JsonValue;
     });
     return {
         handle(name, payload) {

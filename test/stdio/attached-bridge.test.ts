@@ -985,6 +985,10 @@ class FakeAttachedAgentClient implements AttachedAgentClient {
         return this.capabilities.includes(capability);
     }
 
+    readImageAttachment(): Promise<never> {
+        return Promise.reject(new Error("unused"));
+    }
+
     requestHistoryPage(): Promise<never> {
         return Promise.reject(new Error("History paging is not supported"));
     }

@@ -57,6 +57,8 @@ import type {
     SessionSearchResults,
 } from "../store/session-search.ts";
 import { isStartupProfile, type StartupProfile } from "../startup-profile.ts";
+import type { ImageReadFailureReason } from "../attachments/service.ts";
+import type { ImageMediaType } from "../attachments/image.ts";
 import { MAX_SESSION_ROOTS } from "../store/session-roots.ts";
 import type { HostRequester } from "./requester.ts";
 import type { OutputSchema } from "./output-schema.ts";
@@ -828,6 +830,27 @@ export interface HistoryPageFailedResponse {
         | "unavailable";
 }
 
+/** Bytes of one image attached to the attached session. Needs `agent.image-read.v1`. */
+export interface ReadImageAttachmentRequest {
+    readonly type: "read_image_attachment";
+    readonly request_id: string;
+    readonly attachment_id: string;
+}
+
+export interface ImageAttachmentResponse {
+    readonly type: "image_attachment";
+    readonly request_id: string;
+    readonly attachment_id: string;
+    readonly media_type: ImageMediaType;
+    readonly data_base64: string;
+}
+
+export interface ImageAttachmentReadFailedResponse {
+    readonly type: "image_attachment_read_failed";
+    readonly request_id: string;
+    readonly reason: ImageReadFailureReason | "busy";
+}
+
 export interface BackgroundCommandCountResponse {
     readonly type: "background_command_count";
     readonly request_id: string;
@@ -1454,7 +1477,8 @@ export type AttachedClientMessage =
     | RunExtensionCommandRequest
     | ReadBackgroundCommandCountRequest
     | SessionOverviewRequest
-    | HistoryPageRequest;
+    | HistoryPageRequest
+    | ReadImageAttachmentRequest;
 export type HostResponse =
     | ArcResult
     | ArcFailed
@@ -1539,6 +1563,8 @@ export type HostResponse =
     | AttachmentReleaseRejectedResponse
     | HistoryPageResponse
     | HistoryPageFailedResponse
+    | ImageAttachmentResponse
+    | ImageAttachmentReadFailedResponse
     | SessionOverviewResponse
     | SessionOverviewFailedResponse
     | BackgroundCommandCountResponse
@@ -2457,6 +2483,18 @@ export function parseAttachedClientMessage(
         return {
             type: "read_background_command_count",
             request_id: value.request_id,
+        };
+    }
+    if (
+        value?.type === "read_image_attachment"
+        && isRequestId(value.request_id)
+        && typeof value.attachment_id === "string"
+        && value.attachment_id.length > 0
+    ) {
+        return {
+            type: "read_image_attachment",
+            request_id: value.request_id,
+            attachment_id: value.attachment_id,
         };
     }
     if (

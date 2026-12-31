@@ -366,6 +366,28 @@ body:has(.message-action:hover) .message-action:focus-visible:not(:hover) .messa
     box-sizing: border-box;
 }
 
+.sent-image-card[data-thumbnail="true"] {
+    padding: calc(var(--vera-space) * 1);
+}
+
+.image-thumb {
+    display: inline-flex;
+    flex: 0 0 auto;
+    min-width: 0;
+    padding: 0;
+    background: none;
+    border: 0;
+    cursor: zoom-in;
+}
+
+.sent-image-card .image-thumb img {
+    display: block;
+    max-width: 100%;
+    height: calc(var(--vera-space) * 16);
+    object-fit: cover;
+    border-radius: var(--vera-radius);
+}
+
 .sent-image-card svg {
     flex: 0 0 auto;
     width: calc(var(--vera-space) * 4);
@@ -1174,4 +1196,34 @@ button.live-status:hover {
     flex: 0 0 auto;
     width: calc(var(--vera-space) * 4);
     height: calc(var(--vera-space) * 4);
+}
+
+.image-viewer {
+    position: fixed;
+    inset: 0;
+    z-index: 1100;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: calc(var(--vera-space) * 3);
+    padding: calc(var(--vera-space) * 10);
+    box-sizing: border-box;
+    background: color-mix(in srgb, var(--vera-surface) 92%, transparent);
+    cursor: zoom-out;
+    outline: none;
+    -webkit-app-region: no-drag;
+}
+
+.image-viewer-image {
+    min-height: 0;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+}
+
+.image-viewer-note {
+    margin: 0;
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size-body);
 }

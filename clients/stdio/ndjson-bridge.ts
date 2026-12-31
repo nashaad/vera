@@ -1,5 +1,6 @@
 import { createInterface } from "node:readline";
 
+import { ImageReadRequestError } from "../../src/host/image-read-requests.ts";
 import {
     parseClientCommand,
     type AgentUpdate,
@@ -231,6 +232,10 @@ export async function runAttachedStdioBridge(
                     void forwardHistoryPage(message.request_id, message.before);
                     continue;
                 }
+                if (message.type === "read_image_attachment") {
+                    void forwardImageRead(message.request_id, message.attachment_id);
+                    continue;
+                }
                 if (message.type === "read_background_command_count") {
                     void forwardBackgroundCommandCount(message.request_id);
                     continue;
@@ -315,6 +320,26 @@ export async function runAttachedStdioBridge(
                 type: "history_page_failed",
                 request_id: requestId,
                 reason: error instanceof HistoryPageRequestError ? error.reason : "unavailable",
+            });
+        }
+    }
+
+    async function forwardImageRead(requestId: string, attachmentId: string): Promise<void> {
+        try {
+            const image = await client.readImageAttachment(attachmentId);
+            if (!stopping) writeJson(output, {
+                type: "image_attachment",
+                request_id: requestId,
+                attachment_id: attachmentId,
+                media_type: image.mediaType,
+                data_base64: image.dataBase64,
+            });
+        } catch (error) {
+            if (stopping) return;
+            writeJson(output, {
+                type: "image_attachment_read_failed",
+                request_id: requestId,
+                reason: error instanceof ImageReadRequestError ? error.reason : "unavailable",
             });
         }
     }

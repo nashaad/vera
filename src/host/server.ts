@@ -131,6 +131,7 @@ import {
     HOST_CAPABILITY_AGENT_BRANCH_OPTIONS,
     HOST_CAPABILITY_AGENT_CONTEXT_SYNC,
     HOST_CAPABILITY_AGENT_HISTORY_PAGING,
+    HOST_CAPABILITY_AGENT_IMAGE_READ,
     HOST_CAPABILITY_AGENT_OUTPUT_SCHEMA,
     HOST_CAPABILITY_AGENT_REASONING_PROGRESS,
     HOST_CAPABILITY_AGENT_SUBAGENT_NAME,
@@ -150,6 +151,8 @@ import {
     negotiateHostCapabilities,
     parseHostCapabilities,
 } from "./capabilities.ts";
+import type { ImageReadResult } from "../attachments/service.ts";
+import { MAX_PENDING_IMAGE_READS } from "./image-read-requests.ts";
 import { MAX_FRAME_BYTES } from "./connection.ts";
 import { LineBuffer } from "./line-buffer.ts";
 import { forwardSessionConnection } from "./pool/forward.ts";
@@ -1205,6 +1208,7 @@ function receiveConnection(
     let forwardBlocked = false;
     let attachedAgent: ResidentAgent | undefined;
     let pendingHistoryPages = 0;
+    let pendingImageReads = 0;
     let pendingOverviewRequests = 0;
     const lines = new LineBuffer({ maxLineBytes: limits.maxRequestBytes });
     let finished = false;
@@ -1361,6 +1365,30 @@ function receiveConnection(
             }
             : {
                 type: "history_page_failed",
+                request_id: requestId,
+                reason: result.kind,
+            }).catch(() => undefined);
+    }
+
+    async function sendImageAttachment(requestId: string, attachmentId: string): Promise<void> {
+        let result: ImageReadResult = { kind: "unavailable" };
+        try {
+            if (attachedAgent !== undefined && attachedCapabilities.includes(HOST_CAPABILITY_AGENT_IMAGE_READ)) {
+                result = await attachedAgent.readImageAttachment(attachmentId);
+            }
+        } catch {
+            // The failed reply below is the answer.
+        }
+        await send(result.kind === "image"
+            ? {
+                type: "image_attachment",
+                request_id: requestId,
+                attachment_id: attachmentId,
+                media_type: result.mediaType,
+                data_base64: Buffer.from(result.data).toString("base64"),
+            }
+            : {
+                type: "image_attachment_read_failed",
                 request_id: requestId,
                 reason: result.kind,
             }).catch(() => undefined);
@@ -1770,6 +1798,22 @@ function receiveConnection(
             }).finally(() => {
                 pendingOverviewRequests -= 1;
             });
+            return;
+        }
+        if (message.type === "read_image_attachment") {
+            if (pendingImageReads >= MAX_PENDING_IMAGE_READS) {
+                void send({
+                    type: "image_attachment_read_failed",
+                    request_id: message.request_id,
+                    reason: "busy",
+                });
+                return;
+            }
+            pendingImageReads += 1;
+            void sendImageAttachment(message.request_id, message.attachment_id)
+                .finally(() => {
+                    pendingImageReads -= 1;
+                });
             return;
         }
         if (message.type === "history_page") {

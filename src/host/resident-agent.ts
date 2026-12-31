@@ -43,6 +43,7 @@ import type { SessionUnattended } from "../store/session-unattended.ts";
 import type { SessionLimitMeter } from "./session-limits.ts";
 import { PromptRequestIds } from "./prompt-request-ids.ts";
 import { HOST_CAPABILITY_AGENT_OUTPUT_SCHEMA } from "./capabilities.ts";
+import type { ImageReadResult } from "../attachments/service.ts";
 import { outputSchemaProblem, readOutput } from "./output-schema.ts";
 import type { MessageChannel } from "../engine/message-channel.ts";
 import {
@@ -130,6 +131,7 @@ export interface ResidentAgentOptions {
     readonly onClientPrompt?: () => void;
     readonly onClientRelease?: () => void;
     readonly createAttachmentId?: () => string;
+    readonly readImage?: (attachmentId: string) => Promise<ImageReadResult>;
     readonly attachImage?: (
         path: string,
         signal: AbortSignal,
@@ -1036,6 +1038,10 @@ export class ResidentAgent {
 
     async sessionOverview(request: OverviewRequest): Promise<OverviewData | undefined> {
         return this.options.overviewSource?.(request);
+    }
+
+    async readImageAttachment(attachmentId: string): Promise<ImageReadResult> {
+        return await this.options.readImage?.(attachmentId) ?? { kind: "unavailable" };
     }
 
     async historyPage(before: string, around?: string): Promise<HistoryPageResult> {
