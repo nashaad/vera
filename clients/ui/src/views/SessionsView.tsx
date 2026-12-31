@@ -29,7 +29,7 @@ import { ownershipStamp, useOwnedSessions } from "../projects/owned.ts";
 import type { ProjectSummary } from "../protocol/projects.ts";
 import { collapseProjects, ensurePinnedProjects, pinnedProjectList, reloadProjectsOnExpand, requestFocusProjectsReload, requestProjectsReload, useLoadedProjects } from "../projects/store.ts";
 import { projectViewState } from "../projects/selection.ts";
-import { newestProjectId, projectCoordinator, projectRowFor, projectSessionIds, PROJECT_THREAD_PAGE, projectThreads } from "../projects/threadRows.ts";
+import { newestProjectId, projectCoordinator, projectCoordinatorIds, projectRowFor, projectSessionIds, PROJECT_THREAD_PAGE, projectThreads } from "../projects/threadRows.ts";
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { usePaneContextProvider } from "../workbench/pane-context.tsx";
@@ -419,13 +419,16 @@ export function SessionsView({ visible }: ViewProps) {
     const tags = useSessionTags();
     const grouping = useSidebarGrouping();
     const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
-    const [closedSections, setClosedSections] = useState<ReadonlySet<string>>(() => new Set([ARCHIVED_KEY]));
-    const [expandedProjects, setExpandedProjects] = useState<ReadonlySet<string>>(() => new Set());
     const [projectThreadLimits, setProjectThreadLimits] = useState<ReadonlyMap<string, number>>(() => new Map());
-    const [projectSeed, setProjectSeed] = useState(false);
-    const [projectsCollapsed, setProjectsCollapsed] = useState(false);
     const [createOpen, setCreateOpen] = useState(false);
     const listRef = useRef<HTMLDivElement>(null);
+    const hadArchived = useRef(false);
+    const workbench = useWorkbench();
+    const { dispatch } = workbench;
+    const folds = workbench.layout.sidebarFolds;
+    const projectsCollapsed = folds.projectsCollapsed;
+    const expandedProjects = useMemo(() => new Set(folds.expandedProjects), [folds.expandedProjects]);
+    const closedSections = useMemo(() => new Set(folds.closedSections), [folds.closedSections]);
     const seenSessions = useRef<{ readonly ids: ReadonlySet<string>; readonly newest: number } | undefined>(undefined);
     const rows = state.sessionRows;
     const rawProjectRows = useMemo(() => new Map((rows ?? []).map((row) => [row.id, row] as const)), [rows]);
@@ -446,26 +449,28 @@ export function SessionsView({ visible }: ViewProps) {
     }
     const pinnedOwned = useMemo(() => projectSessionIds(pinnedProjectRows), [pinnedProjectRows]);
     const rowIds = useMemo(() => (rows ?? []).map((row) => row.id), [rows]);
+    const loadedCoordinators = useMemo(() => projectCoordinatorIds(projects), [projects]);
     // Sessions of projects past the loaded pages, which Show more in Projects reaches.
     const stamp = useMemo(() => ownershipStamp(projects.projects), [projects.projects]);
-    const hostOwned = useOwnedSessions({
-        active: hasProjectsBridge && projects.status === "ready" && !projectsCollapsed,
+    const { owned: hostOwned, coordinators } = useOwnedSessions({
+        active: hasProjectsBridge && projects.status === "ready",
         rowIds,
         known: loadedOwned,
+        knownCoordinators: loadedCoordinators,
         stamp,
     });
     // A session leaves the flat list, with its subagents, only while its project row is drawn:
     // under Projects when it is open, or under Pinned. A session pinned on its own stays under
-    // Pinned, with its subagents, and also shows under its project.
+    // Pinned, with its subagents, and also shows under its project. A coordinator leaves the flat
+    // list whether or not its row is drawn.
     const listRows = useMemo(() => {
         if (rows === undefined) return undefined;
-        const hidden = projectsCollapsed
-            ? pinnedOwned
-            : hostOwned.size === 0 ? loadedOwned : new Set([...loadedOwned, ...hostOwned]);
+        const listed = projectsCollapsed ? [...pinnedOwned] : [...loadedOwned, ...hostOwned];
+        const hidden = new Set([...listed, ...loadedCoordinators, ...coordinators]);
         if (hidden.size === 0) return rows;
         const kept = pins.length === 0 ? hidden : new Set([...hidden].filter((id) => !pins.includes(id)));
         return withoutFamilies(rows, kept);
-    }, [rows, projectsCollapsed, pinnedOwned, loadedOwned, hostOwned, pins]);
+    }, [rows, projectsCollapsed, pinnedOwned, loadedOwned, hostOwned, loadedCoordinators, coordinators, pins]);
     // Closing Projects hides its rows; a pinned project that stays under Pinned keeps its names.
     const visibleExpandedProjects = useMemo(() => {
         if (!projectsCollapsed) return expandedProjects;
@@ -483,7 +488,6 @@ export function SessionsView({ visible }: ViewProps) {
     const projectRows = useMemo(() => ({
         get: (id: string) => projectRowFor(id, rawProjectRows, projectNames),
     }), [rawProjectRows, projectNames]);
-    const workbench = useWorkbench();
     const openContext = useRef({ rows: projectRows });
     openContext.current = { rows: projectRows };
     const openProjectRow = useCallback((project: Parameters<typeof openProject>[1]) => {
@@ -497,12 +501,8 @@ export function SessionsView({ visible }: ViewProps) {
         router.navigate({ kind: "session", agentId, title: project.title });
     }, [workbench, router]);
     const toggleProject = useCallback((id: string) => {
-        setExpandedProjects((current) => {
-            const next = new Set(current);
-            if (!next.delete(id)) next.add(id);
-            return next;
-        });
-    }, []);
+        dispatch({ type: "toggleProjectFold", project: id });
+    }, [dispatch]);
     const showThreads = useCallback((id: string) => {
         setProjectThreadLimits((current) => {
             const next = new Map(current);
@@ -512,10 +512,10 @@ export function SessionsView({ visible }: ViewProps) {
     }, []);
     const toggleProjects = useCallback(() => {
         const next = !projectsCollapsed;
-        setProjectsCollapsed(next);
+        dispatch({ type: "setProjectsCollapsed", collapsed: next });
         if (next) collapseProjects();
         else reloadProjectsOnExpand();
-    }, [projectsCollapsed]);
+    }, [projectsCollapsed, dispatch]);
     useEffect(() => {
         if (rows === undefined) return;
         const ids = new Set(rows.map((row) => row.id));
@@ -534,17 +534,19 @@ export function SessionsView({ visible }: ViewProps) {
             const kept = [...current].filter((id) => ids.has(id));
             return kept.length === current.size ? current : new Set(kept);
         });
-        // A section that leaves the list starts collapsed when it returns.
-        if (!rows.some((row) => row.archived === true)) {
-            setClosedSections((current) => current.has(ARCHIVED_KEY) ? current : new Set(current).add(ARCHIVED_KEY));
+        // A section that leaves the list starts collapsed when it returns. A window that never
+        // had it keeps the saved fold, since older archived sessions may not be loaded.
+        const hasArchived = rows.some((row) => row.archived === true);
+        if (hadArchived.current && !hasArchived) {
+            dispatch({ type: "setSectionClosed", section: ARCHIVED_KEY, closed: true });
         }
-    }, [rows]);
+        hadArchived.current = hasArchived;
+    }, [rows, dispatch]);
     useEffect(() => {
-        if (projects.status !== "ready" || projectSeed) return;
+        if (projects.status !== "ready" || folds.expandedProjects !== undefined) return;
         const first = newestProjectId(projects.projects);
-        if (first !== undefined) setExpandedProjects(new Set([first]));
-        setProjectSeed(true);
-    }, [projects.status, projects.projects, projectSeed]);
+        dispatch({ type: "seedExpandedProjects", projects: first === undefined ? [] : [first] });
+    }, [projects.status, projects.projects, folds.expandedProjects, dispatch]);
     useEffect(() => {
         if (projects.status !== "ready") return;
         ensurePinnedProjects(projectPins);
@@ -739,11 +741,7 @@ export function SessionsView({ visible }: ViewProps) {
         if (!next.delete(id)) next.add(id);
         return next;
     });
-    const toggleSection = (key: string): void => setClosedSections((current) => {
-        const next = new Set(current);
-        if (!next.delete(key)) next.add(key);
-        return next;
-    });
+    const toggleSection = (key: string): void => dispatch({ type: "toggleSectionFold", section: key });
     const focusRow = (id: string): void => {
         const target = listRef.current === null
             ? undefined
