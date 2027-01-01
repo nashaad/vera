@@ -5,8 +5,10 @@ import { stderr, stdout } from "node:process";
 import { createInterface } from "node:readline/promises";
 
 import {
+    defaultVeraConfigPath,
     isVeraProviderId,
     loadOptionalVeraConfig,
+    VeraConfigError,
     startingVeraConfig,
     type VeraConfig,
 } from "../../src/config.ts";
@@ -75,7 +77,14 @@ import {
 } from "../../src/host/supervision.ts";
 import { residentHostEntrypoint, residentHostSpawnSpec } from "../host/launch.ts";
 import { isCompiledRelease } from "../../src/release/runtime-path.ts";
-import { checkConfigForExplicitRepair, isDefaultConfigError, recoverConfig } from "./config-recovery.ts";
+import {
+    checkConfigForExplicitRepair,
+    isDefaultConfigError,
+    recoverConfig,
+    settleAirlockBeforeStart,
+    configAdvice,
+} from "./config-recovery.ts";
+import { airlockEntryProblem, isAirlockField, missingConfigNotice } from "../../src/config/airlock-repair.ts";
 import { confirmBusyHostUpgrade, confirmHostReset } from "./startup-confirm.ts";
 import type { CardPresenter } from "./startup-prompt.ts";
 import { hostHomeProblem } from "../../src/host/startup-failure.ts";
@@ -377,6 +386,8 @@ export interface CliDependencies {
         target: TuiStartTarget,
         options?: TuiStartOptions,
     ) => Promise<void>;
+    // Lines an earlier startup step wants repeated inside the TUI.
+    readonly startupNotices?: readonly string[];
     readonly confirmHostStop?: (force: boolean) => boolean | Promise<boolean>;
     readonly stopHost?: (options: {
         readonly onWaiting: (waiting: readonly StopWaitTarget[]) => void;
@@ -447,7 +458,7 @@ export async function runCli(
 ): Promise<number> {
     const output = dependencies.stdout ?? stdout;
     const errorOutput = dependencies.stderr ?? stderr;
-    const runTui = dependencies.runTui ?? runConfiguredTui;
+    const startTui = dependencies.runTui ?? runConfiguredTui;
     const originalArgs = args;
     const assumeYes = args[0] === "--yes" || args[0] === "-y";
     if (assumeYes) args = args.slice(1);
@@ -468,6 +479,25 @@ export async function runCli(
         return 1;
     }
     args = readRootArgs.args;
+    const startupNotices = [...dependencies.startupNotices ?? []];
+    const missingConfig = missingConfigNotice(defaultVeraConfigPath());
+    if (missingConfig !== undefined) {
+        (dependencies.stderr ?? stderr).write(`${missingConfig}\n`);
+        startupNotices.push(missingConfig);
+    }
+    const runTui: typeof startTui = async (target, options) => {
+        const mayAsk = !assumeYes && canAskOnTerminal(dependencies);
+        const write = (text: string): void => { (dependencies.stderr ?? stderr).write(text); };
+        await settleAirlockBeforeStart(mayAsk
+            ? {
+                write,
+                confirm: dependencies.confirmConfigSetAside ?? confirmOnStandardStreams,
+                cards: await startupCards(originalArgs, dependencies),
+                notice: (text) => { startupNotices.push(text); },
+            }
+            : undefined, write);
+        await startTui(target, startupNotices.length === 0 ? options : { ...options, startupNotices });
+    };
     const writeRoots = writeRootArgs.roots;
     const readRoots = readRootArgs.roots;
     const rootFlag = writeRoots.length > 0
@@ -1144,6 +1174,11 @@ export async function runCli(
             if (result !== undefined && result.diagnostics.length > 0) {
                 for (const diagnostic of result.diagnostics) {
                     output.write(`${diagnostic.field}: ${diagnostic.detail ?? diagnostic.reason.replaceAll("_", " ")}\n`);
+                }
+                const airlock = airlockEntryProblem(defaultVeraConfigPath());
+                if (airlock !== undefined) {
+                    output.write(`${configAdvice(airlock)}\n`);
+                    if (result.diagnostics.every((diagnostic) => isAirlockField(diagnostic.field))) return 1;
                 }
                 // A removed setting is ignored on load, so it alone is not a failure.
                 if (result.diagnostics.every((diagnostic) => diagnostic.reason === "removed_setting")) {
@@ -1951,10 +1986,11 @@ export async function runCliMain(
     try {
         return await runCli(args, dependencies);
     } catch (error) {
-        const outcome = await offerConfigRecovery(error, args, dependencies);
+        const startupNotices: string[] = [];
+        const outcome = await offerConfigRecovery(error, args, dependencies, (text) => { startupNotices.push(text); });
         if (outcome.error === undefined) {
             try {
-                return await runCli(args, dependencies);
+                return await runCli(args, { ...dependencies, startupNotices });
             } catch (retryError) {
                 await writeFailure(retryError, output, args, dependencies);
                 return 1;
@@ -2016,14 +2052,18 @@ async function offerConfigRecovery(
     error: unknown,
     args: readonly string[],
     dependencies: CliDependencies,
+    notice: (text: string) => void,
 ): Promise<ConfigFailure> {
-    if (!isDefaultConfigError(error) || args[0] === "-p" || !canAskOnTerminal(dependencies)) {
+    const unasked = args[0] === "-p" || ((args[0] === "--yes" || args[0] === "-y")
+        && error instanceof VeraConfigError && isAirlockField(error.field));
+    if (!isDefaultConfigError(error) || unasked || !canAskOnTerminal(dependencies)) {
         return { error, reported: false };
     }
     return recoverConfig(error, {
         write: (text) => { (dependencies.stderr ?? stderr).write(text); },
         confirm: dependencies.confirmConfigSetAside ?? confirmOnStandardStreams,
         cards: await startupCards(args, dependencies),
+        notice,
     });
 }
 

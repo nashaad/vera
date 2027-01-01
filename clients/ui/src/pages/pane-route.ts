@@ -39,7 +39,7 @@ const string = (value: unknown): boolean => typeof value === "string";
 const number = (value: unknown): boolean => typeof value === "number" && Number.isFinite(value);
 const boolean = (value: unknown): boolean => typeof value === "boolean";
 const nullableString = (value: unknown): boolean => value === null || string(value);
-const queueFlag = (value: unknown): boolean => value === true;
+const trueFlag = (value: unknown): boolean => value === true;
 const ref = (value: unknown): boolean => value === null || string(value) || number(value);
 
 function criteriaValid(value: unknown): boolean {
@@ -70,7 +70,7 @@ export function parsePaneRoute(value: unknown): PaneRoute | undefined {
             if (!string(route.taskId) || route.taskId === "") return undefined;
             break;
         case "arcProjects":
-            if (!optional(route.project, number) || !optional(route.epic, number)) return undefined;
+            if (!optional(route.project, number) || !optional(route.epic, number) || !optional(route.epics, trueFlag)) return undefined;
             break;
         case "arcTasks": {
             const scope = route.scope === undefined ? undefined : object(route.scope);
@@ -78,7 +78,7 @@ export function parsePaneRoute(value: unknown): PaneRoute | undefined {
                 || !optional(scope.epic, number) || !optional(scope.epicName, string))) return undefined;
             if (!optional(route.recent, boolean) || !optional(route.savedFilterId, number)
                 || !optional(route.showSaved, boolean) || !optional(route.criteria, criteriaValid)
-                || !optional(route.queue, queueFlag)) return undefined;
+                || !optional(route.queue, trueFlag)) return undefined;
             break;
         }
         case "arcHome":

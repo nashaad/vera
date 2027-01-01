@@ -5,6 +5,7 @@ import { act } from "react";
 import { NAVIGATION_COMMANDS } from "../../clients/ui/src/commands/navigation-commands.ts";
 import { useLayout } from "../../clients/ui/src/layout/useLayout.ts";
 import { MainPage } from "../../clients/ui/src/pages/MainPage.tsx";
+import type { ArcSource } from "../../clients/ui/src/pages/arc/arc-source.ts";
 import type { ArcSavedFilterSource } from "../../clients/ui/src/pages/arc/saved-filters.ts";
 import { ArcSourcesProvider } from "../../clients/ui/src/pages/arc/sources.tsx";
 import { RouterProvider, useRouter } from "../../clients/ui/src/pages/router.tsx";
@@ -36,22 +37,34 @@ function memorySource(searches: SavedFilter[]): ArcSavedFilterSource {
     };
 }
 
+const port = { key: 1, name: "Port", brief: "", status: "planned", place: "ship", targetDate: null, createdAt: "", updatedAt: "", archivedAt: null, epicCount: 0 };
+
+const catalogSource = {
+    status: async () => ({ state: "ready", place: "ship" }),
+    listProjects: async () => ({ items: [port], nextCursor: null }),
+    getProject: async () => port,
+    projectProgress: async () => [],
+    listEpics: async () => ({ items: [], nextCursor: null }),
+    epicProgress: async () => [],
+    subscribe: () => () => {},
+} as unknown as ArcSource;
+
 function CenterPage() {
     const { route, workbench, commands } = useRouter();
-    return <section data-route={JSON.stringify(route)} data-tabs={workbench.layout.panes.center.tabs.length}>
+    return <section data-route={JSON.stringify(route)} data-tabs={workbench.layout.panes.center.tabs.length} data-tab={workbench.layout.panes.center.active}>
         <button type="button" data-back onClick={() => commands.execute(NAVIGATION_COMMANDS.back)} />
-        {route.kind === "arcHome" || route.kind === "arcTasks" ? <MainPage route={route} platform="darwin" /> : null}
+        {route.kind === "arcHome" || route.kind === "arcTasks" || route.kind === "arcProjects" ? <MainPage route={route} platform="darwin" /> : null}
     </section>;
 }
 
-function Shell({ source }: { readonly source: ArcSavedFilterSource }) {
+function Shell({ source, arc }: { readonly source: ArcSavedFilterSource; readonly arc?: ArcSource | undefined }) {
     const { loaded, layout, workbench, restoredSessionId, dispatchWorkbench, getWorkbench, proposeWorkbench, dispatch, run, commands } = useLayout(unavailable);
     if (!loaded) return null;
     return <WorkbenchContext.Provider value={{ layout, dispatch, run, hidden, openMenu: () => {} }}>
         <RouterProvider commands={commands} loaded={loaded} workbench={workbench} restoredSessionId={restoredSessionId}
             dispatchWorkbench={dispatchWorkbench} getWorkbench={getWorkbench} proposeWorkbench={proposeWorkbench}>
             <ViewEnvContext.Provider value={{ connection: { phase: "ready" } } as unknown as ViewEnvironment}>
-                <ArcSourcesProvider sources={{ savedFilters: source }}>
+                <ArcSourcesProvider sources={{ savedFilters: source, ...(arc && { arc }) }}>
                     <SidebarNav savedFilterSource={source} />
                     <CenterPage />
                 </ArcSourcesProvider>
@@ -66,6 +79,7 @@ interface Page {
     readonly center: () => Element;
     readonly route: () => { savedFilterId?: number };
     readonly tabs: () => number;
+    readonly tab: () => string | null;
     readonly click: (selector: string, name?: string) => Promise<void>;
     readonly focus: (selector: string) => Promise<void>;
     readonly key: (name: string, shiftKey?: boolean) => Promise<void>;
@@ -73,7 +87,7 @@ interface Page {
     readonly back: () => Promise<void>;
 }
 
-async function withArcPage(searches: SavedFilter[], body: (page: Page) => Promise<void>): Promise<void> {
+async function withArcPage(searches: SavedFilter[], body: (page: Page) => Promise<void>, arc?: ArcSource): Promise<void> {
     const window = new Window({ url: "https://example.test" });
     const previous = new Map<string, PropertyDescriptor | undefined>();
     const globals = {
@@ -99,13 +113,14 @@ async function withArcPage(searches: SavedFilter[], body: (page: Page) => Promis
     const click = (selector: string, name?: string) => act(async () => { find(selector, name).click(); });
     try {
         setDesktopFlags({ ...DEFAULT_DESKTOP_FLAGS, arc: "on" });
-        await act(async () => { root.render(<Shell source={memorySource(searches)} />); });
+        await act(async () => { root.render(<Shell source={memorySource(searches)} arc={arc} />); });
         await click(".nav-row", "Arc");
         await body({
             center, click,
             focus: (selector) => act(async () => { find(selector).focus(); }),
             route: () => JSON.parse(center().getAttribute("data-route")!),
             tabs: () => Number(center().getAttribute("data-tabs")),
+            tab: () => center().getAttribute("data-tab"),
             key: (name, shiftKey = false) => act(async () => {
                 window.document.activeElement!.dispatchEvent(new window.KeyboardEvent("keydown", { key: name, shiftKey, bubbles: true, cancelable: true }));
             }),
@@ -220,4 +235,17 @@ test("Shift+Tab from a row closes the menu and returns to its button", async () 
         expect(shown(page, '[role="menu"]')).toBeUndefined();
         expect(page.focused()).toBe(shown(page, 'button[aria-label="Saved searches"]')!);
     });
+});
+
+test("opening a project stays in the same window tab, so Back finds the list as it was", async () => {
+    await withArcPage([], async (page) => {
+        await page.click(".arc-frame-tabs button", "Projects");
+        const list = page.tab();
+        await page.click("[data-arc-project] button");
+        expect(page.route()).toMatchObject({ kind: "arcProjects", project: 1 });
+        expect(page.tab()).toBe(list);
+        await page.back();
+        expect(page.route()).toEqual({ kind: "arcProjects" });
+        expect(shown(page, 'input[aria-label="Search projects"]')).toBeDefined();
+    }, catalogSource);
 });

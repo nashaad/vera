@@ -91,6 +91,7 @@ your first conversation.
 - [Extension APIs](extension-apis.md)
 - [Permission modes and rules](permission-rules.md)
 - [Sandboxed commands](sandbox.md)
+- [Airlock](airlock.md)
 - [Configure automatic approval](permission-classifier.md)
 - [Choose a configuration file](configuration-files.md)
 - [Themes](themes.md)

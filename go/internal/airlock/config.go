@@ -35,6 +35,14 @@ type Config struct {
 	// gets; the host env, rc files and browser profiles never are.
 	Env map[string]string `json:"env,omitempty"`
 
+	// SecretPaths are Vera homes and their secret files. No mount may hold one
+	// or sit inside one.
+	SecretPaths []string `json:"secret_paths,omitempty"`
+
+	// HelperVersion names the sources this helper was built from, as Vera
+	// recorded them at install. A VM from another version is not reused.
+	HelperVersion string `json:"helper_version,omitempty"`
+
 	// StateDir holds Lima's home, sockets and the lend record.
 	// Defaults to ~/.vera/airlock.
 	StateDir string `json:"state_dir,omitempty"`
@@ -103,6 +111,9 @@ func (c *Config) Normalize() error {
 		return fmt.Errorf("airlock: workspace %s is not a folder", ws)
 	}
 	if err := refuseBroadMount(ws, false); err != nil {
+		return err
+	}
+	if err := c.refuseSecretMount(ws); err != nil {
 		return err
 	}
 	c.Workspace = ws
@@ -203,4 +214,7 @@ func (c *Config) ProxySocket() string { return filepath.Join(c.runDir(), c.Name+
 func (c *Config) servingFile() string { return filepath.Join(c.runDir(), c.Name+".serving.json") }
 func (c *Config) LeaseDir() string    { return filepath.Join(c.runDir(), c.Name+".leases") }
 func (c *Config) lendRecord() string  { return filepath.Join(c.StateDir, c.Name+".lends.json") }
+func (c *Config) protectedRecord() string {
+	return filepath.Join(c.StateDir, c.Name+".protected.json")
+}
 func (c *Config) instanceDir() string { return filepath.Join(c.limaHome(), c.Name) }

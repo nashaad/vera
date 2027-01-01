@@ -17,6 +17,7 @@ user: {name: lima, uid: 1500}
 param:
   TOOL_UID: "1000"   # replaced with the host user's uid
   GUEST_BIN: ""      # replaced with the guest binary for this architecture
+  GUARDS: ""         # replaced with the folders step 4 protects
 
 portForwards:
 # Guest -> host: the egress proxy, the guest's only way out. hostSocket is set per instance.
@@ -124,7 +125,16 @@ provision:
       fi
     done
 
-    # 4. The relay passes bytes to the host proxy and powers the VM off if
+    # 4. A custom Git hooks folder is read-only too. Each folder above it is
+    #    mounted on itself, so it cannot be renamed out of the way.
+    echo "$PARAM_GUARDS" | base64 -d | while IFS= read -r line; do
+      how=${line%% *}
+      p=${line#* }
+      mountpoint -q "$p" || mount --bind "$p" "$p"
+      if [ "$how" = ro ]; then mount -o remount,bind,ro "$p"; fi
+    done
+
+    # 5. The relay passes bytes to the host proxy and powers the VM off if
     #    the host side is gone for two minutes.
     cat >/etc/systemd/system/airlock-relay.service <<UNIT
     [Unit]

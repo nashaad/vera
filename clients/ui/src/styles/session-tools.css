@@ -817,6 +817,13 @@ button.context-tools-disclosure:focus-visible { outline: thin solid var(--vera-f
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+.overview-row-refused { flex-wrap: wrap; }
+.overview-row-reason {
+    flex-basis: 100%;
+    padding-left: calc(var(--vera-space) * 6);
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
+}
 .overview-totals {
     display: inline-flex;
     flex: 0 0 auto;

@@ -1,3 +1,5 @@
+import { airlockInstalledIn } from "./airlock/state-paths.ts";
+import { guardUnusableConfig, noteAirlockUse } from "./config/airlock-guard.ts";
 import { effectiveSearchSkipFolders, validSearchSkipFolders } from "./search-config.ts";
 import { isVeraProviderId } from "./providers/builtin-id.ts";
 export { isVeraProviderId } from "./providers/builtin-id.ts";
@@ -77,8 +79,9 @@ export function searchToolOptionsOf(config: VeraConfig): Readonly<Record<string,
     return {
         ...(config.search?.skip_folders === undefined ? {} : { searchSkipFolders: config.search.skip_folders }),
         searchSkipFoldersInvalid: searchSkipFoldersInvalid(config),
-        // Read live, so a change to Airlock's settings applies to the next tool call.
+        // Tools read Airlock's settings live, so turning it on routes the next tool call into the VM.
         ...(config.airlock === undefined ? {} : { airlock: config.airlock }),
+        ...(config.airlock_unreadable === undefined ? {} : { airlockUnreadable: config.airlock_unreadable }),
     };
 }
 
@@ -312,6 +315,8 @@ export interface VeraConfig {
     // Parsed config always sets this; hand-built fixtures may leave it out.
     readonly sandbox?: SandboxConfig;
     readonly airlock?: AirlockConfig;
+    // Set only by config recovery: the `airlock` field that could not be read.
+    readonly airlock_unreadable?: string;
     readonly extensions?: readonly VeraExtensionConfig[];
     readonly hooks?: readonly VeraHookConfig[];
     readonly disabled_included_extensions?: readonly string[];
@@ -979,7 +984,7 @@ export function updateVeraConfigDefaults(
     const path = options.path ?? defaultVeraConfigPath();
     const current = existsSync(path)
         ? loadVeraConfig({ path })
-        : startingVeraConfig();
+        : startingConfigAt(path);
     if (patch.model_assignment?.binding !== null && patch.model_assignment !== undefined) {
         const assignment = patch.model_assignment.assignment;
         const before = configuredModelAssignments(current).find((row) => row.assignment === assignment)?.declared ?? [];
@@ -1112,9 +1117,16 @@ export function loadOrCreateVeraConfig(
     if (existsSync(path)) {
         return loadVeraConfig(options);
     }
-    const { approval_mode: _unwritten, ...starting } = startingVeraConfig();
+    const { approval_mode: _unwritten, ...starting } = startingConfigAt(path);
     writeVeraConfigFile(path, starting);
     return loadVeraConfig(options);
+}
+
+// A home with Airlock installed never gets a new config.json that runs tools outside the VM.
+function startingConfigAt(path: string): VeraConfig {
+    const starting = startingVeraConfig();
+    const airlock = airlockInstalledIn(dirname(path)) ? parseAirlockConfig({ enabled: true }) : undefined;
+    return airlock ? { ...starting, airlock } : starting;
 }
 
 /**
@@ -1199,7 +1211,9 @@ export function startingVeraConfig(): VeraConfig {
  * The last valid profile config, refreshed only when the file changes.
  *
  * A caller can ask on every request without parsing on every request. An
- * absent, mid-write, or malformed file keeps the last valid answer.
+ * absent, mid-write, or malformed file keeps the last valid answer, except that
+ * a readable JSON file still decides Airlock, and a home that uses Airlock runs
+ * no tools while the file cannot be used.
  */
 export function createLiveVeraConfigReader(
     initial: VeraConfig,
@@ -1208,6 +1222,7 @@ export function createLiveVeraConfigReader(
     const path = options.path ?? defaultVeraConfigPath();
     let lastConfig = initial;
     let lastStamp = "";
+    noteAirlockUse(path, initial);
     return () => {
         try {
             const stamp = fileReadStamp(path);
@@ -1216,11 +1231,34 @@ export function createLiveVeraConfigReader(
             const loaded = loadVeraConfig({ ...options, path });
             lastStamp = stamp;
             lastConfig = loaded;
+            noteAirlockUse(path, loaded);
         } catch {
             // The last valid config remains usable while a save is incomplete.
+            return withAirlockFromFile(lastConfig, path);
         }
         return lastConfig;
     };
+}
+
+// A rejected file must not leave tools on the host after the person asked for Airlock.
+function withAirlockFromFile(lastValid: VeraConfig, path: string): VeraConfig {
+    let file: unknown;
+    try {
+        file = JSON.parse(readRegularFileTextSync(path));
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return lastValid;
+        return guardUnusableConfig(path, lastValid);
+    }
+    if (typeof file !== "object" || file === null || Array.isArray(file)) return guardUnusableConfig(path, lastValid);
+    const { schema_version: version, airlock: entry } = file as { schema_version?: unknown; airlock?: unknown };
+    if (version !== VERA_CONFIG_SCHEMA_VERSION) return guardUnusableConfig(path, lastValid);
+    const { value, problem } = collectConfigProblem(() => parseAirlockConfig(entry));
+    const { airlock: _airlock, airlock_unreadable: _unreadable, ...config } = lastValid;
+    const next = problem !== undefined
+        ? { ...config, airlock_unreadable: problem.field }
+        : value === undefined || value === null ? config : { ...config, airlock: value };
+    noteAirlockUse(path, next);
+    return next;
 }
 
 /**

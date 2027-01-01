@@ -337,10 +337,12 @@ function ChangesSection({ repos, loading, viewAll, onOpen, onViewAll }: {
     return <section className="overview-section">
         <h2 className="overview-heading">Changes</h2>
         {loading && repos.length === 0 ? <p className="overview-empty">Reading changes…</p> : null}
-        {repos.slice(0, MAX_OVERVIEW_CHANGE_ROWS).map((repo) => <button type="button" className="overview-row" key={repo.root} onClick={() => onOpen(repo.root)} title={repo.partial ? `${repo.root} (some counts are a lower bound)` : repo.root}>
+        {repos.slice(0, MAX_OVERVIEW_CHANGE_ROWS).map((repo) => <button type="button" className={repo.unavailable === undefined ? "overview-row" : "overview-row overview-row-refused"} key={repo.root} onClick={() => onOpen(repo.root)} title={repo.partial ? `${repo.root} (some counts are a lower bound)` : repo.root}>
             <BranchIcon className="overview-row-icon" />
             <span className="overview-label">{repo.name} · {repo.branch}</span>
-            <span className="overview-totals"><span className="change-add">+{repo.added.toLocaleString()}</span><span className="change-del">-{repo.removed.toLocaleString()}</span></span>
+            {repo.unavailable === undefined
+                ? <span className="overview-totals"><span className="change-add">+{repo.added.toLocaleString()}</span><span className="change-del">-{repo.removed.toLocaleString()}</span></span>
+                : <span className="overview-row-reason">{repo.unavailable}</span>}
         </button>)}
         {viewAll ? <button type="button" className="overview-row overview-view-all" onClick={onViewAll}>
             <LinkIcon className="overview-row-icon" />

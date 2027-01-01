@@ -15,7 +15,7 @@ import { VERA_HOME_ENV, VeraProfileError } from "../../src/profile-paths.ts";
 import { RetainedReleaseMissingError } from "../../src/release/dispatch-error.ts";
 import { HostBootLoopError } from "../host/boot-failures.ts";
 import { configRows } from "./config-card.ts";
-import { configFixParts } from "./config-recovery.ts";
+import { configAdvice, configFixParts } from "./config-recovery.ts";
 import { renderCliFailure } from "./failure.ts";
 import type { StartupCard } from "./startup-card.ts";
 
@@ -118,11 +118,8 @@ function configFailureCard(error: VeraConfigError): StartupCard {
         kind: "error",
         title: TITLE,
         rows: configRows(error),
-        body: [
-            `Fix or remove ${error.path} and run Vera again.`,
-            ...(fix === undefined
-                ? []
-                : ["", `To ${fix.effect}, run:`, "", { command: fix.command }]),
-        ],
+        body: fix === undefined
+            ? configAdvice(error).split("\n")
+            : [`Fix or remove ${error.path} and run Vera again.`, "", `To ${fix.effect}, run:`, "", { command: fix.command }],
     };
 }

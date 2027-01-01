@@ -1,11 +1,12 @@
 // Keeps the values in a Vera home's machine/env, auth.json and MCP logins out of tool
 // results, and keeps the file tools away from those files.
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { join, sep } from "node:path";
 
 import type { ToolPresentation } from "../model/types.ts";
 import { ripgrepExclusion } from "./search-folders.ts";
-import { defaultVeraHomeDirectory, extensionDataDirectoryIn, selectedVeraHome, veraMachineDirectoryIn, veraRuntimeDirectoryIn } from "../profile-paths.ts";
+import { selectedVeraHome, veraMachineDirectoryIn } from "../profile-paths.ts";
+import { knownHomes, mcpLoginsPathIn, resolvedPath } from "../secret-files.ts";
 
 const MIN_SECRET_LENGTH = 8;
 const MIN_FRAGMENT_LENGTH = 4;
@@ -91,11 +92,6 @@ export function loadSecrets(): HomeSecrets {
     return secrets;
 }
 
-// Written by the vera.mcp extension.
-function mcpLoginsPathIn(machine: string): string {
-    return join(extensionDataDirectoryIn(machine, "vera.mcp"), "tokens.json");
-}
-
 // A file that is missing or half written is tried again on the next call.
 function readIfChanged(path: string, source: SecretSource, take: (text: string) => void): void {
     try {
@@ -159,7 +155,7 @@ export interface SecretSearchGlobs {
 
 // Keeps a directory search out of the secret files of Vera homes, and no others.
 export function secretSearchGlobs(searched: string): SecretSearchGlobs {
-    const homes = [selectedVeraHome(), defaultVeraHomeDirectory()].map(resolvedPath);
+    const homes = knownHomes().map(resolvedPath);
     const parts = searched.split(sep);
     const enclosing = parts.findIndex((part) => part.toLowerCase().startsWith(".vera"));
     if (enclosing !== -1) homes.push(parts.slice(0, enclosing + 1).join(sep));
@@ -186,59 +182,4 @@ export function secretSearchGlobs(searched: string): SecretSearchGlobs {
 function isBelow(folder: string, path: string): boolean {
     const prefix = folder.endsWith(sep) ? folder : `${folder}${sep}`;
     return path.toLowerCase().startsWith(prefix.toLowerCase());
-}
-
-// Returns the refusal for a file tool, or undefined to allow the path.
-// `path` must already have its symlinks resolved.
-export function secretFileRefusal(path: string, requestedPath: string): string | undefined {
-    if (!isSecretFile(path)) return undefined;
-    const reason = `Refused: ${requestedPath} holds a Vera home's secrets, which tools do not read or change.`;
-    const name = basename(path).toLowerCase();
-    if (name !== "env") {
-        return name.startsWith("tokens.json")
-            ? `${reason} The user signs in to an MCP server with /mcp-login.`
-            : `${reason} Sign in with vera login to change credentials.`;
-    }
-    return `${reason} To add a line, append it with a shell command that prints nothing, `
-        + `for example: printf 'NAME=%s\\n' "$NAME" >> '${path}'`;
-}
-
-function isSecretFile(path: string): boolean {
-    const knownHomes = [selectedVeraHome(), defaultVeraHomeDirectory()];
-    // By identity, so a secret file that is itself a link, or a hard link to one, is caught.
-    const knownFiles = knownHomes.flatMap((home) =>
-        [
-            join(veraMachineDirectoryIn(home), "env"),
-            join(veraMachineDirectoryIn(home), "auth.json"),
-            mcpLoginsPathIn(veraMachineDirectoryIn(home)),
-        ]);
-    if (knownFiles.some((file) => sameFile(file, path))) return true;
-
-    const name = basename(path).toLowerCase();
-    if (name.startsWith("tokens.json") && basename(dirname(path)).toLowerCase() === "vera.mcp") return true;
-    const isSecretName = name === "env" || name === "auth.json" || name.startsWith("auth.json.");
-    if (!isSecretName || basename(dirname(path)).toLowerCase() !== "machine") return false;
-    const home = dirname(dirname(path));
-    return basename(home).toLowerCase().startsWith(".vera")
-        || knownHomes.some((known) => resolvedPath(known).toLowerCase() === home.toLowerCase())
-        || existsSync(veraRuntimeDirectoryIn(home))
-        || existsSync(join(veraMachineDirectoryIn(home), "auth.json"));
-}
-
-function sameFile(left: string, right: string): boolean {
-    try {
-        const first = statSync(left);
-        const second = statSync(right);
-        return first.ino === second.ino && first.dev === second.dev;
-    } catch {
-        return false;
-    }
-}
-
-function resolvedPath(path: string): string {
-    try {
-        return realpathSync(path);
-    } catch {
-        return resolve(path);
-    }
 }

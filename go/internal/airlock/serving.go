@@ -13,12 +13,14 @@ import (
 // it, in a file next to the proxy socket. src/airlock/manager.ts reads it too.
 type Serving struct {
 	// Ready is true while the VM is up and its outbound block was checked.
-	Ready        bool     `json:"ready"`
-	AllowedHosts []string `json:"allowed_hosts"`
+	Ready         bool     `json:"ready"`
+	AllowedHosts  []string `json:"allowed_hosts"`
+	HelperVersion string   `json:"helper_version,omitempty"`
 }
 
 var (
 	errOtherAllowlist = errors.New("airlock: another Vera process runs this VM with different allowed hosts; run a command there to update it, close it, or try again in a moment")
+	errOtherHelper    = errors.New("airlock: this Airlock VM was started by a different Airlock helper; run `vera host stop`, close other Vera windows, then try again")
 	errServerGone     = errors.New("airlock: the process that ran this VM stopped; try again")
 )
 
@@ -28,7 +30,7 @@ func (vm *VM) announce() error {
 	if hosts == nil {
 		hosts = []string{}
 	}
-	data, err := json.Marshal(Serving{Ready: vm.ready, AllowedHosts: hosts})
+	data, err := json.Marshal(Serving{Ready: vm.ready, AllowedHosts: hosts, HelperVersion: vm.cfg.HelperVersion})
 	if err != nil {
 		return err
 	}
@@ -54,6 +56,9 @@ func waitShared(ctx context.Context, cfg *Config) error {
 			return errServerGone
 		}
 		s, err := readServing(cfg.servingFile())
+		if err == nil && s.HelperVersion != cfg.HelperVersion {
+			return errOtherHelper
+		}
 		if err == nil && s.Ready {
 			if !slices.Equal(s.AllowedHosts, cfg.AllowedHosts) {
 				return errOtherAllowlist

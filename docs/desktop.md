@@ -401,7 +401,7 @@ too; with no page placed there it says "No pages are in the Library yet."
 
 The Arc row follows
 when Arc is shown, with the saved task filters under it. Select Arc to open its
-page, which holds Home, Tasks, Projects, Queue and Todos as tabs. From
+page, which holds Home, Tasks, Epics, Projects, Queue and Todos as tabs. From
 another page it goes back to the Arc page shown last, an open task included.
 From an open task it goes to the Arc tab used last. The window tab is named for
 the tab shown: Arc on Home and Queue on Queue. The arrow beside Arc hides or

@@ -70,7 +70,7 @@ const SET_ASIDE = 1137;
 const DESIGN_THEME = "solarized-purple";
 const WIDTH_PICTURES = [320, 440, 612, 840];
 const FRAME_WIDTH = 850;
-const TABS = ["Tasks", "Queue", "Projects", "Todos"];
+const TABS = ["Tasks", "Queue", "Epics", "Projects", "Todos"];
 
 // Design statuses map to the CLI status words: draft, ready, in_progress and done.
 export function seedDesignHome(arc) {

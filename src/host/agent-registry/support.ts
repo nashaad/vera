@@ -1,3 +1,5 @@
+import { DiffUnavailable } from "../../airlock/diff-refusal.ts";
+import { hostGit } from "../../airlock/host-git.ts";
 import type { IncludedExtension } from "../../extensions/included.ts";
 import type { HostOverrideSettingsPatch } from "../tool-settings-request.ts";
 import type { HostModelCatalogSettings } from "../model-catalog-settings.ts";
@@ -594,11 +596,13 @@ export const instructionRoots = new Map<string, InstructionRoot>();
 
 export function readInstructionRoot(workspace: string): InstructionRoot {
     try {
-        const git = spawnSync(
-            "git",
-            ["rev-parse", "--git-common-dir"],
-            { cwd: workspace, encoding: "utf8", ...backgroundWindowsSpawnOptions() },
-        );
+        const command = hostGit(workspace, ["rev-parse", "--git-common-dir"]);
+        const git = spawnSync("git", command.args, {
+            cwd: workspace,
+            env: command.env,
+            encoding: "utf8",
+            ...backgroundWindowsSpawnOptions(),
+        });
         const output = git.status === 0 ? git.stdout.trim() : "";
         if (output.length > 0) {
             return {
@@ -670,10 +674,12 @@ export interface GitRosterFacts {
     readonly worktree: string;
     readonly branch: string | null;
     readonly head: string | null;
-    readonly dirty: boolean;
-    readonly changed_files: readonly string[];
-    readonly changed_file_count: number;
-    readonly changed_files_truncated: boolean;
+    // The four below are left out when git could not say, and the reason is given instead.
+    readonly dirty?: boolean;
+    readonly changed_files?: readonly string[];
+    readonly changed_file_count?: number;
+    readonly changed_files_truncated?: boolean;
+    readonly changes_unavailable?: string;
 }
 
 export const MAX_ROSTER_CHANGED_FILES = 200;
@@ -695,11 +701,20 @@ export function gitRosterFacts(workspace: string): GitRosterFacts {
         };
     }
     const commonDirectory = resolve(workspace, common);
-    const status = gitOutput(workspace, [
-        "status",
-        "--porcelain=v1",
-        "--untracked-files=all",
-    ], false) ?? "";
+    return {
+        repository: dirname(commonDirectory),
+        git_common_directory: commonDirectory,
+        worktree,
+        branch: gitOutput(workspace, ["branch", "--show-current"]) || null,
+        head: gitOutput(workspace, ["rev-parse", "HEAD"]) ?? null,
+        ...gitChangeFacts(workspace),
+    };
+}
+
+function gitChangeFacts(workspace: string): Partial<GitRosterFacts> {
+    const statusArgs = ["status", "--porcelain=v1", "--untracked-files=all"];
+    const status = gitOutput(workspace, statusArgs, false);
+    if (status === undefined) return { changes_unavailable: whyNoStatus(workspace, statusArgs) };
     const tracked = nulList(gitOutput(workspace, [
         "diff",
         "--name-only",
@@ -719,16 +734,20 @@ export function gitRosterFacts(workspace: string): GitRosterFacts {
         tracked.length + untracked.length > 0 ? [...tracked, ...untracked] : fallback,
     )].sort();
     return {
-        repository: dirname(commonDirectory),
-        git_common_directory: commonDirectory,
-        worktree,
-        branch: gitOutput(workspace, ["branch", "--show-current"]) || null,
-        head: gitOutput(workspace, ["rev-parse", "HEAD"]) ?? null,
         dirty: status.length > 0,
         changed_files: changed.slice(0, MAX_ROSTER_CHANGED_FILES),
         changed_file_count: changed.length,
         changed_files_truncated: changed.length > MAX_ROSTER_CHANGED_FILES,
     };
+}
+
+function whyNoStatus(workspace: string, args: readonly string[]): string {
+    try {
+        hostGit(workspace, args);
+    } catch (error) {
+        if (error instanceof DiffUnavailable) return error.message;
+    }
+    return "git status failed";
 }
 
 export function gitOutput(
@@ -737,8 +756,10 @@ export function gitOutput(
     trim: boolean = true,
 ): string | undefined {
     try {
-        const result = spawnSync("git", ["-c", "core.fsmonitor=false", ...args], {
+        const command = hostGit(workspace, ["-c", "core.fsmonitor=false", ...args]);
+        const result = spawnSync("git", command.args, {
             cwd: workspace,
+            env: command.env,
             encoding: "utf8",
             maxBuffer: 4 * 1024 * 1024,
             timeout: 2_000,

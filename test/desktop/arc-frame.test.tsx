@@ -103,11 +103,11 @@ describe("arc frame tabs", () => {
     });
 
     test("a full page steps its layout at the page column's width", () => {
-        expect(fullPageWidth(1024)).toBe(800);
+        expect(fullPageWidth(1024)).toBe(982);
         expect(fullPageWidth(464)).toBe(422);
         expect(frameTier(fullPageWidth(1024))).toBe("wide");
         expect(frameTier(fullPageWidth(464))).toBe("narrow");
-        expect(tabsInMore(fullPageWidth(464))).toEqual([]);
+        expect(tabsInMore(fullPageWidth(464))).toEqual(["Todos"]);
     });
 
     test("each list route marks its own tab as current", () => {
@@ -115,15 +115,19 @@ describe("arc frame tabs", () => {
         expect(currentTabId({ kind: "arcTasks" })).toBe("Tasks");
         expect(currentTabId({ kind: "arcTasks", queue: true })).toBe("Queue");
         expect(currentTabId({ kind: "arcProjects" })).toBe("Projects");
+        expect(currentTabId({ kind: "arcProjects", epics: true })).toBe("Epics");
+        expect(currentTabId({ kind: "arcProjects", project: 1, epic: 2, epics: true })).toBe("Epics");
         expect(currentTabId({ kind: "arcTodos" })).toBe("Todos");
     });
 
     test("tabs move into More at the row's widths", () => {
         expect(tabsInMore()).toEqual([]);
-        expect(tabsInMore(415)).toEqual([]);
-        expect(tabsInMore(414)).toEqual(["Todos"]);
-        expect(tabsInMore(357)).toEqual(["Todos"]);
-        expect(tabsInMore(356)).toEqual(["Todos", "Queue"]);
+        expect(tabsInMore(467)).toEqual([]);
+        expect(tabsInMore(466)).toEqual(["Todos"]);
+        expect(tabsInMore(419)).toEqual(["Todos"]);
+        expect(tabsInMore(418)).toEqual(["Todos", "Queue"]);
+        expect(tabsInMore(359)).toEqual(["Todos", "Queue"]);
+        expect(tabsInMore(358)).toEqual(["Todos", "Queue", "Projects"]);
         expect([611, 610].map(frameTier)).toEqual(["wide", "medium"]);
     });
 
@@ -136,39 +140,39 @@ describe("arc frame tabs", () => {
         expect(ctx.visits).toEqual([{ kind: "arcTasks", queue: true }, { kind: "arcTodos" }]);
     });
 
-    test("at 340px Todos and Queue are in More and More names the current tab", async () => {
+    test("at 340px Todos, Queue and Projects are in More and More names the current tab", async () => {
         const ctx = await setup();
         await ctx.render({ route: { kind: "arcTodos" }, width: 340 });
         expect(ctx.window.document.querySelector(".arc-frame")?.getAttribute("data-tier")).toBe("tiny");
-        expect(Array.from(ctx.window.document.querySelectorAll(".arc-frame-tabs > button:not(.arc-frame-more)")).map((button) => button.textContent)).toEqual(["Home", "Tasks", "Projects"]);
+        expect(tabLabels(ctx)).toEqual(["Home", "Tasks", "Epics"]);
         expect(more(ctx)?.textContent).toBe("Todos");
         expect(more(ctx)?.getAttribute("aria-label")).toBe("More, Todos");
         expect(more(ctx)?.classList.contains("current")).toBe(true);
     });
 
-    test("at 440px every tab is in the row and More is absent without the pane switch", async () => {
+    test("at 500px every tab is in the row and More is absent without the pane switch", async () => {
         const ctx = await setup();
-        await ctx.render({ route: { kind: "arcHome" }, width: 440 });
-        expect(tabLabels(ctx)).toEqual(["Home", "Tasks", "Projects", "Queue", "Todos"]);
+        await ctx.render({ route: { kind: "arcHome" }, width: 500 });
+        expect(tabLabels(ctx)).toEqual(["Home", "Tasks", "Epics", "Projects", "Queue", "Todos"]);
         expect(more(ctx)).toBeNull();
     });
 
-    test("at 440px More holds only the pane switch", async () => {
+    test("at 500px More holds only the pane switch", async () => {
         const ctx = await setup();
-        await ctx.render({ route: { kind: "arcHome" }, width: 440, paneSwitch: { on: true, toggle: () => {} } });
-        expect(tabLabels(ctx)).toEqual(["Home", "Tasks", "Projects", "Queue", "Todos"]);
+        await ctx.render({ route: { kind: "arcHome" }, width: 500, paneSwitch: { on: true, toggle: () => {} } });
+        expect(tabLabels(ctx)).toEqual(["Home", "Tasks", "Epics", "Projects", "Queue", "Todos"]);
         act(() => more(ctx)?.click());
         const items = Array.from(ctx.window.document.querySelectorAll<HTMLElement>('[role^="menuitem"]')).map((item) => item.textContent);
         expect(items).toEqual(["Open tasks in right pane"]);
     });
 
-    test("at 400px More holds Todos and visits it when chosen", async () => {
+    test("at 400px More holds Todos and Queue and visits Todos when chosen", async () => {
         const ctx = await setup();
         await ctx.render({ route: { kind: "arcHome" }, width: 400 });
-        expect(tabLabels(ctx)).toEqual(["Home", "Tasks", "Projects", "Queue"]);
+        expect(tabLabels(ctx)).toEqual(["Home", "Tasks", "Epics", "Projects"]);
         act(() => more(ctx)?.click());
         const items = Array.from(ctx.window.document.querySelectorAll<HTMLElement>('[role^="menuitem"]')).map((item) => item.textContent);
-        expect(items).toEqual(["Todos"]);
+        expect(items).toEqual(["Queue", "Todos"]);
         const todos = Array.from(ctx.window.document.querySelectorAll<HTMLElement>('[role^="menuitem"]')).find((item) => item.textContent === "Todos");
         act(() => todos?.click());
         expect(ctx.visits).toEqual([{ kind: "arcTodos" }]);

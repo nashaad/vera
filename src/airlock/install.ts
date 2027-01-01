@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, createReadStream, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-import { airlockInstallPath, airlockStateDirectory, type AirlockInstall } from "./manager.ts";
+import { helperVersionAt } from "./helper-version.ts";
+import { airlockHomeProblem, airlockInstallPath, airlockStateDirectory, type AirlockInstall } from "./manager.ts";
 
 /**
  * `vera install airlock`: puts Lima and the Airlock binaries under
@@ -93,8 +94,8 @@ function goArch(arch: string): string {
 }
 
 /**
- * Finds the Airlock binaries in a release (go/bin/airlock/...), or builds
- * them from source when the root is a checkout with Go installed.
+ * Builds the Airlock binaries from source in a checkout, or else copies the
+ * ones a release holds (go/bin/airlock/...).
  */
 function installBinaries(root: string, stateDir: string, report: (line: string) => void): { binary: string; guestBin: string } {
     const binDir = join(stateDir, "bin");
@@ -105,13 +106,8 @@ function installBinaries(root: string, stateDir: string, report: (line: string) 
     const hostName = `vera-airlock${exe}`;
     const packed = join(root, "go", "bin", "airlock");
     const packedHost = join(packed, `${process.platform}-${process.arch}`, hostName);
-    if (existsSync(packedHost)) {
-        copyFileSync(packedHost, join(binDir, hostName));
-        for (const arch of ["amd64", "arm64"]) {
-            const name = `vera-airlock-guest-linux-${arch}`;
-            if (existsSync(join(packed, name))) copyFileSync(join(packed, name), join(guestBin, name));
-        }
-    } else if (existsSync(join(root, "go", "go.mod"))) {
+    // Sources first: binaries left in go/bin may be older than the sources.
+    if (existsSync(join(root, "go", "internal", "airlock"))) {
         report("Building Airlock binaries from source...");
         const goDir = join(root, "go");
         run(["go", "build", "-o", join(binDir, hostName), "./cmd/vera-airlock"], goDir, { CGO_ENABLED: "0" });
@@ -119,6 +115,12 @@ function installBinaries(root: string, stateDir: string, report: (line: string) 
             run(["go", "build", "-o", join(guestBin, `vera-airlock-guest-linux-${arch}`), "./cmd/vera-airlock-guest"], goDir, {
                 CGO_ENABLED: "0", GOOS: "linux", GOARCH: arch,
             });
+        }
+    } else if (existsSync(packedHost)) {
+        copyFileSync(packedHost, join(binDir, hostName));
+        for (const arch of ["amd64", "arm64"]) {
+            const name = `vera-airlock-guest-linux-${arch}`;
+            if (existsSync(join(packed, name))) copyFileSync(join(packed, name), join(guestBin, name));
         }
     } else {
         throw new Error("This Vera build has no Airlock binaries.");
@@ -140,11 +142,16 @@ export async function installAirlock(options: InstallAirlockOptions): Promise<Ai
     mkdirSync(stateDir, { recursive: true, mode: 0o700 });
     const limactl = options.limactl ?? Bun.which("limactl") ?? await installLima(stateDir, options.report);
     const { binary, guestBin } = installBinaries(options.root, stateDir, options.report);
-    const install: AirlockInstall = { binary, guest_bin: guestBin, limactl, version: LIMA_VERSION };
+    const install: AirlockInstall = {
+        binary, guest_bin: guestBin, limactl, version: LIMA_VERSION,
+        helper_version: helperVersionAt(options.root),
+    };
     mkdirSync(dirname(airlockInstallPath()), { recursive: true });
     writeFileSync(airlockInstallPath(), `${JSON.stringify(install, null, 2)}\n`, { mode: 0o600 });
     options.report("Airlock installed. The first start downloads Lima's Ubuntu 24.04 image.");
-    options.report("Airlock is still in development, so leave it off. While it is on, Vera runs no tools, because it does not keep Vera's secret files out of its VM.");
+    options.report('Turn it on with "airlock": { "enabled": true } in your Vera config.');
+    const tooLong = airlockHomeProblem();
+    if (tooLong !== undefined) options.report(tooLong);
     return install;
 }
 
