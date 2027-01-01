@@ -24,6 +24,7 @@ test("@core a retry after a model switch uses the newly compacted context", asyn
     let settings = { provider: "faux", model: "wide", contextWindow: 100000 };
     let compacted = false;
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [], store: new InMemorySessionStore(), toolRuntime: new ToolRuntime(root),
         inbound: new InboundCommandRouter(channel.engine, events), events, hooks: new ToolHooks(),
         approvalMode: "auto", loadOptionalContext: false,
@@ -136,6 +137,7 @@ test("a switched retry uses the persisted compaction before its recorded respons
         afterCompacted: async () => false,
     });
     const state: RunTurnState = {
+        turnRole: "lead",
         sessionId: "crow",
         messages: [...store.messages()],
         store,
@@ -245,6 +247,7 @@ for (const scenario of ["effort-only", "no-compaction"] as const) {
         let settings = { provider: "faux", model: "wide", reasoningEffort: "low" };
         let changed = false;
         const state: RunTurnState = {
+            turnRole: "lead",
             messages: [],
             store: new InMemorySessionStore(),
             toolRuntime: new ToolRuntime(root),
@@ -326,6 +329,7 @@ test("a text-only retry omits images with and without compaction", async () => {
         let compactCalls = 0;
         let settings = { provider: "vision", model: "image" };
         const state: RunTurnState = {
+            turnRole: "lead",
             messages: [],
             store: new InMemorySessionStore(),
             toolRuntime: new ToolRuntime(root),

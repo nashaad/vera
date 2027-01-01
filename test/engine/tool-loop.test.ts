@@ -95,6 +95,7 @@ test("multiple tool calls execute sequentially in content order", async () => {
     const events = new EngineEventBus();
     events.subscribe(createProtocolEncoder(channel.engine));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),
@@ -235,6 +236,7 @@ test("context freezes through deliveries and cadence advances only on user turns
     ]);
     const cadence = { matchingTurns: new Map<string, number>() };
     const state: RunTurnState = {
+        turnRole: "lead",
         sessionId: "standing-nudges-freeze",
         messages: [],
         store,
@@ -435,6 +437,7 @@ Run \`scripts/inspect.sh\` with the value as its first argument.
     const events = new EngineEventBus();
     events.subscribe(createProtocolEncoder(channel.engine));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),
@@ -513,6 +516,7 @@ test("the turn loop applies a subagent effect and returns its text", async () =>
     const events = new EngineEventBus();
     events.subscribe(createProtocolEncoder(channel.engine));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),
@@ -592,6 +596,7 @@ test("sibling subagents run concurrently and commit results in call order", asyn
     let activeChildren = 0;
     let maximumActiveChildren = 0;
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),
@@ -681,6 +686,7 @@ test("a subagent that ran on another model reports it as a substitution update",
         reason: "openrouter/absent is not in the pool",
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),

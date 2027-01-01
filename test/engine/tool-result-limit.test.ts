@@ -217,6 +217,7 @@ test("an extension tool passes under the same ceiling, and the numbers are repor
     const observed: EngineEvent[] = [];
     events.subscribe((event) => observed.push(event));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),
@@ -306,6 +307,7 @@ test.each([
         stopReason: "stop",
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),

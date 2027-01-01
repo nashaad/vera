@@ -56,6 +56,7 @@ export const DEFAULT_COMPACTION_LADDER: readonly string[] = [
 export interface SessionModel {
     readonly provider?: string;
     readonly model: string;
+    readonly sessionId?: string;
 }
 
 export function bindCompaction(
@@ -149,6 +150,9 @@ function bindRung(
         models[slot] = createRoutedCompletionService(adapter, {
             maxOutputTokens: COMPACTION_MAX_OUTPUT_TOKENS,
             retryFailures: true,
+            ...(sessionModel?.sessionId === undefined
+                ? {}
+                : { sessionId: sessionModel.sessionId }),
             models: routed,
             ...(rung.timeout_ms === undefined
                 ? {}
@@ -478,6 +482,9 @@ function bindDefault(
     const complete = createRoutedCompletionService(adapter, {
         maxOutputTokens: COMPACTION_MAX_OUTPUT_TOKENS,
         retryFailures: true,
+        ...(sessionModel.sessionId === undefined
+            ? {}
+            : { sessionId: sessionModel.sessionId }),
         models: [{
             ...(sessionModel.provider === undefined
                 ? {}

@@ -236,6 +236,7 @@ import { preflightEffort, recordAcceptedImage } from "./effort-coarsening.ts";
 import {
     defaultSessionPath,
     sessionIsSubagent,
+    sessionTurnRole,
     SessionStore,
     type SessionCompactionDiagnostics,
     type SessionDeliveryEntry,
@@ -308,6 +309,8 @@ export type WindowCheck = { readonly outcome: "landed" } | WindowStop;
 
 export interface RunTurnState {
     readonly sessionId?: string;
+    /** Sent with this session's turn requests. */
+    readonly turnRole: "lead" | "worker";
     readonly messages: ModelMessage[];
     readonly store: SessionMessageStore;
     readonly readReviewTranscript?: () => Promise<readonly ModelMessage[]>;
@@ -943,6 +946,7 @@ export async function runHeadlessLoop(
             await compaction.compact(signal ?? new AbortController().signal, true);
         };
     const state: RunTurnState = {
+        turnRole: sessionTurnRole(store.header),
         sessionId,
         messages,
         store,
@@ -1753,6 +1757,7 @@ export async function runTurn(
                 );
                 modelRequest = {
                     ...request,
+                    requestRole: state.turnRole,
                     turnId,
                     ...(state.sessionId === undefined
                         ? {}
@@ -3401,6 +3406,9 @@ async function executePreparedTool(
                             reason: permission.reason,
                             pathFacts,
                             transcript: await reviewTranscriptMessages(state),
+                            ...(state.sessionId === undefined
+                                ? {}
+                                : { sessionId: state.sessionId }),
                         },
                         signal,
                     );

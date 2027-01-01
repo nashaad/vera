@@ -761,6 +761,7 @@ test("parent receives the real child final text as its tool result", async () =>
     const events = new EngineEventBus();
     events.subscribe(createProtocolEncoder(channel.engine));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(root),

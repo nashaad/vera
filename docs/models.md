@@ -374,6 +374,17 @@ or `none` for `anthropic-messages`. `usage` lists what the endpoint reports back
 that carries the conversation's id, for a gateway that pins a conversation to
 one server by it.
 
+Each request to a provider you declare with `openai-chat` carries the header
+`x-vera-role`, so a gateway can route by it. The value is `lead` for a turn of a
+main session, `worker` for a turn of a subagent or project thread, and `chore`
+for a side call such as the permission classifier, compaction, a title or a
+model check. Providers that ship with Vera do not receive the header.
+
+The same requests carry `x-session-id`, the conversation's id, with no `cache`
+setting needed. A request that belongs to no session, such as a model check,
+carries no `x-session-id`. When `affinity_header` is `x-session-id`, the header
+is sent once.
+
 ### When the cache keeps missing
 
 The included `vera.cache` extension warns once per conversation when the

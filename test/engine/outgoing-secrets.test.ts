@@ -167,6 +167,7 @@ function webTurn(
     const events = new EngineEventBus();
     events.subscribe(createProtocolEncoder(channel.engine));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),

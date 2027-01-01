@@ -449,7 +449,11 @@ export interface ModelTool {
  */
 export type ModelReasoningEffort = string;
 
+/** What a request is for: a main session's turn, a spawned session's turn, or a side call. */
+export type ModelRequestRole = "lead" | "worker" | "chore";
+
 export interface ModelRequest {
+    readonly requestRole?: ModelRequestRole;
     readonly provider?: string;
     readonly model: string;
     readonly maxTokens?: number;
@@ -459,6 +463,8 @@ export interface ModelRequest {
     readonly tools?: readonly ModelTool[];
     // Stable per conversation; providers that route or cache by key use it so repeat prefixes hit.
     readonly cacheKey?: string;
+    // The session a side call belongs to. Unlike cacheKey it has no effect on caching.
+    readonly sessionId?: string;
     // The same for every request in one turn, and new for the next turn.
     readonly turnId?: string;
     // Absent means "short". "none" also withholds the key.

@@ -281,6 +281,7 @@ function setupTurn(
     const events = new EngineEventBus();
     events.subscribe(createProtocolEncoder(channel.engine as AgentUpdateSender));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),

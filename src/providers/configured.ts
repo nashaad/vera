@@ -141,6 +141,7 @@ function createAdapter(
             provider: config.provider,
             baseUrl: custom.base_url,
             supportsImageInput: custom.images,
+            sendVeraHeaders: true,
             ...(apiKey === undefined ? {} : { apiKey }),
             ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
             ...capture(options),

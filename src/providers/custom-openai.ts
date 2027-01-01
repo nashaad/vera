@@ -27,6 +27,8 @@ export interface CustomOpenAIAdapterOptions {
     readonly baseUrl: string;
     readonly apiKey?: string;
     readonly supportsImageInput?: boolean;
+    /** Only for a provider declared in config.json, never a shipped one. */
+    readonly sendVeraHeaders?: boolean;
     readonly imageSupport?: ImageSupportLookup;
     readonly requestLayers?: readonly string[];
     /** Absent means the server caches on its own and is sent no key. */
@@ -76,6 +78,7 @@ export function createCustomOpenAIAdapter(
                         ? {}
                         : { authorization: `Bearer ${options.apiKey}` }),
                     ...affinityHeader(options.cache, request.cacheKey),
+                    ...(options.sendVeraHeaders === true ? veraHeaders(request, options.cache) : {}),
                 },
                 body: buildModelRequest(() => JSON.stringify(encodeRequest(
                     request,
@@ -156,6 +159,20 @@ function affinityHeader(
 ): Record<string, string> {
     if (cache?.affinity_header === undefined || cacheKey === undefined) return {};
     return { [cache.affinity_header]: cacheKey };
+}
+
+function veraHeaders(
+    request: OpenRouterChatRequest,
+    cache: ProviderCacheDefinition | undefined,
+): Record<string, string> {
+    const sessionId = request.cacheKey ?? request.sessionId;
+    // The affinity header already carries the cache key; a second spelling would join the two values.
+    const alreadySent = request.cacheKey !== undefined
+        && cache?.affinity_header?.toLowerCase() === "x-session-id";
+    return {
+        ...(request.requestRole === undefined ? {} : { "x-vera-role": request.requestRole }),
+        ...(sessionId === undefined || alreadySent ? {} : { "x-session-id": sessionId }),
+    };
 }
 
 function catalogThinkingFields(

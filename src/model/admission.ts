@@ -337,6 +337,7 @@ async function probeOnce(
         }
         const outcome = await collectProbe(request.adapter.stream({
             ...probe,
+            requestRole: "chore",
             provider: request.provider,
             model: request.model,
             signal: AbortSignal.any(signals),

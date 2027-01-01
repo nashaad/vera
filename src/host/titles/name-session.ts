@@ -57,6 +57,7 @@ export async function nameSession(
             provider,
             model,
             systemPrompt: TITLE_PROMPT,
+            sessionId,
             messages: messages.map((message) => ({ role: message.role, content: message.text })),
         },
         new AbortController().signal,

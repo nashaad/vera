@@ -50,6 +50,7 @@ async function offeredTo(agent: string | undefined): Promise<readonly string[]> 
     const events = new EngineEventBus();
     events.subscribe(createProtocolEncoder(channel.engine));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime("/tmp"),

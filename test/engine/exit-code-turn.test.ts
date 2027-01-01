@@ -29,6 +29,7 @@ test("@core observed exit survives hooks, events and storage without reaching th
     });
     const runtime = new ToolRuntime(process.cwd());
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: runtime,

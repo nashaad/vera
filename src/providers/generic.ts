@@ -72,6 +72,7 @@ export function createGenericProviderAdapter(
     if (protocol === "openai-chat") {
         const openai: CustomOpenAIAdapterOptions = {
             ...shared,
+            sendVeraHeaders: options.provider.custom === true,
             requestLayers: [
                 ...(options.provider.compatibility?.request ?? []),
                 ...(options.provider.compatibility?.effort ?? []),

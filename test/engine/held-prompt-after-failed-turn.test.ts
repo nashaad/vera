@@ -107,6 +107,7 @@ test("@core a prompt after a failed turn runs when a delivery wake was queued du
         },
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [...store.messages()],
         store,
         toolRuntime: new ToolRuntime(root),

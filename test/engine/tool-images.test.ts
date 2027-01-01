@@ -77,6 +77,7 @@ for (const vision of [true, false]) {
             const channel = createInProcessChannel();
             const events = new EngineEventBus();
             const state: RunTurnState = {
+                turnRole: "lead",
                 messages: [], store, events, toolRuntime: new ToolRuntime(root),
                 inbound: new InboundCommandRouter(channel.engine, events), hooks: new ToolHooks(), approvalMode: "auto",
                 extensionTools: registry.tools(),

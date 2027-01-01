@@ -153,6 +153,7 @@ test("@core the prompt says a secret file is being copied and offers two choices
         events,
         hooks: new ToolHooks(),
         approvalMode: "auto",
+        turnRole: "lead",
     };
     const adapter = new FauxAdapter([
         response({ type: "tool_call", id: "1", name: "bash", input: { command: "cp .env sub/" } }, "tool_use"),

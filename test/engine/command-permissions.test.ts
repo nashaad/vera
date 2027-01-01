@@ -128,6 +128,7 @@ function turnState(
     return {
         channel,
         state: {
+            turnRole: "lead",
             messages: [],
             store: new InMemorySessionStore(),
             toolRuntime: new ToolRuntime(process.cwd()),

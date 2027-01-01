@@ -1556,6 +1556,7 @@ export class AgentRegistry {
                         ? {}
                         : { provider: entry.modelSettings.provider }),
                     model: entry.modelSettings.model,
+                    sessionId: store.header.id,
                 },
                 BUNDLED_COMPACTION_STRATEGIES,
                 this.options.compactionModels,
@@ -1864,7 +1865,11 @@ export class AgentRegistry {
                         this.poolMove(agent.id, poolEntry, delta),
                     ...(adapter === undefined ? {} : {
                         oneshot: (request, signal) =>
-                            routedOneshot(adapter, request, signal),
+                            routedOneshot(
+                                adapter,
+                                { ...request, sessionId: store.header.id },
+                                signal,
+                            ),
                     }),
                     sendOneshotReply: (ownerId, reply) =>
                         agent.sendOneshotReply(ownerId, reply),

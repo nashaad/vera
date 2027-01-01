@@ -42,6 +42,7 @@ async function fixture(run: (f: {
     const channel = createInProcessChannel();
     const hooks = new ToolHooks();
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [], store: new InMemorySessionStore(), toolRuntime: new ToolRuntime(directory),
         inbound: new InboundCommandRouter(channel.engine, events), events, hooks,
         approvalMode: "auto", enforceWindow,

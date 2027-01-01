@@ -76,6 +76,7 @@ test("the next real prompt drains a delivery preserved across restart", async ()
     const events = new EngineEventBus();
     events.subscribe(createProtocolEncoder(channel.engine));
     const state = {
+        turnRole: "lead",
         messages: [...store.messages()],
         store,
         deliveryInbox: store,
@@ -215,6 +216,7 @@ test("a failed delivery append leaves live context unchanged", async () => {
     const channel = createInProcessChannel();
     const events = new EngineEventBus();
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         deliveryInbox: {
@@ -286,6 +288,7 @@ test("rewind redelivers an abandoned completion once on the new branch", async (
     const protocol = createProtocolEncoder(channel.engine);
     events.subscribe(protocol);
     const state = {
+        turnRole: "lead",
         messages: [...store.messages()],
         store,
         deliveryInbox: store,
@@ -329,6 +332,7 @@ test("rewind redelivers an abandoned completion once on the new branch", async (
             createProtocolEncoder(replacementChannel.engine),
         );
         const replacementState = {
+            turnRole: "lead",
             messages: [...reopened.messages()],
             store: reopened,
             deliveryInbox: reopened,
@@ -506,6 +510,7 @@ test("a project thread report waits for the next turn instead of joining the run
     const events = new EngineEventBus();
     events.subscribe(createProtocolEncoder(channel.engine));
     const state = {
+        turnRole: "lead",
         messages: [],
         store,
         deliveryInbox,

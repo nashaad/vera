@@ -379,6 +379,7 @@ test("context restored after idle compaction does not start a turn", async () =>
         const events = new EngineEventBus();
         const channel = createInProcessChannel();
         const state: RunTurnState = {
+            turnRole: "lead",
             sessionId: "crow", messages: [...store.messages()], store, toolRuntime: runtime,
             inbound: new InboundCommandRouter(channel.engine, events), events, hooks,
             approvalMode: "auto", loadOptionalContext: false,

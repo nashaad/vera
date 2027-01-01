@@ -196,6 +196,8 @@ export class OpenRouterAdapter implements ModelAdapter {
                 const cacheKey = promptCacheKey(request);
                 return {
                     model: request.model,
+                    ...(request.requestRole === undefined ? {} : { requestRole: request.requestRole }),
+                    ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
                     ...(request.maxTokens === undefined
                         ? {}
                         : { maxTokens: request.maxTokens }),

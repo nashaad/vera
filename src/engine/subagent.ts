@@ -125,7 +125,7 @@ export interface CreateSubagentEffectApplierOptions {
     readonly readWindowSettings?: () =>
         Pick<ModelTurnSettings, "availableModels" | "contextLimit">;
     readonly bindCompaction?: (
-        route: SubagentModelRoute,
+        route: SubagentModelRoute & { readonly sessionId: string },
     ) => SessionCompactionOptions | undefined;
     readonly readToolResults?: () => ToolResultLimits | undefined;
     readonly subagentModel?: SpawnModelDefault;
@@ -687,6 +687,7 @@ export function createSubagentSpawner(
                 ? {}
                 : { provider: resolved.provider }),
             model: resolved.model,
+            sessionId,
         });
         const toolResults = options.readToolResults?.();
         try {
@@ -924,6 +925,7 @@ export async function runSubagent(
             },
         });
         const state: RunTurnState = {
+            turnRole: "worker",
             sessionId,
             messages: [],
             store,

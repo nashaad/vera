@@ -101,6 +101,7 @@ test("one prompt streams assistant text and finishes the turn", async () => {
     const channel = createInProcessChannel();
     const events = createTestEvents(channel.engine);
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -191,6 +192,7 @@ test("send all supplies distinct user messages to one model turn", async () => {
         };
     });
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -263,6 +265,7 @@ test("successful replies automatically run FIFO follow-ups and persist separate 
         },
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store,
         toolRuntime: new ToolRuntime(workspace),
@@ -332,6 +335,7 @@ test("@core wrap-up reaches the next model request after a running tool batch", 
 
     });
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store,
         toolRuntime: new ToolRuntime(workspace),
@@ -430,6 +434,7 @@ test("@core wrap-up offered before a final answer is dropped without starting an
         },
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store,
         toolRuntime: new ToolRuntime(workspace),
@@ -489,6 +494,7 @@ test("a prompt queued during a tool batch joins the turn before the next request
         return { power: "observe" };
     });
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store,
         toolRuntime: new ToolRuntime(workspace),
@@ -584,6 +590,7 @@ for (const stop of ["release", "abort"] as const) {
             },
         };
         const state: RunTurnState = {
+            turnRole: "lead",
             messages: [],
             store,
             toolRuntime: new ToolRuntime(workspace),
@@ -660,6 +667,7 @@ test("a steered turn writes no error-level line to the session event log", async
         },
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),
@@ -718,6 +726,7 @@ test("pre-turn context lands after each prompt and survives a reopen", async () 
             : { power: "mutate", context: "the rum is gone", display: "Rum check: gone" };
     }, "lookout");
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store,
         toolRuntime: new ToolRuntime(workspace),
@@ -807,6 +816,7 @@ test("turn_ending continues a turn once, keeps the first reply, and survives a r
         return { power: "continue", context: "no map, no treasure", display: "Back to digging: no map drawn" };
     }, "lookout");
     const state: RunTurnState = {
+        turnRole: "lead",
         sessionId: "lookout",
         messages: [],
         store,
@@ -902,6 +912,7 @@ test("a failing turn_ending hook ends the turn as if none were registered", asyn
     });
     hooks.registerTurnEnding(() => ({ power: "continue", context: "unreached" }));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -952,6 +963,7 @@ test("turn_ending does not fire once the turn is aborted", async () => {
         },
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -979,6 +991,7 @@ test("Esc stops waiting on a slow turn_ending hook and keeps the reply", async (
         return { power: "continue", context: "too late" };
     });
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -1016,6 +1029,7 @@ test("Esc stops waiting on a slow pre_turn hook and adds no context", async () =
         return { power: "mutate", context: "too late" };
     });
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -1044,6 +1058,7 @@ test("turn_ending does not fire on an error reply", async () => {
         return { power: "continue", context: "try again" };
     });
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -1089,6 +1104,7 @@ test("a pre_turn block on a joining prompt ends the running turn", async () => {
     );
     const store = new InMemorySessionStore();
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store,
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -1146,6 +1162,7 @@ test("a failed send-all turn consumes its batch and holds later prompts", async 
         },
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store,
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -1210,6 +1227,7 @@ test("a second-user persistence failure consumes the claimed batch once", async 
         },
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store,
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -1271,6 +1289,7 @@ test("bare and prompt-only startup profiles remove optional context", async () =
         const channel = createInProcessChannel();
         const events = createTestEvents(channel.engine);
         const state: RunTurnState = {
+            turnRole: "lead",
             messages: [],
             store: new InMemorySessionStore(),
             toolRuntime: new ToolRuntime(workspace),
@@ -1324,6 +1343,7 @@ test("a turn with no offered tools rejects a model tool call", async () => {
     const channel = createInProcessChannel();
     const events = createTestEvents(channel.engine);
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),
@@ -1361,6 +1381,7 @@ test("compaction preflight includes the pending user prompt", async () => {
     const store = new InMemorySessionStore();
     let pendingMessages: readonly ModelMessage[] | undefined;
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store,
         modelContext: () => store.messages,
@@ -1409,6 +1430,7 @@ test("a tool round can compact before its next model request", async () => {
     let compacted = false;
     const compactedAt: ModelMessage[][] = [];
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store,
         modelContext: () => compacted ? compactedContext : store.messages,
@@ -1454,6 +1476,7 @@ test("a thinking-only stop becomes a visible durable model error", async () => {
     const channel = createInProcessChannel();
     const events = createTestEvents(channel.engine);
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -1529,6 +1552,7 @@ test("an empty provider failure stays visible but does not poison the next reque
     const channel = createInProcessChannel();
     const events = createTestEvents(channel.engine);
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -1585,6 +1609,7 @@ test("image references are durable while model requests receive verified bytes",
     const channel = createInProcessChannel();
     const events = createTestEvents(channel.engine);
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -1650,6 +1675,7 @@ test("an unreadable image rejects the prompt before persistence or provider use"
     const channel = createInProcessChannel();
     const events = createTestEvents(channel.engine);
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -1697,6 +1723,7 @@ test("an unsupported image prompt remains durable for a model switch", async () 
     const channel = createInProcessChannel();
     const events = createTestEvents(channel.engine);
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -1783,6 +1810,7 @@ test("an unknown image capability still reaches the provider", async () => {
         stopReason: "stop",
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -1868,6 +1896,7 @@ test("a model switch during a turn applies from the next request", async () => {
     const state: RunTurnState & {
         readonly readModelSettings: () => typeof settings;
     } = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -1969,6 +1998,7 @@ test("a switch between a tool step and the next request applies to it", async ()
     const state: RunTurnState & {
         readonly readModelSettings: () => typeof settings;
     } = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -2033,6 +2063,7 @@ test("a model switch to a smaller window compacts before the next request", asyn
     const state: RunTurnState & {
         readonly readModelSettings: () => typeof settings;
     } = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -2095,6 +2126,7 @@ test("permission changes apply before a tool executes in the active turn", async
     const channel = createInProcessChannel();
     const events = createTestEvents(channel.engine);
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -2167,6 +2199,7 @@ test("turn finished waits for the assistant message append", async () => {
         }
     });
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store,
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -2255,6 +2288,7 @@ test("a tool call cut off by the output limit is retried whole", async () => {
     const observed: EngineEvent[] = [];
     events.subscribe((event) => observed.push(event));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -2367,6 +2401,7 @@ test("a tool call cut off again at the escalated cap ends with an output limit e
     const observed: EngineEvent[] = [];
     events.subscribe((event) => observed.push(event));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -2443,6 +2478,7 @@ test("a length stop with only thinking still continues the reply", async () => {
     const observed: EngineEvent[] = [];
     events.subscribe((event) => observed.push(event));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -2501,6 +2537,7 @@ test("a length stop preserves streamed text and continues with a larger cap", as
     const observed: EngineEvent[] = [];
     events.subscribe((event) => observed.push(event));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -2626,6 +2663,7 @@ test("a transient model failure reports its retry to attached clients", async ()
     }));
     const delays: number[] = [];
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),
@@ -2716,6 +2754,7 @@ test("a local build failure reaches the client, session replay, and diagnostics 
     events.subscribe(createProtocolEncoder({ send: (update) => updates.push(update) }));
     events.subscribe(createModelFailureRecorder({ ledger: new ModelFailureLedger(ledgerPath), sessionId: "crow" }));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [...store.messages()],
         store,
         toolRuntime: new ToolRuntime(workspace),
@@ -2785,6 +2824,7 @@ for (const recovers of [true, false]) {
         const channel = createInProcessChannel();
         const events = createTestEvents(channel.engine);
         const state: RunTurnState = {
+            turnRole: "lead",
             messages: [],
             store: new InMemorySessionStore(),
             toolRuntime: new ToolRuntime(workspace),
@@ -2894,6 +2934,7 @@ test("an overload inside a 200 Codex stream is retried and the turn completes", 
     events.subscribe(createJsonlEventLogger({ path: logPath, sessionId: "codex-overload" }));
     const delays: number[] = [];
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),
@@ -3019,6 +3060,7 @@ test("a discard-safe partial failure tells clients to replace the attempt", asyn
     const channel = createInProcessChannel();
     const events = createTestEvents(channel.engine);
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),
@@ -3140,6 +3182,7 @@ test("model fallback stays selected through the tool loop", async () => {
         sessionId: "fallback-test",
     }));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),
@@ -3293,6 +3336,7 @@ test("a fallback keeps the reasoning dial off for the rest of the turn", async (
     const channel = createInProcessChannel();
     const events = createTestEvents(channel.engine);
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),
@@ -3358,6 +3402,7 @@ test("a bash tool call runs and continues the model turn", async () => {
         return { power: "observe" };
     });
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -3437,6 +3482,7 @@ test("ask_user waits for a semantic choice and returns its stable ID", async () 
     const channel = createInProcessChannel();
     const events = createTestEvents(channel.engine);
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -3556,6 +3602,7 @@ test("a failed tool-result append still closes the tool lifecycle", async () => 
         },
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store,
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -3599,6 +3646,7 @@ test("an effect acknowledges only after its unchanged result is durable", async 
     const events = createTestEvents(channel.engine);
     const order: string[] = [];
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: {
             async appendMessage(message): Promise<StoredMessage> {
@@ -3651,6 +3699,7 @@ test("failed persistence and post-hook mutation both suppress acknowledgement", 
         }
         let acknowledgements = 0;
         const state: RunTurnState = {
+            turnRole: "lead",
             messages: [],
             store: {
                 async appendMessage(message): Promise<StoredMessage> {
@@ -3703,6 +3752,7 @@ test("a bounded effect result suppresses acknowledgement", async () => {
     const events = createTestEvents(channel.engine);
     let acknowledgements = 0;
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: {
             appendMessage: async (message) => ({
@@ -3788,6 +3838,7 @@ test("an edit presentation is published only after its result is durable", async
         },
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store,
         toolRuntime: runtime,
@@ -3869,6 +3920,7 @@ test("a post-tool mutation drops the original edit presentation", async () => {
         patch: { content: [{ type: "text", text: "redacted" }] },
     }));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: runtime,
@@ -3914,6 +3966,7 @@ test("a post-tool mutation preserves an owned process id", async () => {
     }));
     const runtime = new ToolRuntime(process.cwd());
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: runtime,
@@ -3974,6 +4027,7 @@ test("an agent scoped to Bash is also offered its process control tool", async (
         },
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: runtime,
@@ -4040,6 +4094,7 @@ test("a pre-tool hook can deny execution with a tool result", async () => {
         reason: "blocked by test",
     }));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -4103,6 +4158,7 @@ test("two calls with the same id in one message each run once", async () => {
     const channel = createInProcessChannel();
     const events = createTestEvents(channel.engine);
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -4165,6 +4221,7 @@ test("a pre-tool mutation becomes the validated and durable tool call", async ()
         input: { command: "printf changed" },
     }));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -4268,6 +4325,7 @@ test("a pre-tool replacement returns data without executing the tool", async () 
         },
     }));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),
@@ -4357,6 +4415,7 @@ test("hook failures fail closed without breaking durable tool history", async ()
         throw new Error("broken extension");
     });
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -4439,6 +4498,7 @@ test("a post-tool hook failure preserves the raw result and continues", async ()
         throw new Error("broken observer");
     });
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -4497,6 +4557,7 @@ test("a pre-turn hook can restrict tools and change the model before the first r
         reasoningEffort: "low",
     }));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -4523,6 +4584,7 @@ test("a pre-turn block keeps the prompt and never calls the model", async () => 
     const hooks = new ToolHooks();
     hooks.registerPreTurn(() => ({ power: "block", reason: "not tonight" }));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -4564,6 +4626,7 @@ test("a throwing pre-turn hook fails closed and records the failure", async () =
         throw new Error("broken prepare");
     });
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -4623,6 +4686,7 @@ test("a post-tool mutation becomes the durable model-visible result", async () =
         },
     }));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -4688,6 +4752,7 @@ test("ask mode turns a client denial into a tool result", async () => {
     const channel = createInProcessChannel();
     const events = createTestEvents(channel.engine);
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -4746,6 +4811,7 @@ test("ask mode gives the model the notes typed with a denial", async () => {
     const channel = createInProcessChannel();
     const events = createTestEvents(channel.engine);
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -4888,6 +4954,7 @@ test("full access permits an ordinary recursive deletion after hook mutation", a
         },
     }));
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),
@@ -4956,6 +5023,7 @@ test("aborting a turn stops its foreground bash tool", async () => {
     const channel = createInProcessChannel();
     const events = createTestEvents(channel.engine);
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -5015,6 +5083,7 @@ function reviewedTurnState(
     review: RunTurnState["reviewToolCall"],
 ): RunTurnState {
     return {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -6286,6 +6355,7 @@ test("a model that returns nothing at all ends the turn without an error", async
     const channel = createInProcessChannel();
     const events = createTestEvents(channel.engine);
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -6375,6 +6445,7 @@ test("a refused reasoning effort coarsens the turn and is written down", async (
     const events = createTestEvents(channel.engine);
     const store = new InMemorySessionStore();
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store,
         toolRuntime: new ToolRuntime(workspace),
@@ -6459,6 +6530,7 @@ test("a level the pool already forbids never reaches the provider", async () => 
     const events = createTestEvents(channel.engine);
     const store = new InMemorySessionStore();
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store,
         toolRuntime: new ToolRuntime(workspace),
@@ -6556,6 +6628,7 @@ test("a cutoff lowers only the failed request within a turn", async () => {
         recordLearned(_ref, key) { learned.push(key); },
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),
@@ -6598,6 +6671,7 @@ function denialTurnState(
 ): RunTurnState {
     const events = createTestEvents(channel.engine);
     return {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),
@@ -6695,6 +6769,7 @@ test("@core all model requests in one turn share a turnId and the next turn has 
         },
     };
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(workspace),
@@ -6726,6 +6801,7 @@ test("an image-only prompt stores and sends no empty text block", async () => {
     const channel = createInProcessChannel();
     const events = createTestEvents(channel.engine);
     const state: RunTurnState = {
+        turnRole: "lead",
         messages: [],
         store: new InMemorySessionStore(),
         toolRuntime: new ToolRuntime(process.cwd()),

@@ -45,6 +45,7 @@ test("@core a tool removed by availability is refused before the handler runs", 
         const events = new EngineEventBus();
         events.subscribe(createProtocolEncoder(channel.engine));
         const state: RunTurnState = {
+            turnRole: "lead",
             messages: [],
             store: new InMemorySessionStore(),
             toolRuntime: new ToolRuntime(workspace),

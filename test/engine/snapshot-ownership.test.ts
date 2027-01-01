@@ -75,6 +75,7 @@ test("model request snapshots retain ownership through aging and in-turn compact
         const boundary = await store.appendMessage(assistant("found the chest"));
         let compacted = 0;
         const state: RunTurnState = {
+            turnRole: "lead",
             messages: [...store.messages()], store, toolRuntime: runtime,
             inbound: new InboundCommandRouter(channel.engine, events), events, hooks: new ToolHooks(), approvalMode: "auto",
             modelContext: () => store.modelContext({ capacity: 1, ageAfterTurns: 1 }),
