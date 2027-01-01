@@ -1,3 +1,4 @@
+import { resolveHostLoad } from "../airlock/host-loads.ts";
 import { readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -120,7 +121,8 @@ export async function loadAgentCatalog(
                 : [{ scope: "project" as const, path: repoPath }]),
         ]
     ) {
-        for (const agent of await readRoot(root.path, root.scope, notices, options)) {
+        const confineTo = root.scope === "project" ? options.repoRoot : undefined;
+        for (const agent of await readRoot(root.path, root.scope, notices, options, { confineTo })) {
             const previous = byName.get(agent.definition.name);
             if (previous !== undefined) {
                 const previousLabel = previous.plugin === undefined
@@ -161,7 +163,7 @@ async function readRoot(
     scope: AgentScope,
     notices: string[],
     options: ParseAgentOptions,
-    extra: { readonly plugin?: string; readonly writable?: boolean } = {},
+    extra: { readonly plugin?: string; readonly writable?: boolean; readonly confineTo?: string } = {},
 ): Promise<readonly CatalogAgent[]> {
     let names: readonly string[];
     try {
@@ -172,8 +174,15 @@ async function readRoot(
     const agents: CatalogAgent[] = [];
     for (const entry of names.filter((name) => name.endsWith(".md")).sort()) {
         const path = join(directory, entry);
+        const allowed = extra.confineTo === undefined
+            ? resolveHostLoad(path, directory, false)
+            : resolveHostLoad(path, extra.confineTo);
+        if ("refusal" in allowed) {
+            notices.push(`agent ${path}: ${allowed.refusal}`);
+            continue;
+        }
         try {
-            const source = await readAgentFile(path, scope);
+            const source = await readAgentFile(allowed.path, scope);
             agents.push({
                 definition: parseAgentDefinition(
                     agentNameFromPath(entry),

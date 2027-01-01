@@ -558,80 +558,62 @@ skipped and the project stays due for a later pass.
 
 ## Desktop
 
-Unless `vera.projects` is disabled, the window loads the first 50 projects,
-with their session IDs and roles, and the Sessions sidebar shows them as a
-Projects group above its session groups. Hiding the sidebar keeps the loaded
-list and an open project view. `Show more` adds
-50 at a time up to the 200 project cap. Projects past the 200 most recently
-updated are not listed; the group then ends with `Showing the 200 most recently
-updated of N projects`, where N is the total number of projects. The line is
-plain text, takes no focus and does nothing when clicked. A project returns
-to the list when it is updated. A project's coordinator and threads, and their
-subagents, appear under the project and not in the sessions list, as long as
-the project's row is drawn: while the Projects group is open (a project past
-the loaded pages is reached with `Show more`, up to the 200 project cap) or
-while the project is pinned. With the group closed, an unpinned project's
-threads appear in the sessions list, as do the threads of projects past the 200
-cap. A coordinator, with its subagents, does not appear in the sessions list,
-whether the group is open or closed. A project's second or later coordinator
-has no row of its own in the sidebar. The desktop asks about the first 1000
+Unless `vera.projects` is disabled, the sidebar has a Projects row among its
+page rows. It opens the Projects page, which lists the projects with their
+icons, titles, status, time and Pin or Unpin buttons, the most recently updated
+first. A dot on the Projects row says that a loaded or pinned project is
+waiting on you. The command palette opens the page as well. With no projects
+the page says `No projects yet.`, and if the list cannot be read it says
+`Projects could not be loaded.`
+
+The window loads the first 50 projects, with their session IDs and roles. `Show
+more` adds 50 at a time up to the 200 project cap. Projects past the 200 most
+recently updated are not listed; the list then ends with `Showing the 200 most
+recently updated of N projects`, where N is the total number of projects. The
+line is plain text, takes no focus and does nothing when clicked. A project
+returns to the list when it is updated. Leaving the page drops the list to the
+first 50 projects; the open project and pinned projects are kept.
+
+A project's coordinator and threads, and their subagents, are reached inside
+the project and are not in the sessions list, whether or not the project is
+pinned. The threads of a project past the 200 cap appear in the sessions list,
+since the page cannot list that project. A coordinator, with its subagents,
+does not appear in the sessions list. The desktop asks about the first 1000
 rows of the sessions list, so a coordinator below them, of a project outside
 the loaded pages, is listed. Until the project list has loaded, coordinators
 are listed as sessions. A session pinned on its own stays under Pinned with its
-subagents and also shows under its project; only the sessions list leaves it
-out. A pinned project sits under Pinned
-before the pinned sessions and leaves the Projects group. A pinned project
-outside the loaded pages is read by id and still shows under Pinned; one the
-host no longer has is hidden and its pin stays. The group and its `Show more`
-stay while more pages exist, even when every loaded project is pinned. The
-loaded pages reload when the window gains focus (at most once every 30 seconds)
-and when the session list gains a session newer than any seen before (at most
-once a second). A host event naming a project that gained a thread reloads
-them at once, so the new thread's Chat opens without waiting for either. A
-reload reads the pages already open into a local list and
-swaps it in once, so the visible rows do not shrink while it reads and a
-failed reload keeps them. A reload requested during another runs once after
-it. Collapsing the Projects group drops it to the first 50 projects; the
-pinned rows stay, and a reload cancelled by the collapse runs when the group
-opens again. The
-first time, the most recently updated project starts expanded. An expanded
-project shows up to 25 thread rows, and `Show more` adds 25. Project pins,
-expanded projects and whether the Projects group is closed persist; the thread
-page size lasts for the window run.
+subagents.
+
+A pinned project is one row under Pinned, before the pinned sessions, with its
+status and menu. It does not list its threads there. A pinned project outside
+the loaded pages is read by id and still shows under Pinned; one the host no
+longer has is hidden and its pin stays. A pinned project also stays on the
+Projects page. Project pins persist.
+
+The loaded pages reload when the window gains focus (at most once every 30
+seconds) and when the session list gains a session newer than any seen before
+(at most once a second). A host event naming a project that gained a thread
+reloads them at once, so the new thread's Chat opens without waiting for
+either. A reload reads the pages already open into a local list and swaps it in
+once, so the visible rows do not shrink while it reads and a failed reload
+keeps them. A reload requested during another runs once after it.
 
 A project row shows the project icon at the left edge, then the title, status,
-time, an expand caret and a Pin or Unpin button. The time sits in the same
-column as a session row's time, and the caret sits right of it. Thread rows sit
-one step in, under the title, with their status and time in the project's
-columns, and never list subagents. Selecting the Projects header's title or its
-caret collapses or expands the group; the caret shows on hover, or while the
-group is closed. A project without a chosen icon shows a generated glyph from
-its project id, as a subagent does. Hovering the row reveals its `…` button over
-the time column; its menu holds Rename… and Change icon…. Rename opens a small
-dialog holding the project name; an empty name or one over 200 bytes is refused
-before any request, and Rename sends the `update` request and reloads the project
-list, so the row and the Context title show the new name. Change icon… opens
-the same picker as a session row. The
-chosen emoji or glyph color is kept in the desktop session tags file under
-the project id. Project icons are display state for this desktop only and are
-not part of the project record or any request. Its status is Waiting on you
-when any session waits, otherwise Working when any works, otherwise Idle.
-Thread rows show the session title, status and time, or the first eight
-characters of the session ID when no live row exists.
-Only an expanded project reads the coordinator and thread names for its
-sessions outside the loaded session rows. It reads each visible id once when
-the project expands, asks for newly shown ids when the thread page grows, and
-retries unresolved ids when the list changes (Show more projects, a pin change
-or a reload). An id the host cannot resolve is not asked for again until the
-project collapses and expands, or the list changes. Names stay cached only
-while their project is expanded and on screen; collapsing the project or
-closing the Projects group releases them, except for a pinned project that
-stays visible under Pinned. A project has at most 100 sessions, with or
-without a coordinator, which bounds its expanded thread list. There is no
-polling and no count-based eviction.
+time and a Pin or Unpin button. A project without a chosen icon shows a
+generated glyph from its project id, as a subagent does. Hovering the row
+reveals its `…` button over the time column; its menu holds Rename…, Change
+icon… and Delete Project…. Rename opens a small dialog holding the project
+name; an empty name or one over 200 bytes is refused before any request, and
+Rename sends the `update` request and reloads the project list, so the row and
+the Context title show the new name. Change icon… opens the same picker as a
+session row. The chosen emoji or glyph color is kept in the desktop session
+tags file under the project id. Project icons are display state for this
+desktop only and are not part of the project record or any request. A project's
+status is Waiting on you when any session waits, otherwise Working when any
+works, otherwise Idle. While a project's record is loaded, a thread's report
+counts as it does in the Threads tab, so one that needs you waits.
 
-The Projects group header has a `+` button that opens New project, including
-when the group lists no projects. The dialog has a Name, an optional Goal that
+The Projects page has a New project button, also when it lists no projects. The dialog has a Name, an optional Goal that
 becomes the coordinator's first instructions, and an optional Folders list. A
 folder is added with Add folder, which opens the folder picker, or by dropping
 folders on the dialog; each row has an x button that removes it. The list holds
@@ -644,7 +626,7 @@ coordinator with `start_project_coordinator` and the project id alone. The host
 runs the coordinator in the first folder, or in the project's `files/`
 directory when the list is empty. A double
 click makes one project because Create is disabled while the request runs. The
-new project joins the Projects group when the coordinator start returns, and a
+new project joins the list when the coordinator start returns, and a
 successful start opens the project view: the coordinator's Chat in the center
 and the project's Threads panel in the right pane. Escape and a click outside
 the dialog close it without creating anything.
@@ -660,7 +642,7 @@ the 1,000 project limit the create request is refused and the dialog says
 `You have reached the 1000 project limit.` A create that times out
 shows `The host did not answer in time.`; any other create failure shows the
 host's message. When create succeeds but the coordinator does not start, the
-project is kept, the Projects group reloads, and the dialog says `The project
+project is kept, the project list reloads, and the dialog says `The project
 was created, but its coordinator did not start: <host message>.` If the start
 request times out after 20 seconds, the dialog says `The host did not answer
 in time.` With no running host, a start says `The host is not running. Restart
@@ -686,7 +668,7 @@ such as Help, stay. Opening a session that belongs to no project leaves the
 project: the chat takes the center under the normal tab limit and the fixed
 project tabs go away. Hiding the sidebar does not leave the project: the
 project view, its fixed tabs and its center limit stay.
-Return to the project from the sidebar. A project with no coordinator opens
+Return to the project from the Projects page, or from its row under Pinned. A project with no coordinator opens
 nothing.
 
 The right pane has two fixed tabs, Threads, with a list icon, the project's

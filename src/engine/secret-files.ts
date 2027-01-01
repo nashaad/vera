@@ -1,4 +1,4 @@
-import { secretFileRefusal } from "../tools/home-secrets.ts";
+import { secretFileRefusal } from "../secret-files.ts";
 import { isInSecretPlace, SECRET_FILE_GLOBS } from "../tools/secret-file-names.ts";
 import { pathBasenameMatchesGlob } from "./permission-grants.ts";
 

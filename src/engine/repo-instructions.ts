@@ -1,3 +1,5 @@
+import { airlockOnInHome } from "../airlock/home-setting.ts";
+import { resolveHostLoad } from "../airlock/host-loads.ts";
 import { createHash } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -129,6 +131,7 @@ interface LoadState {
     readonly files: InstructionFile[];
     readonly warnings: string[];
     readonly loadedPaths: Set<string>;
+    readonly airlockOn: boolean;
     totalBytes: number;
 }
 
@@ -142,11 +145,13 @@ interface MarkdownToken {
 
 export async function loadRepoInstructions(
     workspace: string,
+    airlockOn: boolean = airlockOnInHome(),
 ): Promise<InstructionSnapshot> {
     return await loadInstructionFiles(
         workspace,
         REPO_INSTRUCTION_FILENAMES,
         REPO_SCOPE,
+        airlockOn,
     );
 }
 
@@ -154,13 +159,14 @@ export async function loadRepoInstructions(
 export async function loadUserInstructions(
     home: string = veraProfileDirectory(),
 ): Promise<InstructionSnapshot> {
-    return await loadInstructionFiles(home, USER_INSTRUCTION_FILENAMES, USER_SCOPE);
+    return await loadInstructionFiles(home, USER_INSTRUCTION_FILENAMES, USER_SCOPE, false);
 }
 
 async function loadInstructionFiles(
     workspace: string,
     names: readonly string[],
     scope: InstructionScope,
+    airlockOn: boolean,
 ): Promise<InstructionSnapshot> {
     const workspaceRealPath = await realpath(workspace).catch(() =>
         resolve(workspace)
@@ -172,6 +178,7 @@ async function loadInstructionFiles(
         files: [],
         warnings: [],
         loadedPaths: new Set(),
+        airlockOn,
         totalBytes: 0,
     };
 
@@ -200,6 +207,12 @@ async function loadInstructionFile(
                 `${displayName(state, path)} could not be read: ${errorMessage(error)}`,
             );
         }
+        return;
+    }
+
+    const allowed = resolveHostLoad(resolvedPath, state.workspaceRealPath, state.airlockOn);
+    if ("refusal" in allowed) {
+        state.warnings.push(`${displayName(state, path)} was not loaded: ${allowed.refusal}`);
         return;
     }
 

@@ -66,11 +66,8 @@ export type LayoutAction =
     | { readonly type: "setViewCollapsed"; readonly view: string; readonly collapsed: boolean }
     | { readonly type: "toggleArcGroup" }
     | { readonly type: "setArcGroupCollapsed"; readonly collapsed: boolean }
-    | { readonly type: "seedExpandedProjects"; readonly projects: readonly string[] }
-    | { readonly type: "toggleProjectFold"; readonly project: string }
     | { readonly type: "toggleSectionFold"; readonly section: string }
     | { readonly type: "setSectionClosed"; readonly section: string; readonly closed: boolean }
-    | { readonly type: "setProjectsCollapsed"; readonly collapsed: boolean }
     | { readonly type: "resetView"; readonly view: string }
     | { readonly type: "resetContainer"; readonly container: string }
     | { readonly type: "resetLayout" };
@@ -163,22 +160,12 @@ export function reduceLayout(
             return { ...state, arcGroupCollapsed: !state.arcGroupCollapsed };
         case "setArcGroupCollapsed":
             return state.arcGroupCollapsed === action.collapsed ? state : { ...state, arcGroupCollapsed: action.collapsed };
-        case "seedExpandedProjects":
-            return state.sidebarFolds.expandedProjects === undefined
-                ? withSidebarFolds(state, { expandedProjects: action.projects })
-                : state;
-        case "toggleProjectFold":
-            return withSidebarFolds(state, { expandedProjects: toggled(state.sidebarFolds.expandedProjects ?? [], action.project) });
         case "toggleSectionFold":
             return withSidebarFolds(state, { closedSections: toggled(state.sidebarFolds.closedSections, action.section) });
         case "setSectionClosed":
             return state.sidebarFolds.closedSections.includes(action.section) === action.closed
                 ? state
                 : withSidebarFolds(state, { closedSections: toggled(state.sidebarFolds.closedSections, action.section) });
-        case "setProjectsCollapsed":
-            return state.sidebarFolds.projectsCollapsed === action.collapsed
-                ? state
-                : withSidebarFolds(state, { projectsCollapsed: action.collapsed });
         case "resetView":
             return resetView(state, registry, action.view);
         case "resetContainer":

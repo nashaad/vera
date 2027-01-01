@@ -58,6 +58,7 @@ export function buildMenuTemplate(
             forward,
             { type: "separator" },
             search,
+            plain(NAVIGATION_COMMANDS.projects, "Projects"),
             plain(NAVIGATION_COMMANDS.work, "Work"),
             plain(NAVIGATION_COMMANDS.customize, "Plugins"),
             plain(NAVIGATION_COMMANDS.devices, "Devices"),

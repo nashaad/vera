@@ -212,6 +212,18 @@ describe("readRepoChanges", () => {
         expect(repos[0]?.branch).toBe("01234567");
     });
 
+    test("lists a repository whose diff is refused, with the reason", async () => {
+        const reason = "Diff unavailable: Airlock's VM can edit this repo's git config.";
+        const { repos } = await readRepoChanges(
+            bridge,
+            "/work/repo",
+            ["/work/repo/a.ts"],
+            async (_bridge, folder) => ({ ok: true as const, value: gitState(folder, "/work/repo", { branch: "feat" }) }),
+            async () => ({ ok: false as const, reason }),
+        );
+        expect(repos).toEqual([{ root: "/work/repo", name: "repo", branch: "feat", added: 0, removed: 0, partial: false, unavailable: reason }]);
+    });
+
     test("omits a repository whose branches have no merge base", async () => {
         const { repos } = await readRepoChanges(
             bridge,

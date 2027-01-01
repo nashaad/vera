@@ -81,11 +81,10 @@ and closing the last window when that closes the app.
 
 The center and right pane are tab containers. Each shows its active tab, except
 that only one Browser page is visible across both panes. Settings opens only in
-the center. The
-pages are New Chat, Search, Work, Plugins, Settings, Devices, Tour, Coverage, a
-workspace and a session. Search, Work, Plugins, Devices, Tour and Coverage are
-parts of the window that Settings > Show can hide; see Showing parts of the
-window.
+the center. The pages are New Chat, Search, Projects, Work, Plugins, Settings,
+Devices, Tour, Coverage, a workspace and a session. Search, Work, Plugins,
+Devices, Tour and Coverage are parts of the window that Settings > Show can
+hide; see Showing parts of the window.
 
 - New Chat is the home page. It has a greeting, a composer that starts a new
   session, and under it a New note row and a row for the panel, which carries
@@ -359,8 +358,9 @@ window.
     removed. The row needs a host that knows the request: an older host shows
     Needs a newer Vera host and Manage is disabled.
 
-The sidebar's top rows are the page rows: New Chat, Search, Work and Plugins.
-New Chat is always there; the others show when their part of the window is shown.
+The sidebar's top rows are the page rows: New Chat, Search, Projects, Work and
+Plugins. New Chat is always there, Projects is there unless `vera.projects` is
+disabled, and the others show when their part of the window is shown.
 A page with a pane that ships with Vera adds a row under these, unless it sets
 `"place": "library"`. A page from an installed plugin adds a row only while you
 have it pinned, and a plugin cannot pin its own page. Pins are kept in the Vera
@@ -439,8 +439,8 @@ Recent you open is a step, and Back returns to it in the same Notes tab.
 
 Cmd+N opens New Chat, Cmd+Shift+[ goes back, Cmd+Shift+] goes forward and Cmd+,
 opens Settings and focuses its search. On macOS, Ctrl+- also goes back and
-Ctrl+Shift+- goes forward. The Go menu holds New Chat, Back, Forward, Search, Work, Plugins,
-Devices, Settings, Tour and Coverage. Cmd+Shift+F opens Search. Work, Plugins,
+Ctrl+Shift+- goes forward. The Go menu holds New Chat, Back, Forward, Search, Projects, Work,
+Plugins, Devices, Settings, Tour and Coverage. Cmd+Shift+F opens Search. Work, Plugins,
 Devices, Tour and Coverage have no shortcut; the command palette reaches them. The menus leave out
 the entries of parts that are off. On other platforms the modifier is Ctrl.
 
@@ -762,8 +762,8 @@ including a project's Threads and Context, and wrap at either end. With only one
 entry there they do nothing. They never leave the pane for the center or the
 sidebar, and a click or a key pressed inside the project panel counts as focus
 on the pane. Otherwise they step through the center's tabs when the center holds more than one, and
-through the sidebar when it does not: projects and top-level sessions, in the
-order they are listed. Threads under a project are skipped. Both tabs and
+through the sidebar when it does not: pinned projects and top-level sessions, in
+the order they are listed. Both tabs and
 sidebar rows wrap at either end. With the sidebar hidden or nothing in it to
 step to, they select the previous or next tab in the focused or most recently
 active pane.
@@ -812,84 +812,69 @@ Nine views ship with the app:
   folder. The choice is kept per home in `machine/desktop/sidebar.json` and
   survives a restart.
 
-  Cmd+1 to Cmd+9 open the first nine projects and top-level sessions in the
-  sidebar, counted from the top: pinned projects, pinned sessions, the projects
-  in an open Projects group, then the other sessions. Threads and rows in closed
-  groups are not counted. A project coordinator is never listed among the other
-  sessions, so closing the Projects group leaves no row for it unless the
-  coordinator itself is pinned. Holding Cmd alone shows each row's number on the row,
+  Cmd+1 to Cmd+9 open the first nine pinned projects and top-level sessions in
+  the sidebar, counted from the top: pinned projects, pinned sessions, then the
+  other sessions. Rows in closed groups are not counted. A project coordinator
+  is never listed among the sessions, so it has no number unless it is pinned
+  on its own. Holding Cmd alone shows each row's number on the row,
   also while the project panel or a Browser page has focus, until Cmd is released
   or the app loses focus. The keys work from both.
   The keys do nothing while the sidebar is hidden. On Windows and Linux the
   modifier is Ctrl.
 
-  Unless `vera.projects` is disabled in Home config, a Projects group sits
-  above the session groups and lists the most recently updated
-  projects with their project icons, titles, status, time, an expand caret and
-  Pin or Unpin buttons. Select the header's title or caret to collapse or
-  expand the group. Its `+` button opens New project, which asks for a name, an
-  optional goal and an optional folder list, creates the project and starts its
+  Unless `vera.projects` is disabled in Home config, the sidebar has a Projects
+  row under Search. It opens the Projects page, which lists the most recently
+  updated projects with their project icons, titles, status, time and Pin or
+  Unpin buttons. A dot on the row says that a loaded or pinned project is
+  waiting on you. The page's New project button asks for a name, an optional
+  goal and an optional folder list, creates the project and starts its
   coordinator in the first listed folder, or in the project's own files folder
   when the list is empty. Folders are added with Add folder or by dropping them
   on the dialog, and removed with each row's x button. A failed start keeps the
   project and the dialog offers Start coordinator with the same project id; the
-  stored folders stay as they were. A project without
-  a chosen icon shows a generated glyph from its
-  project id, as a subagent does. Hovering a project row reveals its `…`
-  button; its menu holds Rename…, Change icon… and Delete Project…. Change
-  icon… opens the same picker as a session row, and the chosen emoji or glyph
-  color is kept in `machine/desktop/session-tags.json` under the project id.
-  Project icons are local to the desktop and are not part of the project
-  record. Delete Project… opens a sheet that names the project and says how
-  many of its sessions move to the system Trash, with Cancel and Delete
-  Project. Deleting removes the project from the Projects group, moves each of
-  its sessions to the system Trash (a working session is stopped first),
-  closes the project view and every tab showing those sessions, and says
-  `Project deleted`. The project's record, description and plan are kept in
-  the Projects `.trash` folder in your Vera home. Folders you added to the
-  project are not changed. A session that cannot be moved stays in the sidebar
-  as an ordinary session, and the toast says how many could not be moved.
+  stored folders stay as they were.
 
-  Its first 50 projects load with their session IDs and roles, and
-  `Show more` adds 50 at a time up to 200 projects. Projects past the 200 most
-  recently updated are not listed; the group then ends with `Showing the 200
+  A project without a chosen icon shows a generated glyph from its project id,
+  as a subagent does. Hovering a project row reveals its `…` button; its menu
+  holds Rename…, Change icon… and Delete Project…. Change icon… opens the same
+  picker as a session row, and the chosen emoji or glyph color is kept in
+  `machine/desktop/session-tags.json` under the project id. Project icons are
+  local to the desktop and are not part of the project record. Delete Project…
+  opens a sheet that names the project and says how many of its sessions move
+  to the system Trash, with Cancel and Delete Project. Deleting removes the
+  project from the list, moves each of its sessions to the system Trash (a
+  working session is stopped first), closes the project view and every tab
+  showing those sessions, and says `Project deleted`. The project's record,
+  description and plan are kept in the Projects `.trash` folder in your Vera
+  home. Folders you added to the project are not changed. A session that cannot
+  be moved stays in the sidebar as an ordinary session, and the toast says how
+  many could not be moved.
+
+  The page's first 50 projects load with their session IDs and roles, and `Show
+  more` adds 50 at a time up to 200 projects. Projects past the 200 most
+  recently updated are not listed; the list then ends with `Showing the 200
   most recently updated of N projects`, where N is the total number of
   projects. The line is plain text, takes no focus and does nothing when
-  clicked. A project returns to the list when it is updated. A project's
-  coordinator and threads, and their subagents, appear under it and not in the
-  sessions list while its row is drawn: with Projects open (a project past the
-  loaded pages is reached with Show more) or while it is pinned. With Projects
-  closed, an unpinned project's threads appear in the sessions list, as do the
-  threads of a project past the 200 cap. A coordinator does not appear there. A
-  session you pinned yourself stays under Pinned, with its subagents, and also
-  shows under its project; only the sessions list leaves it out. A
-  project with more than 100 sessions is left out of the list, pinned
-  included. A pinned project outside the loaded pages is read by id and still
-  shows under Pinned; one the host no longer has is hidden and its pin stays.
-  The group and its `Show more` stay while more pages exist, even when every
-  loaded project is pinned. The loaded pages reload when the window gains
-  focus, at most once every 30 seconds, and when the session list gains a
-  session newer than the newest row seen, once a second. A reload reads the
-  open pages, including a `Show more` still in flight, builds one list and
-  swaps it in, so the rows stay while it reads, and a failed reload keeps them.
-  A reload asked for during another runs once after it. Collapsing the
-  Projects group drops it to the first 50 projects and cancels a reload; the
-  pinned rows stay, and a reload the collapse cancelled runs when the group
-  opens again. The first time, the most recently updated project starts
-  expanded; after that the window keeps which projects are expanded and whether
-  the Projects group is closed, across launches. An expanded
-  project shows up to 25 thread rows, and `Show more` adds 25. A project is
-  Waiting on you when any of its sessions waits, otherwise Working when any
-  works, otherwise Idle. Thread rows show the session title, status and time,
-  or the first eight characters of the session ID when the session has no live
-  row. A thread or coordinator missing from the loaded session rows is read by
-  id, so its title still shows. Each visible id is read once per expansion; an
-  unresolved id is retried when the list changes (Show more projects, a pin
-  change or a reload), and after the project collapses and expands. Names
-  stay only while their project is expanded and on screen, except that a
-  pinned project keeps its names when the Projects group closes. Project pins
-  are kept like session pins; expansion and thread page size last while the
-  window is open.
+  clicked. A project returns to the list when it is updated. Leaving the page
+  drops the list to the first 50 projects. A project's coordinator and threads,
+  and their subagents, are reached inside the project and are not in the
+  sessions list; the threads of a project past the 200 cap stay there. A
+  coordinator does not appear there. A session you pinned yourself stays under
+  Pinned, with its subagents. A project with more than 100 sessions is left out
+  of the list, pinned included.
+
+  A pinned project is one row under Pinned, with its status and menu, and also
+  stays on the Projects page. A pinned project outside the loaded pages is read
+  by id and still shows under Pinned; one the host no longer has is hidden and
+  its pin stays. The loaded pages reload when the window gains focus, at most
+  once every 30 seconds, and when the session list gains a session newer than
+  the newest row seen, once a second. A reload reads the open pages, including
+  a `Show more` still in flight, builds one list and swaps it in, so the rows
+  stay while it reads, and a failed reload keeps them. A reload asked for
+  during another runs once after it. A project is Waiting on you when any of
+  its sessions waits, otherwise Working when any works, otherwise Idle. While a
+  project's record is loaded, a thread's report counts as it does in Threads,
+  so one that needs you waits. Project pins are kept like session pins.
 
   Clicking a project opens its first coordinator in the center, with the
   project's Threads and Context tabs in the right pane. The Threads tab has a

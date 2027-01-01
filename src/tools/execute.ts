@@ -7,7 +7,7 @@ import type {
     ToolResultSource,
 } from "../model/types.ts";
 import { TOOL_RESULT_VERBATIM_FLOOR_BYTES } from "../model/types.ts";
-import { AIRLOCK_BLOCKED, airlockConfigFromToolOptions } from "../config/airlock.ts";
+import { airlockConfigFromToolOptions, airlockUnreadableMessage } from "../config/airlock.ts";
 import { bashTool } from "./bash.ts";
 import { processTool } from "./process.ts";
 import { editTool } from "./edit.ts";
@@ -294,6 +294,16 @@ function redactOutput(output: ToolOutput): ToolOutput {
     };
 }
 
+// Airlock is on when config says so; the setting is read live per call.
+async function airlockFromOptions(
+    runtime: ToolRuntime,
+): Promise<import("../airlock/tools.ts").AirlockToolContext | undefined> {
+    const config = airlockConfigFromToolOptions(runtime.toolOptions);
+    if (config === undefined) return undefined;
+    const { airlockToolContext } = await import("../airlock/manager.ts");
+    return airlockToolContext(runtime.workspace, config);
+}
+
 export async function executeToolHandler(
     toolCall: ToolCallContent,
     runtime: ToolRuntime,
@@ -334,10 +344,11 @@ export async function executeToolHandler(
 
     try {
         signal.throwIfAborted();
-        const airlock = runtime.airlock;
-        if (airlock === undefined && airlockConfigFromToolOptions(runtime.toolOptions) !== undefined) {
-            return withNote(errorOutput(AIRLOCK_BLOCKED));
+        const unreadable = runtime.toolOptions.airlockUnreadable;
+        if (typeof unreadable === "string") {
+            return withNote(errorOutput(airlockUnreadableMessage(unreadable)));
         }
+        const airlock = runtime.airlock ?? await airlockFromOptions(runtime);
         // A command may remove or replace a value that it also prints.
         loadSecrets();
         // A tool that may not run in parallel owns the runtime for its call, so

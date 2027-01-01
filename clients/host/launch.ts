@@ -322,15 +322,17 @@ function configWarningChecks(): BootCheck[] {
         return effective.diagnostics.map((diagnostic: ConfigRecoveryDiagnostic) => ({
             label: "Config",
             status: "warn",
-            detail: `${diagnostic.field}: ${diagnostic.detail ?? "invalid setting"}. The file was not changed.${
-                /^(?:sandbox|approval_mode|permission_)/.test(diagnostic.field)
-                    ? " Affected operations may be restricted."
-                    : ""
-            }`,
+            detail: `${diagnostic.field}: ${diagnostic.detail ?? "invalid setting"}. The file was not changed.${configEffect(diagnostic.field)}`,
         }));
     } catch {
         return [];
     }
+}
+
+function configEffect(field: string): string {
+    if (/^airlock(?:\.|\[|$)/.test(field)) return " No tools run until it is fixed.";
+    if (/^(?:sandbox|approval_mode|permission_)/.test(field)) return " Affected operations may be restricted.";
+    return "";
 }
 
 function wholeFileReason(diagnostic: ConfigRecoveryDiagnostic): string {

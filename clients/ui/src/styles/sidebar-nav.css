@@ -165,6 +165,15 @@ html[data-mod-held="true"] .nav-shortcut {
     border-radius: var(--vera-radius-xl);
 }
 
+.nav-dot {
+    flex: 0 0 auto;
+    width: calc(var(--vera-space) * 1.75);
+    height: calc(var(--vera-space) * 1.75);
+    margin-right: var(--vera-space);
+    background: var(--vera-link);
+    border-radius: 50%;
+}
+
 .arc-nav-head {
     position: relative;
 }

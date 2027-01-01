@@ -1,5 +1,5 @@
 import { deviceFileRefusal, resolveReadPath } from "./files.ts";
-import { secretFileRefusal } from "./home-secrets.ts";
+import { secretFileRefusal } from "../secret-files.ts";
 import type { ToolRuntime } from "./runtime.ts";
 import type { RegisteredTool, ToolExecutionResult } from "./types.ts";
 

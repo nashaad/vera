@@ -25,6 +25,7 @@ export function DeleteProjectSheet({
             title={`Delete ${request.target.title}?`}
             onClose={onCancel}
             name="delete-project"
+            holdFocus
             prompt
             foot={(
                 <>

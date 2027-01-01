@@ -196,6 +196,10 @@ asking, after saving a timestamped backup next to the file. It acts only on the
 home's `config.json`. A failure in a repo's `.vera/config.json` names that
 file for you to edit.
 
+An unreadable `airlock` entry is never set aside. At a terminal Vera asks
+whether to turn Airlock off; see
+[A setting that cannot be read](airlock.md#a-setting-that-cannot-be-read).
+
 If Home config is not JSON, has a missing or unsupported `schema_version`, or
 is missing `model`, Vera starts in provider setup and reports the specific
 problem. You can open conversations, but new model turns are refused until the
@@ -231,6 +235,9 @@ The shorter home is the default `~/.vera` when its socket fits and is not the
 home in trouble, and `/tmp/vera` otherwise. It has its own config and sessions;
 nothing in the long home is moved or deleted.
 
+A Home that uses Airlock has a shorter limit; see
+[A Home path that is too long](airlock.md#a-home-path-that-is-too-long).
+
 ### The home is a file
 
 When the home, or its `runtime` folder, is a file or sits under one, Vera names
@@ -246,6 +253,12 @@ A host that dies while starting leaves its cause in
 during startup twice in a row, Vera stops respawning it and the message says
 what the host reported. The offer to start on a fresh runtime folder names the
 same cause.
+
+## A diff is unavailable
+
+With Airlock on, a line starting `Diff unavailable:` means Vera did not run Git
+for that repository. See
+[When there is no diff](airlock.md#when-there-is-no-diff).
 
 ## config.json stopped loading
 

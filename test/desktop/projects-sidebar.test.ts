@@ -9,7 +9,7 @@ import type { ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
 import type { SessionRow } from "../../clients/ui/src/protocol/sessions.ts";
 import { openProject, openProjectThread } from "../../clients/ui/src/projects/open.ts";
 import { clearProjectView, followedProjectThread, projectPanelFits, projectPanelState, projectViewState } from "../../clients/ui/src/projects/selection.ts";
-import { groupProjectThreads, mergeProjectSummaries, newestProjectId, projectStatus, projectThread, shortProjectSessionId, threadGroupId } from "../../clients/ui/src/projects/threadRows.ts";
+import { anyProjectWaiting, groupProjectThreads, mergeProjectSummaries, projectStatus, projectThread, shortProjectSessionId, threadGroupId } from "../../clients/ui/src/projects/threadRows.ts";
 import { ContributionRegistry } from "../../clients/ui/src/registry/contributions.ts";
 import { registerCoreContributions } from "../../clients/ui/src/registry/core.ts";
 
@@ -71,6 +71,15 @@ test("@core a project's status waits, then works, then rests", () => {
     expect(projectStatus(project({ sessions: [{ id: "missing", role: "thread" }] }), new Map())).toBe("idle");
 });
 
+test("a project is waiting when any of its sessions is, and other sessions do not count", () => {
+    const row = (id: string, status: SessionRow["status"]): SessionRow => (
+        { id, name: id, workspace: "", status, live: true, chat: false }
+    );
+    expect(anyProjectWaiting([project()], [row("thread-1", "waiting")])).toBe(true);
+    expect(anyProjectWaiting([project()], [row("thread-1", "working"), row("elsewhere", "waiting")])).toBe(false);
+    expect(anyProjectWaiting([], [row("thread-1", "waiting")])).toBe(false);
+});
+
 test("thread groups keep a fixed order and a report overrides the session state", () => {
     const rows = new Map<string, SessionRow>([
         ["thread-working", { id: "thread-working", name: "Working", workspace: "", status: "working", live: true, chat: false }],
@@ -109,7 +118,6 @@ test("@core project rows fall back to a short id and keep live state", () => {
 test("@core project pages append without duplicating a project", () => {
     const first = project();
     const second = project({ id: "project-2", title: "Second", updated_at: 3 });
-    expect(newestProjectId([first, second])).toBe("project-2");
     expect(mergeProjectSummaries([first], [first, second]).map((item) => item.id)).toEqual(["project-1", "project-2"]);
 });
 
@@ -206,4 +214,15 @@ test("opening a thread puts its chat in the right pane and marks it followed", (
     openProjectThread(host, crow, { id: "thread-1", role: "thread" }, new Map());
     expect(chatTabs.snapshot().size).toBe(2);
     expect(resolveLayout(state(), snapshot).panes.rightPane.tabs.filter((tab) => chatTabs.snapshot().get(tab.id)?.agentId === "thread-1")).toHaveLength(1);
+});
+
+test("a thread report outranks its session, as it does in the Threads panel", () => {
+    const needsYou = new Map([["thread-1", { status: "needs_you" as const }]]);
+    const review = new Map([["thread-1", { status: "ready_for_review" as const }]]);
+    const answered: SessionRow = { id: "thread-1", name: "thread-1", workspace: "", status: "waiting", live: true, chat: false };
+    const rows = new Map([["thread-1", answered]]);
+    expect(projectStatus(project(), new Map(), needsYou)).toBe("waiting");
+    expect(projectStatus(project(), rows, review)).toBe("idle");
+    expect(anyProjectWaiting([project()], [], { projectId: project().id, reports: needsYou })).toBe(true);
+    expect(anyProjectWaiting([project()], [], { projectId: "another", reports: needsYou })).toBe(false);
 });

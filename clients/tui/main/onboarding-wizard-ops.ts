@@ -578,6 +578,8 @@ function leaveRuntimeToTheUser(rt: TuiRuntime, unregistered?: string): void {
     if (!isHomeClient(rt.client)) returnToHome(rt);
 }
 
+const AIRLOCK_KEPT_NOTICE = "Airlock is on in the new config.json: tools run only in its VM.";
+
 function beginWizardVerification(
     rt: TuiRuntime,
     session: WizardSession,
@@ -605,6 +607,9 @@ function beginWizardVerification(
             : select(provider, model, controller?.signal)).then(() => {
             const adopts = rt.onboardingWizard?.adopts === true;
             if (!settleWizardVerification(rt, { type: "pool_admission_result", requestId, provider, model, verdict: "added" })) return;
+            if (loadOptionalVeraConfig()?.airlock?.enabled === true) {
+                rt.state = appendTuiNotice(rt.state, AIRLOCK_KEPT_NOTICE);
+            }
             if (!adopts && rt.onboardingPromptWaiting) {
                 const settingsRequest = randomUUID();
                 rt.onboardingPromptRequest = settingsRequest;

@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 
 import { checkVeraConfigValue, VeraConfigError } from "../config.ts";
 import { readRegularFileTextSync } from "../store/regular-file.ts";
+import { parseAirlockConfig } from "./airlock.ts";
 import { safeConfigField } from "./effective.ts";
 import {
     formatConfigField as formatField,
@@ -92,13 +93,25 @@ function wholeFile(path: string): ConfigSetAsidePlan {
     };
 }
 
+/** Saves a copy of the file, then writes `"enabled": false` into its `airlock` entry. */
+export function applyAirlockOff(path: string, now: Date = new Date()): { readonly backupPath: string } {
+    const backupPath = backUp(path, now);
+    const root = JSON.parse(readRegularFileTextSync(path)) as Record<string, unknown>;
+    const entry = isContainer(root.airlock) && !Array.isArray(root.airlock) ? root.airlock : {};
+    const off = { ...entry, enabled: false };
+    // Another bad key in the entry would leave it unreadable, so then only the switch is kept.
+    root.airlock = parseAirlockConfig(off) === undefined ? { enabled: false } : off;
+    replaceFile(path, root);
+    return { backupPath };
+}
+
 /** Saves a timestamped copy of the file beside it, then removes the planned entry or moves the file. */
 export function applyConfigSetAside(
     plan: ConfigSetAsidePlan,
     now: Date = new Date(),
 ): ConfigSetAsideResult {
-    const backupPath = backupName(plan.path, now);
     if (plan.kind === "file") {
+        const backupPath = backupName(plan.path, now);
         renameSync(plan.path, backupPath);
         return {
             kind: "file",
@@ -107,19 +120,29 @@ export function applyConfigSetAside(
             summary: `Moved ${plan.path} to ${backupPath}.`,
         };
     }
-    copyFileSync(plan.path, backupPath);
-    chmodSync(backupPath, 0o600);
+    const backupPath = backUp(plan.path, now);
     const root = JSON.parse(readRegularFileTextSync(plan.path)) as unknown;
     removeAt(root, plan.segments);
-    const temporaryPath = join(dirname(plan.path), `.config-${randomUUID()}.tmp`);
-    writeFileSync(temporaryPath, `${JSON.stringify(root, null, 2)}\n`, { mode: 0o600 });
-    renameSync(temporaryPath, plan.path);
+    replaceFile(plan.path, root);
     return {
         kind: "entry",
         field: plan.field,
         backupPath,
         summary: `Removed ${plan.field} from ${plan.path}. The whole file before the change is at ${backupPath}.`,
     };
+}
+
+function backUp(path: string, now: Date): string {
+    const backupPath = backupName(path, now);
+    copyFileSync(path, backupPath);
+    chmodSync(backupPath, 0o600);
+    return backupPath;
+}
+
+function replaceFile(path: string, root: unknown): void {
+    const temporaryPath = join(dirname(path), `.config-${randomUUID()}.tmp`);
+    writeFileSync(temporaryPath, `${JSON.stringify(root, null, 2)}\n`, { mode: 0o600 });
+    renameSync(temporaryPath, path);
 }
 
 function backupName(path: string, now: Date): string {
