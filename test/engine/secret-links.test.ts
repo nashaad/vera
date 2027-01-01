@@ -118,6 +118,7 @@ async function toolResult(
         events,
         hooks: new ToolHooks(),
         approvalMode: "auto",
+        turnRole: "lead",
         extensionTools: [viewImage],
     };
     const adapter = new FauxAdapter([
