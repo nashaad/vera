@@ -55,6 +55,8 @@ test("Arc routes retain task identity in navigation and titles", () => {
     expect(routeTitle({ kind: "arcTodos" })).toBe("Todos");
     expect(routeTitle({ kind: "arcHome" })).toBe("Arc");
     expect(routeTitle({ kind: "arcProjects" })).toBe("Arc projects");
+    expect(routeTitle({ kind: "arcProjects", epics: true })).toBe("Arc epics");
+    expect(routeTitle({ kind: "arcProjects", epics: true, project: 1, epic: 2 })).toBe("Arc epics");
     expect(routeTitle({ kind: "arcTasks", queue: true })).toBe("Queue");
     const savedHome = { kind: "arcHome", view: "later" } as const;
     expect(routeTitle(savedHome)).toBe("Arc");

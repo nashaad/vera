@@ -127,7 +127,9 @@ function DesktopArc({ route, standaloneTask, tabId }: { route: Route; standalone
         }
         wasViewing.current = viewing;
     }, [viewing]);
-    return <CatalogNavigation.Provider value={navigate}><TaskScopeContext.Provider value={(scope) => navigate({ kind: "arcTasks", scope })}>
+    // Projects and epics stay in the center tab, so the list they opened from is kept.
+    const openCatalog = tabId === undefined ? visit : navigate;
+    return <CatalogNavigation.Provider value={openCatalog}><TaskScopeContext.Provider value={(scope) => navigate({ kind: "arcTasks", scope })}>
         {viewing && standaloneTask ? <SteadyTask taskId={route.taskId}>{(taskId) => <ArcShellPage route={{ kind: "arcTask", taskId }} onOpenTask={open} onOpenTasks={list} visit={visit} />}</SteadyTask> : <>
         <div style={{ display: "contents" }} inert={viewing || undefined} aria-hidden={viewing || undefined}>
             <ArcShellPage taskListRevision={revision} route={previous.current} onOpenTasks={list} onOpenTask={open} {...(tabId === undefined ? { taskPreview } : {})} fullPage={tabId === undefined} visit={visit} />

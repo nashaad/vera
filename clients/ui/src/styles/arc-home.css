@@ -11,7 +11,7 @@
     width: 100%;
     max-width: calc(var(--arc-frame-column) - var(--arc-home-gutter));
     margin: 0;
-    padding: calc(var(--vera-space) * 4) var(--arc-frame-inline) calc(var(--vera-space) * 12);
+    padding: calc(var(--vera-space) * 4) var(--arc-frame-inline-end, var(--arc-frame-inline)) calc(var(--vera-space) * 12) var(--arc-frame-inline);
 }
 
 :where(.arc-home-page) button {

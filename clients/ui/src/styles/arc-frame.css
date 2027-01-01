@@ -5,7 +5,8 @@
     height: 100%;
     min-height: 0;
     --arc-frame-inline: calc(var(--vera-space) * 4);
-    --arc-frame-column: calc(var(--vera-space) * 212.5);
+    --arc-frame-column-width: calc(var(--vera-space) * 300);
+    --arc-frame-column: calc(var(--arc-frame-column-width) + var(--vera-space) * 20.5);
 }
 .arc-frame[data-tier="narrow"], .arc-frame[data-tier="tiny"] { --arc-frame-inline: calc(var(--vera-space) * 3); }
 
@@ -16,7 +17,11 @@
     min-height: 0;
 }
 
-/* Arc's full-page heading uses the column the other sidebar pages use. */
+/* Arc's full-page heading uses the same column width as the frame below it. */
+.arc-frame-title.page-titled > .page-inner {
+    max-width: var(--arc-frame-column-width);
+}
+
 .arc-frame-title {
     flex: none;
     overflow: hidden;
@@ -24,10 +29,17 @@
     padding: calc(var(--vera-space) * 14) calc(var(--vera-space) * 8) 0;
 }
 
-/* Full page keeps tabs and screens in the heading's 192-space column, inside 8-space padding and the 2.5-space scrollbar gutter. */
+/* Full page centres a column of --arc-frame-column-width in the frame, the same column the title uses. */
 .arc-frame[data-full-page] .arc-frame-content {
     --arc-frame-inline: 0;
-    padding-inline: max(calc(var(--vera-space) * 8), calc((100% - var(--vera-space) * 210.5) / 2 + var(--vera-space) * 8));
+    padding-inline: max(calc(var(--vera-space) * 8), calc((100% - var(--arc-frame-column-width)) / 2));
+}
+.arc-frame[data-full-page] .arc-frame-title {
+    padding-inline: max(calc(var(--vera-space) * 8), calc((100% - var(--arc-frame-column-width)) / 2));
+}
+.arc-frame[data-full-page] .arc-frame-title > .page-inner {
+    max-width: none;
+    margin-inline: 0;
 }
 .arc-frame[data-full-page] .arc-frame-row {
     margin-top: 0;
@@ -155,6 +167,12 @@
 .arc-frame-view { flex: 1; min-height: 0; }
 .arc-frame-view[hidden] { display: none; }
 
+/* In a pane the scrollbar takes its room from the right inset, so a list that scrolls keeps the row's right edge. */
+.arc-frame:not([data-full-page]) .arc-page-scroll:not(:has(> .arc-epics-tab)) {
+    --arc-frame-inline-end: calc(var(--arc-frame-inline) - var(--vera-space) * 2.5);
+    scrollbar-gutter: stable;
+}
+
 /* Every screen starts at the row's left edge and ends at its right edge. */
 .arc-frame .arc-task-workspace, .arc-frame .arc-catalog { --arc-heading-inset: var(--arc-frame-inline); }
 .arc-screen-bar {
@@ -163,20 +181,33 @@
     align-items: center;
     justify-content: space-between;
     gap: calc(var(--vera-space) * 2);
-    padding: calc(var(--vera-space) * 2) var(--arc-frame-inline) 0;
+    padding: calc(var(--vera-space) * 2) var(--arc-frame-inline-end, var(--arc-frame-inline)) 0 var(--arc-frame-inline);
 }
 .arc-screen-bar .actions { display: flex; flex-wrap: wrap; gap: calc(var(--vera-space) * 2); margin-inline-start: auto; }
-.arc-frame .arc-queue-content { padding-inline: var(--arc-frame-inline); }
+.arc-frame .arc-queue-content { padding-inline: var(--arc-frame-inline) var(--arc-frame-inline-end, var(--arc-frame-inline)); }
+.arc-frame .arc-queue-content .arc-empty { margin-inline: 0; }
 .arc-frame .arc-catalog-crumb, .arc-frame .arc-catalog .arc-heading, .arc-frame .arc-catalog-overview,
-.arc-frame .arc-catalog-foot, .arc-frame .arc-catalog .arc-work-toolbar { padding-inline: var(--arc-frame-inline); }
+.arc-frame .arc-catalog-foot, .arc-frame .arc-task-foot, .arc-frame .arc-catalog .arc-work-toolbar, .arc-frame .arc-catalog .arc-board-pagination { padding-inline: var(--arc-frame-inline) var(--arc-frame-inline-end, var(--arc-frame-inline)); }
+.arc-frame .arc-workspace .arc-toggles .arc-select { margin-right: 0; }
 .arc-frame .arc-catalog .arc-work-toolbar[data-root] .arc-search { max-width: none; }
 .arc-frame .arc-task-table th:first-child, .arc-frame .arc-task-table td:first-child { padding-left: var(--arc-frame-inline); }
 .arc-desktop .arc-frame .arc-page:not(.arc-workspace) {
     max-width: none;
     margin-inline: 0;
-    padding: calc(var(--vera-space) * 2) var(--arc-frame-inline) calc(var(--vera-space) * 10);
+    padding: calc(var(--vera-space) * 2) var(--arc-frame-inline-end, var(--arc-frame-inline)) calc(var(--vera-space) * 10) var(--arc-frame-inline);
 }
 .arc-desktop .arc-frame .arc-page.arc-todos-workspace {
-    max-width: calc(var(--vera-space) * 220);
-    padding: calc(var(--vera-space) * 2) var(--arc-frame-inline) calc(var(--vera-space) * 12);
+    padding: calc(var(--vera-space) * 2) var(--arc-frame-inline-end, var(--arc-frame-inline)) calc(var(--vera-space) * 12) var(--arc-frame-inline);
 }
+
+.arc-frame .arc-catalog > .arc-back-projects { margin-inline: var(--arc-frame-inline); padding-inline: 0; }
+.arc-frame .arc-epic-overview { padding-inline: var(--arc-frame-inline); }
+
+/* The epic list keeps room for its scrollbar at all times. That room lies past the column, so rows end where the toolbar does. */
+.arc-frame .arc-page-scroll:has(> .arc-epics-tab) { scrollbar-gutter: auto; }
+.arc-frame .arc-epic-rows .arc-catalog-table tr { padding-right: calc(var(--arc-frame-inline) - var(--vera-space) * 2.5); }
+.arc-frame[data-full-page] .arc-epic-rows .arc-catalog-table tr { padding-right: 0; }
+.arc-frame .arc-epic-rows .arc-catalog-table tr > :first-child { padding-left: 0; }
+.arc-frame[data-full-page] .arc-epics-tab > :not(.arc-epic-rows) { margin-right: calc(var(--vera-space) * 2.5); }
+
+.arc-frame .arc-todos-workspace > .arc-screen-bar { margin-bottom: calc(var(--vera-space) * 2); }

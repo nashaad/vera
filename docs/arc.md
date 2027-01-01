@@ -85,13 +85,13 @@ task before retrying the write.
 ## Desktop
 
 The desktop's Arc page shows the connected host's Arc store. Select Arc in the sidebar to open it.
-A row across the top of the page holds the tabs Home, Tasks, Projects, Queue and Todos, the
+A row across the top of the page holds the tabs Home, Tasks, Epics, Projects, Queue and Todos, the
 switch "Open tasks in right pane" and one button: New task on Home, Tasks and Queue, New
-project on Projects, and New todo on Todos. When the page is narrow, the switch moves into a More
+epic on Epics, New project on Projects, and New todo on Todos. When the page is narrow, the switch moves into a More
 menu, the button shows as a plus, and tabs that do not fit move into More. Changing tabs stays in the
 same window tab, Back and Forward move between them, and each Arc tab keeps its filters and scroll
 position and reads its lists again when it is shown. The window tab is named for the tab shown: Arc on
-Home and Queue on Queue.
+Home and Queue on Queue. An epic opened from Epics keeps the Epics name.
 Saved searches are listed under Arc in the sidebar, and the arrow beside Arc hides or shows them.
 
 ### Home
@@ -140,31 +140,45 @@ search when it is on the first page of searches. Saving a search opens it with t
 A task created from Queue is not added to the queue. New task
 focuses the title field; New project focuses the name field. Tasks and projects
 can be viewed as a list or board, with Back and Next controls for
-list pages. On the Projects tab, drag the line under the project list to
-divide the height between projects and Epics, or focus it and use the up and
-down arrow keys. Double-click it to restore the default. The height is
-remembered. Filter tasks by epic, comment kind or for tasks created by the user;
+list pages. Filter tasks by epic, comment kind or for tasks created by the user;
 the task board can also group by epic. Task rows and cards show the epic name,
 and a top-level task's page can assign or clear its epic. Sub-tasks show their
-inherited epic. Expand Epics under a project to create, rename, complete, reopen,
-archive or unarchive its epics and see their task progress. Show archived includes
-archived epics in the paged list; it starts off and is not saved. An archived
-epic shows its progress and offers Unarchive. Changing Show archived
-starts at the first page. Rename and confirmation controls appear beneath their
-epic; Cancel returns focus to the control that opened them. After an archive,
-if Show archived is off, focus moves to the next epic, or the previous epic if
-there is no next one, or New epic if none remain. With Show archived on, focus
-returns to the archived row if it remains on the current page, otherwise to
-New epic. After an unarchive, focus moves to the epic's first
-control. General has no project rename, complete or archive controls. Task
+inherited epic.
+
+The Epics tab lists every epic in a full-height list with columns Project, Status, Progress
+and Created. Search epics matches the epic name, its summary, its project name and its status, by the word shown (Done) or
+the stored one (completed). The Display
+menu holds Order by and Show archived. Order by offers Name (the default), Newest first,
+Oldest first and Target date; Newest and Oldest use the date the epic was created, and rows
+with equal dates are ordered by their ID so paging never skips or repeats one. Show archived
+includes archived epics in the paged list. Each change of search, order or Show archived
+starts at the first page. The tab remembers its Order by choice on this machine. New epic
+asks for a project before it creates the epic. Opening an epic from this tab keeps Epics
+highlighted, and Back to Epics returns to the list. Projects have their own tab with the same
+Display menu, with Order by, Layout and Properties; Created is one of the Properties and is
+shown in the list view only. The Created column is the first to hide when the list is narrow;
+in a very narrow Epics list, Progress hides next and then Project. Projects search matches the
+project name, its summary, its host and its status.
+Projects open their epics on the project's page, which keeps Projects highlighted. The project
+page lists its unarchived epics in the Projects tab's order; its Show archived checkbox includes
+the archived ones, and its search matches the epic name, its summary and its status. An epic
+opened from a project's page offers Back to the project name. An epic's page offers Edit epic,
+Archive or Unarchive, and View tasks; an archived epic shows its progress and Unarchive.
+Going back from an epic or a project, with Back on the page or in the window, shows the list as
+it was left, with its search, Show archived, page and scroll position, and focus on the row that
+was opened. Show archived is off again after the app reloads.
+Cancel or Escape in a form returns focus to the button that opened it, saving an epic edit
+returns it to Edit epic, Archive and Unarchive leave it on the button that takes their place,
+and Clear search returns it to the search field. General cannot be renamed, completed or archived, and the store refuses each of those changes. Task
 board cards show the title above their metadata. Task list rows and board cards
 outside a status group show the status as text beside
 its marker. Back and Next are hidden when a task list or board column has only
 one page. Priority 0 means no priority and has no badge. Task filters, task-page fields and comment kinds, the New task form's
-Project and Priority fields, Stored on for Todos and Projects, and Display choices
+Project and Priority fields, Stored on for Todos and Projects, and other Display choices
 open menus. Use the arrow keys, Home and End to move through menu items, and
 Enter or Space to choose. Escape closes the menu and returns focus to its button;
-Tab closes it and continues to the next control. When paging through epic
+Tab closes it and continues to the next control. The Display menu on Epics and Projects is a
+panel: Escape or a click outside it closes it. When paging through epic
 choices, focus moves to All epics in a filter or No epic on a task. When paging
 through projects in New task, focus moves to None. Board column headings take
 keyboard focus and bring the whole column into view when it fits. Tab enters its

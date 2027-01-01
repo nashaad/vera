@@ -3,22 +3,32 @@ import { RecordStatusPicker } from "./RecordStatusPicker.tsx";
 import { useEffect, useRef, useState } from "react";
 import type { Project, ProjectStatus } from "../../../../../packages/arc/src/types.ts";
 import type { ArcSource } from "./arc-source.ts";
+import type { ArcTaskCreateSource } from "./create-source.ts";
+import { ArcProjectPicker, type ArcProjectPickerChoice } from "./ProjectPicker.tsx";
 import { ArcSourceError } from "./arc-source-operations.ts";
 import { ArcDocument } from "./ArcDocument.tsx";
 import { ArcRecordSheet } from "./ArcRecordSheet.tsx";
 import { prepareArcProjectCreate } from "./create-validation.ts";
 
+function requireEpicProject(key: number | undefined): number {
+    if (key === undefined) throw new Error("Choose a project for this epic.");
+    return key;
+}
+
 interface CatalogEditorProps {
     source: ArcSource;
+    kind: "project" | "epic";
     item?: Project;
     project?: number;
+    // An epic created without a project picks one from here.
+    chooseProject?: ArcTaskCreateSource;
     projectName?: string;
     place: string;
     close: () => void;
     saved: (item: Project) => void;
 }
 
-export function CatalogEditor({ source, item, project, projectName, place, close, saved }: CatalogEditorProps) {
+export function CatalogEditor({ source, kind, item, project, chooseProject, projectName, place, close, saved }: CatalogEditorProps) {
     const [name, setName] = useState(item?.name ?? "");
     const [brief, setBrief] = useState(item?.brief ?? "");
     const [status, setStatus] = useState<ProjectStatus>(item?.status ?? "planned");
@@ -26,10 +36,10 @@ export function CatalogEditor({ source, item, project, projectName, place, close
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
     const [uncertain, setUncertain] = useState(false);
+    const [chosen, setChosen] = useState<ArcProjectPickerChoice | null>(null);
     const active = useRef(false);
     const mounted = useRef(true);
     useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-    const kind = project === undefined ? "project" : "epic";
     const title = (item ? "Edit " : "New ") + kind;
     async function submit() {
         if (active.current || uncertain) return;
@@ -41,12 +51,13 @@ export function CatalogEditor({ source, item, project, projectName, place, close
         try {
             const input = { ...data.input, status };
             if (item) {
-                const current = await (project === undefined ? source.getProject(item.key) : source.getEpic(item.key));
+                const current = await (kind === "project" ? source.getProject(item.key) : source.getEpic(item.key));
                 if (!current || current.updatedAt !== item.updatedAt) throw new Error("This record changed. Reopen it to edit the latest version.");
             }
-            const result = project === undefined
+            const epicProject = project ?? chosen?.key;
+            const result = kind === "project"
                 ? item ? await source.updateProject(item.key, input) : await source.createProject(input)
-                : item ? await source.updateEpic(item.key, input) : await source.createEpic({ ...input, project });
+                : item ? await source.updateEpic(item.key, input) : await source.createEpic({ ...input, project: requireEpicProject(epicProject) });
             if (mounted.current) saved(result);
         } catch (cause) {
             if (mounted.current) {
@@ -73,6 +84,7 @@ export function CatalogEditor({ source, item, project, projectName, place, close
             <label><span>Target date <small className="arc-meta">Optional</small></span><input aria-label="Target date" type="date" value={targetDate} disabled={busy} onChange={(event) => setTargetDate(event.target.value)} /></label>
             {kind === "project" && <label>Stored on<input readOnly value={place} /></label>}
             {projectName && <div className="arc-create-field"><span>Project</span><span className="arc-epic-parent"><FolderIcon />{projectName}</span></div>}
+            {kind === "epic" && !item && project === undefined && chooseProject && <ArcProjectPicker source={chooseProject} value={chosen} onChange={setChosen} onlyProjects disabled={busy} />}
             </aside></div>
             {error && <p role="alert">{error}</p>}
             <div className="arc-create-actions"><button type="button" className="ghost-btn" disabled={busy} onClick={close}>Cancel</button>
