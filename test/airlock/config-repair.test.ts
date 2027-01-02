@@ -24,7 +24,7 @@ afterEach(() => {
     rmSync(home, { recursive: true, force: true });
 });
 
-const GOOD = { schema_version: 1, model: "stub/example-model" };
+const GOOD = { schema_version: 1, model: "stub/example-model", experimental: { airlock: true } };
 const MISTYPED = { ...GOOD, airlock: { enabled: "true", allowed_hosts: ["example.com"] } };
 
 function writeConfig(value: unknown): string {
@@ -69,7 +69,7 @@ test("@core no at the Airlock question changes nothing and still starts", async 
 
     expect(await runCliMain([], run.dependencies)).toBe(0);
 
-    expect(run.questions).toEqual(["Or turn Airlock off and run tools on this computer? [y/N] "]);
+    expect(run.questions).toEqual(["Turn Airlock off? Tools would then run on this computer, not in the VM. [y/N] "]);
     expect(run.text).toContain("airlock.enabled");
     expect(run.text).toContain("No tools will run");
     expect(run.text).toContain('"enabled": true');
@@ -160,6 +160,7 @@ test("@core provider setup keeps a readable airlock entry", async () => {
     installAirlockMarker();
     const entry = { enabled: true, allowed_hosts: ["example.com"] };
     expect(await replaceThroughSetup(JSON.stringify({ schema_version: 1, airlock: entry }))).toEqual(entry);
+    expect(read(defaultVeraConfigPath()).experimental).toEqual({ airlock: true });
 });
 
 test("@core provider setup turns Airlock on when the old entry cannot be read", async () => {

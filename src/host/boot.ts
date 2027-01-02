@@ -535,8 +535,8 @@ export function renderBootBox(checks: readonly BootCheck[], width = 72): string 
             ? "Vera could not start. Records were backed up under runtime/backups."
             : "Vera could not start. No recovery was run."
         : repaired ? "Vera repaired its startup and is continuing." : "Vera is running.");
-    const top = `+${"-".repeat(width - 2)}+`;
-    return [top, ...lines.map((line) => `| ${line.padEnd(inner)} |`), top, ""].join("\n");
+    const rule = "─".repeat(width - 2);
+    return [`╭${rule}╮`, ...lines.map((line) => `│ ${line.padEnd(inner)} │`), `╰${rule}╯`, ""].join("\n");
 }
 
 function wrap(text: string, width: number, indent: number): string[] {

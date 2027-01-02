@@ -48,7 +48,7 @@ function link(target: string, path: string): void {
 }
 
 function airlock(entry: unknown): void {
-    write(join(home, "config.json"), JSON.stringify({ airlock: entry }));
+    write(join(home, "config.json"), JSON.stringify({ experimental: { airlock: true }, airlock: entry }));
 }
 
 async function instructionText(): Promise<string> {

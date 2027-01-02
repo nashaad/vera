@@ -84,7 +84,14 @@ import {
     settleAirlockBeforeStart,
     configAdvice,
 } from "./config-recovery.ts";
-import { airlockEntryProblem, isAirlockField, missingConfigNotice } from "../../src/config/airlock-repair.ts";
+import {
+    airlockEntryProblem,
+    airlockFlagIn,
+    isAirlockField,
+    listAirlockFlag,
+    missingConfigNotice,
+} from "../../src/config/airlock-repair.ts";
+import { AIRLOCK_FLAG_LINE } from "../../src/config/airlock.ts";
 import { confirmBusyHostUpgrade, confirmHostReset } from "./startup-confirm.ts";
 import type { CardPresenter } from "./startup-prompt.ts";
 import { hostHomeProblem } from "../../src/host/startup-failure.ts";
@@ -556,6 +563,14 @@ export async function runCli(
         const parsed = parseInstallAirlockArgs(args.slice(2));
         if ("error" in parsed) {
             errorOutput.write(`${parsed.error}\n`);
+            return 1;
+        }
+        if (!airlockFlagIn(defaultVeraConfigPath())) {
+            const path = defaultVeraConfigPath();
+            const step = listAirlockFlag(path)
+                ? `set ${AIRLOCK_FLAG_LINE} in ${path}`
+                : `add ${AIRLOCK_FLAG_LINE} to ${path}`;
+            errorOutput.write(`Airlock is experimental. To install it, first ${step}.\n`);
             return 1;
         }
         try {

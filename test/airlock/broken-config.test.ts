@@ -33,7 +33,11 @@ const BROKEN: ReadonlyArray<readonly [string, () => void]> = [
 
 function save(airlock?: unknown): void {
     rmSync(path, { force: true });
-    writeFileSync(path, JSON.stringify({ ...startingVeraConfig(), ...(airlock === undefined ? {} : { airlock }) }));
+    writeFileSync(path, JSON.stringify({
+        ...startingVeraConfig(),
+        experimental: { airlock: true },
+        ...(airlock === undefined ? {} : { airlock }),
+    }));
 }
 
 function installAirlock(): void {

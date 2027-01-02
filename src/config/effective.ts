@@ -1,4 +1,5 @@
 import { guardUnusableConfig, noteAirlockUse } from "./airlock-guard.ts";
+import { airlockUnreadableField } from "./airlock.ts";
 import {
     checkVeraConfigValue,
     defaultVeraConfigPath,
@@ -291,7 +292,7 @@ export function effectiveVeraConfigValue(path: string, value: unknown): Effectiv
                 modeRestrictions.set(mode, rules);
             }
         } else if (top === "airlock") {
-            unreadableAirlock ??= field;
+            unreadableAirlock ??= airlockUnreadableField(field, reason);
         } else if (top === "approval_mode") {
             restrictions.push({ name, when: {}, then: "deny" });
         } else if (top === "sandbox" && invalidSandboxNeedsCommandBlock(root, formatConfigField(segments))) {
