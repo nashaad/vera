@@ -35,7 +35,10 @@ export function processExecutables(): readonly string[] {
             });
     }
     if (process.platform === "darwin") {
-        const result = spawnSync("lsof", ["-nP", "-w", "-d", "txt", "-Fn"], { encoding: "utf8" });
+        const result = spawnSync("lsof", ["-nP", "-w", "-d", "txt", "-Fn"], {
+            encoding: "utf8",
+            maxBuffer: 64 * 1024 * 1024,
+        });
         if (result.error || result.status !== 0) {
             throw new Error(`Cannot inspect running processes: ${result.error?.message ?? `lsof exited ${result.status}`}`);
         }
