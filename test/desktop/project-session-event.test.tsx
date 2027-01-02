@@ -93,6 +93,7 @@ async function mountProjectSync(): Promise<MountedSync> {
             listeners.add(listener);
             return () => listeners.delete(listener);
         },
+        loadPins: async () => ({ sessions: [], projects: [], pages: [] }),
         projects: async (name: string) => {
             if (name === "list") lists += 1;
             return { ok: true, value: { projects: [] as ProjectSummary[], total: 0, next_cursor: null } };
