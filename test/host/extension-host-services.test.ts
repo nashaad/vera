@@ -362,11 +362,22 @@ function reply(text: string, spent: ModelUsage = emptyUsage()): AssistantMessage
     };
 }
 
+test("a show request for the feedback form is refused while feedback is off", async () => {
+    const showHub = createSessionShowHub();
+    const services = createExtensionHostServices({ registry: unusedRegistry, showHub });
+    const window: string[] = [];
+    showHub.subscribe("deck", "window", (target) => window.push(target.id));
+
+    await expect(services.showInSession("deck", "dialog.feedback")).rejects.toThrow("Feedback is off");
+    expect(window).toEqual([]);
+});
+
 test("@core a show request reaches the clients attached to that session and refuses an unknown screen", async () => {
     const showHub = createSessionShowHub();
     const services = createExtensionHostServices({
         registry: unusedRegistry,
         showHub,
+        feedbackOn: true,
     });
     const window: string[] = [];
     const terminal: string[] = [];

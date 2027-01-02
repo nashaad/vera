@@ -47,4 +47,9 @@ export const CONFIG_EXAMPLES: readonly ConfigExample[] = [
         description: "Offers Outrider's guided setup in provider setup. It is off by default.",
         snippet: "\"experimental\": { \"outrider_onboarding\": true }",
     },
+    {
+        title: "Feedback",
+        description: "Turns on the Feedback button and the file_feedback tool. Reports are saved on this computer. It is off by default, and a change takes effect after both the host and the desktop restart.",
+        snippet: "\"experimental\": { \"feedback\": true }",
+    },
 ];

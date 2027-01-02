@@ -34,7 +34,7 @@ import {
 } from "../config.ts";
 import { loadOptionalSetupAwareVeraConfig as loadOptionalVeraConfig } from "../config/effective.ts";
 import { includedExtensionIds, includedExtensions } from "./included.ts";
-import { isIncludedExtensionOn } from "./included-state.ts";
+import { FEEDBACK_EXTENSION_ID, FEEDBACK_OFF_MESSAGE, isIncludedExtensionOn } from "./included-state.ts";
 import { installPlugin, listPlugins, removePluginForExtension, type PluginInstallPreview } from "../plugins/manager.ts";
 import { removePagePins } from "../plugins/page-pins.ts";
 import { loadExtensionManifest } from "./manifest.ts";
@@ -176,6 +176,9 @@ export function setIncludedExtensionEnabled(
         throw new ExtensionManagerError(
             `No extension named ${id} is included with Vera`,
         );
+    }
+    if (enabled && id === FEEDBACK_EXTENSION_ID && loadOptionalVeraConfig(options)?.experimental?.feedback !== true) {
+        throw new ExtensionManagerError(FEEDBACK_OFF_MESSAGE);
     }
     updateVeraConfigDefaults({ included_extension: { id, enabled } }, options);
     return { id };

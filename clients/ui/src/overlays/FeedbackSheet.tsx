@@ -50,7 +50,7 @@ export function FeedbackSheet({ onClose }: { readonly onClose: () => void }) {
         setBusy(true);
         setError(undefined);
         try {
-            if (bridge === undefined) throw new Error("Feedback is available in the desktop window.");
+            if (bridge?.saveFeedback === undefined) throw new Error("Feedback is available in the desktop window.");
             const paths = [...images];
             if (include && screenshot !== undefined) {
                 const encoded = screenshot.slice(screenshot.indexOf(",") + 1);

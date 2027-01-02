@@ -119,7 +119,7 @@ has no instructions of its own. Its tools are `web_search`, `web_fetch`,
 `read`, `list`, `write`, `edit`, `builtin_browser`, `builtin_browser_eval`, and
 `file_feedback`. It can look things up on the web, keep files in the
 conversation's own folder, use the built-in browser when its tools are on, and
-save a feedback report.
+save a feedback report when `experimental.feedback` is true in Home config.
 
 A conversation started without a repo folder is a chat. The host creates
 its folder beside the session file, as `<session-id>.jsonl.files`, works in

@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import type { Overlay } from "../commands/overlay-ids.ts";
 import type { CommandPickItem } from "../protocol/extension-commands.ts";
+import { feedbackAvailable } from "./feedback-available.ts";
 import { promptShown, replacementStopped } from "./sheetStack.ts";
 
 export type { Overlay };
@@ -64,12 +65,13 @@ export function closePicker(): void {
 
 export function openOverlay(overlay: Overlay): void {
     if (heldBack()) return;
+    if (overlay === "feedback" && !feedbackAvailable()) return;
     const current = ++generation;
     if (overlay !== "feedback") { set(overlay); return; }
     set(undefined);
     screenshot = undefined;
     requestAnimationFrame(() => requestAnimationFrame(() => {
-        void (window.veraDesktop?.captureFeedback() ?? Promise.resolve(undefined)).catch(() => undefined).then((image) => {
+        void (window.veraDesktop?.captureFeedback?.() ?? Promise.resolve(undefined)).catch(() => undefined).then((image) => {
             if (generation !== current) return;
             screenshot = image;
             set("feedback");

@@ -443,6 +443,7 @@ const DESKTOP_CENTER_TABS_LIMIT = 16;
  */
 export interface VeraExperimentalConfig {
     readonly outrider_onboarding?: boolean;
+    readonly feedback?: boolean;
 }
 
 export interface VeraProjectsConfig {
@@ -2511,10 +2512,14 @@ function parseExperimental(
             expectedValue("true or false", raw.outrider_onboarding),
         );
     }
+    if (raw.feedback !== undefined && typeof raw.feedback !== "boolean") {
+        return configProblem("experimental.feedback", expectedValue("true or false", raw.feedback));
+    }
     return {
         ...(raw.outrider_onboarding === undefined
             ? {}
             : { outrider_onboarding: raw.outrider_onboarding }),
+        ...(raw.feedback === undefined ? {} : { feedback: raw.feedback }),
     };
 }
 

@@ -1,4 +1,5 @@
 import type { ExtensionHostServices } from "../extensions/host-services.ts";
+import { FEEDBACK_OFF_MESSAGE } from "../extensions/included-state.ts";
 import { findShowTarget } from "../help/show-targets.ts";
 import type { AgentRegistry } from "./agent-registry.ts";
 import type { SessionShowHub } from "./session-show.ts";
@@ -7,7 +8,11 @@ export interface ExtensionHostServiceOptions {
     readonly registry: AgentRegistry;
     readonly showHub: SessionShowHub;
     readonly pageServerUrl?: () => string | undefined;
+    // Whether vera.feedback loaded at host start. Its screen is refused while it is off.
+    readonly feedbackOn?: boolean;
 }
+
+const FEEDBACK_SCREEN_ID = "dialog.feedback";
 
 export function createExtensionHostServices(
     options: ExtensionHostServiceOptions,
@@ -22,6 +27,7 @@ export function createExtensionHostServices(
         async showInSession(sessionId, target) {
             const found = findShowTarget(target);
             if (found === undefined) throw new Error("Unknown screen");
+            if (found.id === FEEDBACK_SCREEN_ID && options.feedbackOn !== true) throw new Error(FEEDBACK_OFF_MESSAGE);
             return options.showHub.show(sessionId, found);
         },
         investigate(call, signal) {

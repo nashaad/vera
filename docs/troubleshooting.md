@@ -343,7 +343,8 @@ client can omit them, and an OS signal does not carry this request metadata.
 Use `/failure-report` for a shareable report of recorded model failures.
 Failed compactions are recorded too, with the reason the summary did not land.
 To save a bug report or feature request on this computer, use Feedback in the
-window, `/feedback` in the terminal, or ask Vera in a conversation. Reports
+window, `/feedback` in the terminal, or ask Vera in a conversation. These are
+available only when `"experimental": { "feedback": true }` is set in Home config. Reports
 are stored in `machine/feedback/` inside the Vera home. A report includes only
 the details and images you provide, plus version, platform and session metadata.
 Vera does not upload the report.

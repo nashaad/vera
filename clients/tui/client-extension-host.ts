@@ -2,6 +2,7 @@ import type { VeraExtensionConfig } from "../../src/config.ts";
 import { loadOptionalSetupAwareVeraConfig as loadOptionalVeraConfig } from "../../src/config/effective.ts";
 import { PLUGIN_BROWSER_COMMAND, PLUGIN_BROWSER_EXTENSION } from "../../src/core-extensions/customize/commands.ts";
 import { hostExtensionConfigs } from "../../src/extensions/host-set.ts";
+import type { IncludedExperimentalSettings } from "../../src/extensions/included-state.ts";
 import { readPluginExtensionSnapshot } from "../../src/extensions/plugin-parts.ts";
 import { selectedVeraHome } from "../../src/profile-paths.ts";
 import {
@@ -259,11 +260,13 @@ export function createTuiClientExtensionHostController(
 
 export function readTuiClientExtensionConfiguration(): {
     readonly disabledIncludedExtensions: readonly string[];
+    readonly experimental?: IncludedExperimentalSettings;
     readonly clientExtensions: readonly VeraExtensionConfig[];
 } {
     const config = loadOptionalVeraConfig();
     return {
         disabledIncludedExtensions: config?.disabled_included_extensions ?? [],
+        experimental: config?.experimental,
         clientExtensions: config?.extensions ?? [],
     };
 }
@@ -271,9 +274,10 @@ export function readTuiClientExtensionConfiguration(): {
 export function configuredTuiClientExtensions(
     disabledIncludedExtensions: readonly string[],
     extensions: readonly VeraExtensionConfig[] = [],
+    experimental?: IncludedExperimentalSettings,
 ): readonly VeraExtensionConfig[] {
     return hostExtensionConfigs(
-        { disabled_included_extensions: disabledIncludedExtensions, extensions },
+        { disabled_included_extensions: disabledIncludedExtensions, experimental, extensions },
         readPluginExtensionSnapshot(selectedVeraHome()),
     );
 }

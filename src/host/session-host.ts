@@ -24,7 +24,7 @@ import { defaultEventLogPath, eventLogRoot } from "../engine/events.ts";
 import { createReviewLogger, defaultReviewLogPath } from "../engine/review-log.ts";
 import { workerExtensionConfigs } from "../extensions/host-set.ts";
 import { configuredMcpServerNames } from "./session-host/mcp-server-names.ts";
-import { isIncludedExtensionOn, PROJECTS_EXTENSION_ID, PROJECTS_OFF_MESSAGE } from "../extensions/included-state.ts";
+import { FEEDBACK_EXTENSION_ID, isIncludedExtensionOn, PROJECTS_EXTENSION_ID, PROJECTS_OFF_MESSAGE } from "../extensions/included-state.ts";
 import { readPluginSnapshot, workerPluginSnapshot } from "../plugins/catalog.ts";
 import { createExtensionConfigWatch } from "./extension-config-watch.ts";
 import { adapterCacheFingerprint } from "../providers/routing.ts";
@@ -438,6 +438,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
         registry,
         showHub,
         pageServerUrl: options.pageServerUrl,
+        feedbackOn: isIncludedExtensionOn(FEEDBACK_EXTENSION_ID, options.config),
     });
     let extensionSessions: ExtensionSessionServices = localExtensionSessions;
     extensions.bindHost({

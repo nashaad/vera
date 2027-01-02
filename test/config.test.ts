@@ -747,6 +747,31 @@ test("Vera config rejects a non-boolean Outrider onboarding flag", () => {
     expect(() => loadVeraConfig({ path })).toThrow();
 });
 
+test("Vera config reads the experimental feedback flag and leaves it off when absent", () => {
+    const withFlag = temporaryConfigPath();
+    writeFileSync(withFlag, JSON.stringify({ schema_version: 1, model: "anthropic/example-model", experimental: { feedback: true } }));
+    expect(loadVeraConfig({ path: withFlag }).experimental).toEqual({ feedback: true });
+
+    const withFalse = temporaryConfigPath();
+    writeFileSync(withFalse, JSON.stringify({ schema_version: 1, model: "anthropic/example-model", experimental: { feedback: false } }));
+    expect(loadVeraConfig({ path: withFalse }).experimental).toEqual({ feedback: false });
+
+    const absent = temporaryConfigPath();
+    writeFileSync(absent, JSON.stringify({ schema_version: 1, model: "anthropic/example-model" }));
+    expect(loadVeraConfig({ path: absent }).experimental?.feedback).toBeUndefined();
+});
+
+test("Vera config rejects a non-boolean experimental feedback flag", () => {
+    const path = temporaryConfigPath();
+    writeFileSync(path, JSON.stringify({
+        schema_version: 1,
+        model: "anthropic/example-model",
+        experimental: { feedback: "yes" },
+    }));
+
+    expect(() => loadVeraConfig({ path })).toThrow("experimental.feedback");
+});
+
 test("@core Vera config ignores a leftover experimental.projects key", () => {
     const path = temporaryConfigPath();
     writeFileSync(path, JSON.stringify({

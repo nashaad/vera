@@ -31,7 +31,7 @@ full-width title bar and no status bar.
 - The sidebar's bottom row shows a small colored dot with the connection state
   and, when Host build is shown, the host build, at the right a button that
   toggles the panel when a view is placed there, and a gear that opens Settings. Hovering the state shows the host build, protocol version, host process id and
-  home path. Feedback opens a report form from the footer or the command palette.
+  home path. When [feedback is turned on](config-reference.md), Feedback opens a report form from the footer or the command palette.
   Help, a button with an icon and the word Help, opens the right pane if it is
   closed and a new Chat tab on a new chat with the help agent each time it is
   pressed; the main area stays on its page, so Help works from New Chat too. The agent
@@ -411,7 +411,8 @@ they are hidden and focus is still in the save form, they are shown and the new
 filter receives focus.
 The row of the current page is filled. Work shows a count of sessions waiting on
 you. Tour, Devices, Feedback and Settings open from the buttons in the
-sidebar's footer, where Tour and Devices show only when their parts are on. Help
+sidebar's footer, where Tour and Devices show only when their parts are on and
+Feedback only when `experimental.feedback` is true in Home config. Help
 in the same footer opens a Chat tab.
 
 Move tabs between the center and right pane using their move actions or by
@@ -683,7 +684,8 @@ a message edit, ending a BTW chat, Free up space and Offer Full access.
 - Configuration Files lists Vera's configuration files and what each holds, and
   shows the Vera home in Finder. Editing them is done with `/configure` in the
   terminal UI.
-- Feedback opens a form to report a bug or request a feature. Choose a kind,
+- Feedback, present only when `experimental.feedback` is true in Home config,
+  opens a form to report a bug or request a feature. Choose a kind,
   enter a title and description, and optionally include a screenshot captured
   when the form opened or add images by picker, drop or paste. Remove an image
   before saving if needed. Save report writes it on this computer and offers to
@@ -1173,7 +1175,8 @@ restart. A missing, oversized (over 4 KB) or invalid file puts every part at its
 default. The host does not read the file.
 
 The core of the window has no setting and is always shown: New Chat, the
-Sessions view, the composer, Choose Agent, Settings, Feedback and Help.
+Sessions view, the composer, Choose Agent, Settings and Help. Feedback has no
+setting here; `experimental.feedback` in Home config turns it on.
 
 On shows a part. Off removes its entry points: its page row or button, its
 commands in the command palette, the menus and the slash menu, its shortcut, its

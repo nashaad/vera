@@ -10,6 +10,7 @@ test("feedback command collects the report in the terminal", async () => {
     let payload: unknown;
     const session = await startTuiTestSession({ home, width: 120, height: 40, dependencies: () => ({
         ...createTuiCatalogRefreshDependencies({ pooled: [] }),
+        experimental: { feedback: true },
         requestExtension: async (_extension, _name, value) => { payload = value; return { path: "/tmp/crow-report" }; },
     }) });
     try {

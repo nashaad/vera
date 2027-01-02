@@ -1,3 +1,4 @@
+import type { IncludedExperimentalSettings } from "../../src/extensions/included-state.ts";
 import { TuiRightPaneState } from "./right-pane-state.ts";
 import { clearRightPane, closeRightPanePicker, closeRightPaneTab, hideRightPane, openRightPanePicker, renderRightPaneTabs, resizeRightPanePicker, selectRightPaneTab, updateRightPaneChatTitle } from "./main/right-pane.ts";
 import { scheduleRightPaneImageResize } from "./main/right-pane-image.ts";
@@ -683,9 +684,11 @@ export interface TuiDependencies {
         workspace: string | undefined,
     ) => Promise<ImportableSessionListing | undefined>;
     readonly disabledIncludedExtensions?: readonly string[];
+    readonly experimental?: IncludedExperimentalSettings;
     readonly clientExtensions?: readonly VeraExtensionConfig[];
     readonly loadClientExtensionConfiguration?: () => {
         readonly disabledIncludedExtensions: readonly string[];
+        readonly experimental?: IncludedExperimentalSettings;
         readonly clientExtensions: readonly VeraExtensionConfig[];
     };
     readonly build?: TuiBuildFacts;
@@ -1341,12 +1344,14 @@ export async function startTui(
     rt.finished = Promise.withResolvers<TuiExit>();
     rt.disabledIncludedExtensions =
         rt.dependencies.disabledIncludedExtensions ?? [];
+    rt.experimental = rt.dependencies.experimental;
     rt.commandRegistry = createConfiguredBuiltinTuiCommandRegistry(
         rt.disabledIncludedExtensions,
     );
     rt.configuredClientExtensions = configuredTuiClientExtensions(
         rt.disabledIncludedExtensions,
         rt.dependencies.clientExtensions,
+        rt.experimental,
     );
     rt.hostedAgentSurface = createTuiHostedAgentSurface({
         owner: () => rt.hostedSidebar.owner,

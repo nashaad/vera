@@ -1,4 +1,5 @@
 import { OVERLAY_COMMANDS, type Overlay } from "../commands/overlay-ids.ts";
+import { feedbackAvailable } from "../overlays/feedback-available.ts";
 import { folderName, rowFolderName } from "../protocol/sessionGroups.ts";
 import type { SessionRow, SessionStatus } from "../protocol/sessions.ts";
 import type { FlagKey } from "../state/desktopFlags.ts";
@@ -154,8 +155,9 @@ function page(id: string, name: string, desc: string, route: Route): TourCard {
     return { id, name, desc, action: { kind: "route", route } };
 }
 
-export function sheetCards(visible: Visibility = ALL_VISIBLE): readonly TourCard[] {
+export function sheetCards(visible: Visibility = ALL_VISIBLE, feedbackOn: boolean = feedbackAvailable()): readonly TourCard[] {
     const shown = (Object.keys(OVERLAY_COMMANDS) as Overlay[]).filter((overlay) => {
+        if (overlay === "feedback" && !feedbackOn) return false;
         const flag = SHEET_FLAGS[overlay];
         return flag === undefined || visible[flag];
     });

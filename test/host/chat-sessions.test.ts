@@ -46,7 +46,7 @@ async function withChats<T>(
 ): Promise<T> {
     const root = await mkdtemp(join(tmpdir(), "vera-chat-"));
     const extensions = await startExtensionRegistry({
-        extensions: includedExtensionConfigs({}),
+        extensions: includedExtensionConfigs({ experimental: { feedback: true } }),
     });
     const registry = new AgentRegistry({
         createAdapter: options.createAdapter ?? (() => new FauxAdapter([])),

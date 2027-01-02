@@ -246,11 +246,13 @@ function reloadClientExtensionsForList(rt: TuiRuntime): void {
     void reloadTuiClientExtensions({
         configuration: {
             disabledIncludedExtensions: rt.disabledIncludedExtensions,
+            experimental: rt.experimental,
             clientExtensions: rt.configuredClientExtensions,
         },
         refreshConfiguration: rt.dependencies.loadClientExtensionConfiguration,
         applyConfiguration(configuration) {
             rt.disabledIncludedExtensions = configuration.disabledIncludedExtensions;
+            rt.experimental = configuration.experimental;
             rt.configuredClientExtensions = configuration.clientExtensions;
         },
         host: rt.clientExtensionHost,
@@ -308,6 +310,7 @@ export function readExtensionEntries(rt: TuiRuntime): readonly ExtensionListEntr
         entries.push({ id: manifest.id, version: manifest.version, included: true, core: included.core,
             enabled: clientEnabled.get(manifest.id) ?? isIncludedExtensionOn(manifest.id, {
                 disabled_included_extensions: rt.disabledIncludedExtensions,
+                experimental: rt.experimental,
             }), managed: false,
             path: included.path, source: included.core ? "Core" : "Included", capabilities: manifest.capabilities });
     }

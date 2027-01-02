@@ -228,7 +228,13 @@ a turn right away, or after the running one, without asking. Disable it with
 
 ## Save feedback
 
-`vera.feedback` provides `/feedback` in the terminal and the `file_feedback`
+`vera.feedback` is off unless Home config sets `"experimental": { "feedback": true }`.
+Setting `disabled_included_extensions` to include it also turns it off. After
+a change, restart both the host and the desktop. While it is off, the window's Feedback button and command,
+the terminal's `/feedback`, and the `file_feedback` tool are absent. Saved reports
+are not touched.
+
+When it is on, `vera.feedback` provides `/feedback` in the terminal and the `file_feedback`
 tool for requests made in conversation. The window's Feedback form uses the
 same host handler. Reports stay under `machine/feedback/` in the Vera home.
 Each report has a title, description and optional images. The tool follows the
