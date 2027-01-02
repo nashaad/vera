@@ -200,6 +200,8 @@ import { registerSearchProviderHandlers } from "./search-providers-ipc.ts";
 import { registerProjectHandlers } from "./projects-ipc.ts";
 import { centerTabsIn } from "./center-tabs-config.ts";
 import { projectsFlagIn } from "./projects-flag.ts";
+import { feedbackFlagIn } from "./feedback-flag.ts";
+import { FEEDBACK_OFF_MESSAGE } from "../../../src/extensions/included-state.ts";
 
 protocol.registerSchemesAsPrivileged([{ scheme: LOCAL_PREVIEW_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 const localPreviews = new LocalPreviewScopes();
@@ -225,6 +227,8 @@ let windowClosing = false;
 let closeGeneration = 0;
 // Read once at startup: the host loads or leaves out vera.projects at its own start, so the window follows the same setting.
 const projectsEnabled = projectsFlagIn(join(selectedVeraHome(), "config.json"));
+// Read once at startup, like the Projects flag. Off unless experimental.feedback is true.
+const feedbackEnabled = feedbackFlagIn(join(selectedVeraHome(), "config.json"));
 // Read once at startup, like the Projects flag.
 const centerTabs = centerTabsIn(join(selectedVeraHome(), "config.json"));
 // The Files editor reports its focus over IPC so Cmd+F can stay local to it.
@@ -924,8 +928,11 @@ ipcMain.handle(CHANNELS.arcAssess, (event, noteIds: unknown) => {
 ipcMain.on(CHANNELS.arcAssessCancel, (event) => {
     if (fromWindow(event)) arcAssessments.cancel();
 });
+ipcMain.on(CHANNELS.feedbackEnabled, (event) => {
+    event.returnValue = fromWindow(event) && feedbackEnabled;
+});
 ipcMain.handle(CHANNELS.feedbackCapture, async (event): Promise<string | undefined> => {
-    if (!fromWindow(event) || window === undefined) return undefined;
+    if (!feedbackEnabled || !fromWindow(event) || window === undefined) return undefined;
     try {
         const image = await window.webContents.capturePage();
         const png = image.toPNG();
@@ -933,6 +940,7 @@ ipcMain.handle(CHANNELS.feedbackCapture, async (event): Promise<string | undefin
     } catch { return undefined; }
 });
 ipcMain.handle(CHANNELS.feedbackSave, async (event, request: unknown) => {
+    if (!feedbackEnabled) return { ok: false, reason: FEEDBACK_OFF_MESSAGE };
     if (!fromWindow(event) || hostSocketPath === undefined) return { ok: false, reason: "The host is not running. Restart Vera and try again." };
     if (request === null || typeof request !== "object" || Array.isArray(request)) return { ok: false, reason: "Invalid report." };
     const value = request as Record<string, unknown>;

@@ -6,6 +6,7 @@ import { FeedbackIcon, GearIcon, LaptopIcon, PanelIcon, PlayIcon, QuestionIcon }
 import { useRouter } from "../pages/router.tsx";
 import { buildLabel, phaseLabel, toneOf, type UiState } from "../state/connection.ts";
 import { useVisibility } from "../state/useSurfaces.ts";
+import { feedbackAvailable } from "../overlays/feedback-available.ts";
 import { UpdateChip } from "../updates/UpdateChip.tsx";
 import { useViewEnvironment } from "../views/env.tsx";
 import { useIsShown, useWorkbench } from "./context.tsx";
@@ -140,7 +141,7 @@ export function SidebarFoot() {
             {layout.locations.panel.all.length > 0 ? <PanelToggle /> : null}
             {visible.tour ? <TourButton /> : null}
             {visible.devices ? <DevicesButton /> : null}
-            <button type="button" className="header-button" aria-label="Feedback" title="Feedback" onClick={() => run(OVERLAY_COMMANDS.feedback.id)}><FeedbackIcon /></button>
+            {feedbackAvailable() ? <button type="button" className="header-button" aria-label="Feedback" title="Feedback" onClick={() => run(OVERLAY_COMMANDS.feedback.id)}><FeedbackIcon /></button> : null}
             <HelpButton />
             <SettingsButton />
         </footer>

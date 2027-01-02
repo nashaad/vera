@@ -1,3 +1,4 @@
+import type { IncludedExperimentalSettings } from "../../../src/extensions/included-state.ts";
 import type { ModeToastItem } from "./notices.ts";
 import type { TuiLiveReasoningRows } from "../theme-preference.ts";
 import type { LiveReasoningCache } from "../thinking-window.ts";
@@ -450,6 +451,7 @@ export interface TuiRuntime {
     droppedImageReleases: Map<string, () => Promise<void>>;
     finished: { promise: Promise<TuiExit>; resolve: (value?: TuiExit | PromiseLike<TuiExit> | undefined) => void; reject: (reason?: any) => void; };
     disabledIncludedExtensions: readonly string[];
+    experimental?: IncludedExperimentalSettings;
     commandRegistry: TuiCommandRegistry;
     configuredClientExtensions: readonly VeraExtensionConfig[];
     hostedAgentSurface: TuiHostedAgentSurface;

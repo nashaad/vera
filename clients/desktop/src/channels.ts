@@ -1,4 +1,5 @@
 export const CHANNELS = {
+    feedbackEnabled: "vera:feedback-enabled",
     feedbackCapture: "vera:feedback-capture",
     feedbackSave: "vera:feedback-save",
     start: "vera:start",

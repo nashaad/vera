@@ -383,6 +383,7 @@ export function submitPrompt(rt: TuiRuntime,
         void reloadTuiClientExtensions({
             configuration: {
                 disabledIncludedExtensions: rt.disabledIncludedExtensions,
+                experimental: rt.experimental,
                 clientExtensions: rt.configuredClientExtensions,
             },
             refreshConfiguration:
@@ -390,6 +391,7 @@ export function submitPrompt(rt: TuiRuntime,
             applyConfiguration(configuration) {
                 rt.disabledIncludedExtensions =
                     configuration.disabledIncludedExtensions;
+                rt.experimental = configuration.experimental;
                 rt.configuredClientExtensions = configuration.clientExtensions;
             },
             host: rt.clientExtensionHost,

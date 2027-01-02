@@ -72,6 +72,7 @@ async function lab(run: (lab: Lab) => Promise<void>, options: LabOptions = {}): 
             return () => { listeners.delete(listener); };
         },
         captureFeedback: async () => undefined,
+        saveFeedback: async () => ({ ok: false, reason: "Not used" }),
         openItemsReady() {
             readyCalls += 1;
             readyListeners = listeners.size;

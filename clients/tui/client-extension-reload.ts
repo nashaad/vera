@@ -1,6 +1,7 @@
 import type { VeraExtensionConfig } from "../../src/config.ts";
 import type { ClientExtensionRegistry } from
     "../../src/extensions/client-registry.ts";
+import type { IncludedExperimentalSettings } from "../../src/extensions/included-state.ts";
 import {
     configuredTuiClientExtensions,
     type TuiClientExtensionHostController,
@@ -9,6 +10,7 @@ import type { TuiClientExtensionReloadSnapshot } from "./diagnostics.ts";
 
 export interface TuiClientExtensionReloadConfiguration {
     readonly disabledIncludedExtensions: readonly string[];
+    readonly experimental?: IncludedExperimentalSettings;
     readonly clientExtensions: readonly VeraExtensionConfig[];
 }
 
@@ -115,9 +117,11 @@ export async function reloadTuiClientExtensions(
         ? options.configuration
         : {
             disabledIncludedExtensions: refreshed.disabledIncludedExtensions,
+            experimental: refreshed.experimental,
             clientExtensions: configuredTuiClientExtensions(
                 refreshed.disabledIncludedExtensions,
                 refreshed.clientExtensions,
+                refreshed.experimental,
             ),
         };
     const failures: string[] = [];

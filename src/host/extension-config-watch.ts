@@ -25,7 +25,7 @@ export interface ExtensionConfigWatch {
 
 type ExtensionConfigFields = Pick<
     VeraConfig,
-    "disabled_included_extensions" | "extensions"
+    "disabled_included_extensions" | "experimental" | "extensions"
 >;
 
 export interface ExtensionConfigEntry {

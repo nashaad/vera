@@ -1,5 +1,5 @@
 // One flag per optional part of the window, kept in flags.json under the desktop's own directory in the home.
-// Core parts (new chat, the session list, the composer, Settings, Feedback) have no flag.
+// Core parts (new chat, the session list, the composer, Settings) have no flag. Feedback is set in config.json.
 export type FlagChoice = "auto" | "on" | "off";
 
 export type FlagGroup = "window" | "developer";

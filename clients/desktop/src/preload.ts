@@ -111,6 +111,7 @@ const dispatchEvent = (_event: unknown, payload: DesktopEvent): void => {
 };
 
 const projectsOn = ipcRenderer.sendSync(CHANNELS.projectsEnabled) === true;
+const feedbackOn = ipcRenderer.sendSync(CHANNELS.feedbackEnabled) === true;
 const centerTabs = ipcRenderer.sendSync(CHANNELS.centerTabs) as CenterTabsConfig | undefined;
 
 const bridge: DesktopBridge = {
@@ -128,8 +129,11 @@ const bridge: DesktopBridge = {
         startProjectCoordinator: async (projectId: string) =>
             (await ipcRenderer.invoke(CHANNELS.projectStartCoordinator, projectId)) as StartProjectCoordinatorResult,
     } : {}),
-    captureFeedback: async () => (await ipcRenderer.invoke(CHANNELS.feedbackCapture)) as string | undefined,
-    saveFeedback: async (request: FeedbackSaveRequest) => (await ipcRenderer.invoke(CHANNELS.feedbackSave, request)) as FeedbackSaveResult,
+    // Absent when experimental.feedback is off, so the window shows no Feedback surface.
+    ...(feedbackOn ? {
+        captureFeedback: async () => (await ipcRenderer.invoke(CHANNELS.feedbackCapture)) as string | undefined,
+        saveFeedback: async (request: FeedbackSaveRequest) => (await ipcRenderer.invoke(CHANNELS.feedbackSave, request)) as FeedbackSaveResult,
+    } : {}),
     consumeWindowClose: () => ipcRenderer.sendSync(CHANNELS.windowClosing) === true,
     start: () => ipcRenderer.send(CHANNELS.start),
     reconnect: () => ipcRenderer.send(CHANNELS.reconnect),

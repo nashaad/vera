@@ -579,8 +579,9 @@ export interface DesktopBridge {
     readonly centerTabs?: CenterTabsConfig;
     projects?(name: ProjectRequestName, payload: Record<string, unknown>): Promise<ProjectsResult<unknown>>;
     startProjectCoordinator?(projectId: string): Promise<StartProjectCoordinatorResult>;
-    captureFeedback(): Promise<string | undefined>;
-    saveFeedback(request: FeedbackSaveRequest): Promise<FeedbackSaveResult>;
+    // Absent when experimental.feedback is off in config.json.
+    captureFeedback?(): Promise<string | undefined>;
+    saveFeedback?(request: FeedbackSaveRequest): Promise<FeedbackSaveResult>;
     readonly platform: string;
     readonly windowTranslucencySupported?: boolean;
     consumeWindowClose(): boolean;

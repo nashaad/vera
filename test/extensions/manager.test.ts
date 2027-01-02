@@ -284,3 +284,21 @@ test("every included extension uses the vera. prefix", () => {
         expect(id.startsWith("vera.")).toBe(true);
     }
 });
+
+test("enabling vera.feedback is refused until experimental.feedback is true", () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-extension-manager-"));
+    const home = join(root, "home");
+    mkdirSync(join(home, ".vera"), { recursive: true });
+    const configPath = join(home, ".vera", "config.json");
+    try {
+        setAnyExtensionEnabled("vera.feedback", false, { home });
+        expect(() => setAnyExtensionEnabled("vera.feedback", true, { home })).toThrow("Set experimental.feedback to true");
+        expect(loadVeraConfig({ path: configPath }).disabled_included_extensions).toEqual(["vera.feedback"]);
+        writeFileSync(configPath, JSON.stringify({ schema_version: 1, provider: "openrouter", model: "crow/sail", experimental: { feedback: true }, disabled_included_extensions: ["vera.feedback"] }));
+        setAnyExtensionEnabled("vera.feedback", true, { home });
+        expect(loadVeraConfig({ path: configPath }).disabled_included_extensions).toEqual([]);
+        expect(loadVeraConfig({ path: configPath }).experimental?.feedback).toBe(true);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});

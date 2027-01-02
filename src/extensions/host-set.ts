@@ -16,7 +16,7 @@ import type { ExtensionRegistryFailure } from "./registry.ts";
 import { canonicalExtensionPath as canonicalPath, withoutPluginExtensionPaths } from "./plugin-paths.ts";
 
 /** The settings that decide which included extensions a host or worker loads. */
-type HostExtensionSettings = Pick<VeraConfig, "disabled_included_extensions" | "extensions">;
+type HostExtensionSettings = Pick<VeraConfig, "disabled_included_extensions" | "experimental" | "extensions">;
 
 export interface HostExtensionConfigSet {
     readonly extensions: readonly VeraExtensionConfig[];

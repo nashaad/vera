@@ -29,12 +29,24 @@ function registered(): CommandRegistry {
 }
 
 test("@core the window has a registered command for every show target", () => {
-    const registry = registered();
-    for (const target of SHOW_TARGETS) {
-        const command = showCommand(target.id);
-        expect(command).toBeDefined();
-        expect(registry.has(command ?? "")).toBe(true);
+    const previousWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = { veraDesktop: { saveFeedback: () => undefined } };
+    try {
+        const registry = registered();
+        for (const target of SHOW_TARGETS) {
+            const command = showCommand(target.id);
+            expect(command).toBeDefined();
+            expect(registry.has(command ?? "")).toBe(true);
+        }
+    } finally {
+        (globalThis as { window?: unknown }).window = previousWindow;
     }
+});
+
+test("the feedback show target has no window command when the window has no feedback bridge", () => {
+    const command = showCommand("dialog.feedback");
+    expect(command).toBeDefined();
+    expect(registered().has(command ?? "")).toBe(false);
 });
 
 test("@core a page target runs the command the Tour page's route belongs to", () => {

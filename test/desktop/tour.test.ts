@@ -51,7 +51,7 @@ test("newestWithStatus gives undefined when no row has the status", () => {
 
 test("the sheet list has one card per overlay in OVERLAY_COMMANDS", () => {
     const overlays = Object.keys(OVERLAY_COMMANDS) as Overlay[];
-    const cards = sheetCards();
+    const cards = sheetCards(ALL_VISIBLE, true);
     expect(cards.length).toBe(overlays.length);
     overlays.forEach((overlay, index) => {
         const card = cards[index];
@@ -104,10 +104,11 @@ test("@core the tour lists a page or sheet only while its surface is shown", () 
     const pages = pageCards("/work/vera", hidden).map((card) => card.id);
     for (const id of ["work", "search", "devices"]) expect(pages).not.toContain(id);
     for (const id of ["new-chat", "workspace", "customize", "settings", "coverage"]) expect(pages).toContain(id);
-    const sheets = sheetCards(hidden).map((card) => card.id);
+    const sheets = sheetCards(hidden, true).map((card) => card.id);
     expect(sheets).not.toContain("sheet-doctor");
     expect(sheets).not.toContain("sheet-extensions");
     expect(sheets).toContain("sheet-diagnostics");
     expect(sheets).toContain("sheet-feedback");
-    expect(sheetCards().length).toBe(Object.keys(OVERLAY_COMMANDS).length);
+    expect(sheetCards(ALL_VISIBLE, true).length).toBe(Object.keys(OVERLAY_COMMANDS).length);
+    expect(sheetCards(ALL_VISIBLE, false).map((card) => card.id)).not.toContain("sheet-feedback");
 });
