@@ -19,11 +19,14 @@ import {
 } from "../../src/config/set-aside.ts";
 import { homeCommandPrefix } from "../../src/host/startup-failure.ts";
 import {
+    AIRLOCK_BLOCKED_LINE,
     AIRLOCK_OFF_QUESTION,
-    AIRLOCK_ON_LINE,
-    airlockFixLines,
+    AIRLOCK_OPT_IN_LINES,
+    airlockFixSteps,
     airlockOffCard,
     airlockOffDoneCard,
+    airlockOptInStep,
+    needsAirlockOptIn,
     MOVING_AIRLOCK_LINES,
     REMOVING_AIRLOCK_LINES,
     configAdviceCard,
@@ -173,8 +176,9 @@ function movingAffectsAirlock(plan: ConfigSetAsidePlan): "on" | "off" | undefine
 async function offerAirlockOff(error: VeraConfigError, io: ConfigRecoveryIo): Promise<boolean> {
     let approved: boolean;
     if (io.cards === undefined) {
-        const [blocked, keep] = airlockFixLines(error.field);
-        io.write(`${error.message}\n${blocked}\n${keep} ${AIRLOCK_ON_LINE}\n`);
+        io.write(needsAirlockOptIn(error)
+            ? `${airlockOptInText(error.path)}\n`
+            : `${error.message}\n${AIRLOCK_BLOCKED_LINE}\n${airlockFixText(error)}\n`);
         approved = await io.confirm(`${AIRLOCK_OFF_QUESTION} [y/N] `);
     } else {
         approved = await io.cards.ask(airlockOffCard(error));
@@ -217,8 +221,18 @@ export function configAdvice(error: VeraConfigError): string {
         + (command === undefined ? "" : `\n${command}`);
 }
 
+function airlockFixText(error: VeraConfigError): string {
+    return airlockFixSteps(error).map((step) => `${step.say} ${step.line}`).join("\n");
+}
+
+function airlockOptInText(path: string): string {
+    const step = airlockOptInStep(path);
+    return `${AIRLOCK_OPT_IN_LINES.join(" ")}\nFile: ${path}\n${step.say} ${step.line}`;
+}
+
 function airlockAdvice(error: VeraConfigError): string {
-    const [blocked, keep] = airlockFixLines(error.field);
-    return `${blocked} Edit ${error.path}.\n${keep} ${AIRLOCK_ON_LINE}\n`
-        + `To turn Airlock off and run tools on this computer instead, set "enabled": false there.`;
+    const fix = needsAirlockOptIn(error)
+        ? airlockOptInText(error.path)
+        : `${AIRLOCK_BLOCKED_LINE} Edit ${error.path}.\n${airlockFixText(error)}`;
+    return `${fix}\nTo turn Airlock off and run tools on this computer instead, set "enabled": false there.`;
 }

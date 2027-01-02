@@ -40,6 +40,11 @@ button and command, the terminal's `/feedback`, and the `file_feedback` tool
 then appear. The host and the desktop each read the setting when they start, so
 after changing it, restart both. Saved reports are kept either way.
 
+Airlock is experimental and off by default. It needs
+`"experimental": { "airlock": true }` in Home config as well as
+`airlock.enabled`. A config Vera creates lists the flag as `false`; see
+[Airlock](airlock.md).
+
 Projects is on by default. To turn it off, add `"vera.projects"` to
 `disabled_included_extensions` in Home config. The change applies at the next host start. The desktop reads the setting when it starts, so after changing it, restart both the host and the desktop.
 

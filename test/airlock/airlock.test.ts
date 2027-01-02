@@ -235,6 +235,7 @@ function sessionWithCountingTool(placement: RegisteredTool["placement"]) {
     runtime.readToolOptions = () => {
         const effective = effectiveVeraConfigValue("/nonexistent/config.json", {
             ...startingVeraConfig(),
+            experimental: { airlock: true },
             ...(session.airlockSettings === undefined ? {} : { airlock: session.airlockSettings }),
         });
         session.warnings = effective.diagnostics.map((diagnostic) => diagnostic.field);
@@ -246,6 +247,8 @@ function sessionWithCountingTool(placement: RegisteredTool["placement"]) {
     }
     return session;
 }
+
+const FLAGGED = { ...startingVeraConfig(), experimental: { airlock: true } };
 
 describe("Airlock turned on in config", () => {
     test("@core a host tool does not run", async () => {
@@ -299,7 +302,7 @@ describe("Airlock setting that cannot be read", () => {
 
     test("@core a mistyped setting saved during a session applies to the next tool call", () => {
         const path = join(mkdtempSync(join(tmpdir(), "airlock-config-")), "config.json");
-        const save = (airlock: unknown) => writeFileSync(path, JSON.stringify({ ...startingVeraConfig(), airlock }));
+        const save = (airlock: unknown) => writeFileSync(path, JSON.stringify({ ...FLAGGED, airlock }));
         save({ enabled: true });
         const read = createLiveEffectiveVeraConfigReader(startingVeraConfig(), { path });
         expect(searchToolOptionsOf(read()).airlock).toMatchObject({ enabled: true });
@@ -311,7 +314,7 @@ describe("Airlock setting that cannot be read", () => {
     test("@core the SDK's config reader runs no tools after a mistyped edit", () => {
         const path = join(mkdtempSync(join(tmpdir(), "airlock-config-")), "config.json");
         const save = (text: string) => writeFileSync(path, text);
-        const saveEntry = (airlock: unknown) => save(JSON.stringify({ ...startingVeraConfig(), airlock }));
+        const saveEntry = (airlock: unknown) => save(JSON.stringify({ ...FLAGGED, airlock }));
         saveEntry({ enabled: false });
         const read = createLiveVeraConfigReader(startingVeraConfig(), { path });
         expect(searchToolOptionsOf(read()).airlockUnreadable).toBeUndefined();
@@ -329,7 +332,7 @@ describe("Airlock setting that cannot be read", () => {
     test("@core another broken setting does not keep the SDK from turning Airlock on", () => {
         const path = join(mkdtempSync(join(tmpdir(), "airlock-config-")), "config.json");
         const read = createLiveVeraConfigReader(startingVeraConfig(), { path });
-        writeFileSync(path, JSON.stringify({ ...startingVeraConfig(), approval_mode: 7, airlock: { enabled: true } }));
+        writeFileSync(path, JSON.stringify({ ...FLAGGED, approval_mode: 7, airlock: { enabled: true } }));
         expect(searchToolOptionsOf(read()).airlock).toMatchObject({ enabled: true });
     });
 });

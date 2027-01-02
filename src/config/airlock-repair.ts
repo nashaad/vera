@@ -1,12 +1,14 @@
 // Reads the `airlock` entry on its own, so no repair drops it without the person saying so.
-import { existsSync } from "node:fs";
-import { dirname } from "node:path";
+import { randomUUID } from "node:crypto";
+import { existsSync, lstatSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { airlockInstalledIn } from "../airlock/state-paths.ts";
 import { checkVeraConfigValue, VeraConfigError } from "../config.ts";
+import { fileReadStamp } from "../store/read-cache.ts";
 import { readRegularFileTextSync } from "../store/regular-file.ts";
-import { parseAirlockConfig } from "./airlock.ts";
-import { collectConfigProblem } from "./diagnostic.ts";
+import { airlockFlagSet, parseAirlockConfig, parseAirlockSetting, withAirlockFlagListed } from "./airlock.ts";
+import { collectConfigProblem, isPlainObject } from "./diagnostic.ts";
 import { safeConfigReason } from "./effective.ts";
 
 export function isAirlockField(field: string | undefined): boolean {
@@ -17,7 +19,7 @@ export function isAirlockField(field: string | undefined): boolean {
 export function airlockEntryProblem(path: string): VeraConfigError | undefined {
     const file = readConfigObject(path);
     if (file === undefined) return undefined;
-    const { problem } = collectConfigProblem(() => parseAirlockConfig(file.airlock));
+    const { problem } = collectConfigProblem(() => parseAirlockSetting(file));
     if (problem === undefined) return undefined;
     const reason = safeConfigReason(problem.reason);
     return new VeraConfigError(path, `${problem.field}: ${reason}`, problem.field, reason);
@@ -34,7 +36,7 @@ export function airlockWanted(path: string): boolean {
     if (airlockInstalledIn(dirname(path))) return true;
     const file = readConfigObject(path);
     // A file that cannot be parsed may still have said Airlock on.
-    if (file === undefined) return readText(path)?.includes('"airlock"') === true;
+    if (file === undefined) return /"airlock"\s*:\s*\{/.test(readText(path) ?? "");
     return file.airlock !== undefined && parseAirlockConfig(file.airlock)?.enabled !== false;
 }
 
@@ -45,8 +47,57 @@ export function missingConfigNotice(path: string): string | undefined {
         + "tools run only in its VM.";
 }
 
-/** The entry a replacement config.json carries over from the one at `path`. */
-export function airlockEntryToKeep(path: string): unknown {
+export function airlockFlagIn(path: string): boolean {
+    return airlockFlagSet(readConfigObject(path)?.experimental);
+}
+
+/** Lists the flag in config.json so opting in is one word to change; false when it is not listed. */
+export function listAirlockFlag(path: string): boolean {
+    try {
+        // Renaming over a link would replace it with a plain file.
+        if (!lstatSync(path).isFile()) return false;
+        const stamp = fileReadStamp(path);
+        const file = readConfigObject(path);
+        if (file === undefined) return false;
+        const listed = withAirlockFlagListed(file);
+        if (listed === file) return isPlainObject(file.experimental);
+        replaceIfUnchanged(path, stamp, listed);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function replaceIfUnchanged(path: string, stamp: string | undefined, config: object): void {
+    const temporaryPath = join(dirname(path), `.config-${randomUUID()}.tmp`);
+    try {
+        writeFileSync(temporaryPath, `${JSON.stringify(config, null, 2)}\n`, { flag: "wx", mode: 0o600 });
+        if (fileReadStamp(path) !== stamp) throw new Error("config.json changed while it was being written.");
+        renameSync(temporaryPath, path);
+    } finally {
+        rmSync(temporaryPath, { force: true });
+    }
+}
+
+/** The Airlock settings a replacement config.json carries over from the one at `path`. */
+export function airlockSettingsToKeep(
+    path: string,
+): { readonly airlock?: unknown; readonly experimental: { readonly airlock: boolean } } {
+    const airlock = airlockEntryToKeep(path);
+    // Installing needs the flag, so only an installed home may have it filled in, never over a `false`.
+    const flagged = airlockFlagIn(path) || (airlockInstalledIn(dirname(path)) && !airlockFlagRefused(path));
+    return {
+        experimental: { airlock: flagged },
+        ...(airlock === undefined ? {} : { airlock }),
+    };
+}
+
+function airlockFlagRefused(path: string): boolean {
+    const experimental = readConfigObject(path)?.experimental;
+    return isPlainObject(experimental) && experimental.airlock === false;
+}
+
+function airlockEntryToKeep(path: string): unknown {
     const entry = readConfigObject(path)?.airlock;
     if (entry !== undefined && parseAirlockConfig(entry) !== undefined) return entry;
     return airlockWanted(path) ? { enabled: true } : undefined;

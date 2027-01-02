@@ -12,6 +12,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { AIRLOCK_FLAG_LINE, AIRLOCK_FLAG_REASON } from "../../src/config/airlock.ts";
 import { loadEffectiveVeraConfig, type ConfigRecoveryDiagnostic } from "../../src/config/effective.ts";
 import {
     ensureResidentHost,
@@ -317,17 +318,24 @@ function configWarningChecks(): BootCheck[] {
         if (effective.setupRequired) return effective.diagnostics.map((diagnostic) => ({
             label: "Config",
             status: "warn" as const,
-            detail: `${diagnostic.field}: ${wholeFileReason(diagnostic)}. Repair the home config or complete provider setup before starting a turn. The file was not changed.`,
+            detail: diagnostic.detail === AIRLOCK_FLAG_REASON
+                ? AIRLOCK_NOT_OPTED_IN
+                : `${diagnostic.field}: ${wholeFileReason(diagnostic)}. Repair the home config or complete provider setup before starting a turn. The file was not changed.`,
         }));
         return effective.diagnostics.map((diagnostic: ConfigRecoveryDiagnostic) => ({
             label: "Config",
             status: "warn",
-            detail: `${diagnostic.field}: ${diagnostic.detail ?? "invalid setting"}. The file was not changed.${configEffect(diagnostic.field)}`,
+            detail: diagnostic.detail === AIRLOCK_FLAG_REASON
+                ? AIRLOCK_NOT_OPTED_IN
+                : `${diagnostic.field}: ${diagnostic.detail ?? "invalid setting"}. The file was not changed.${configEffect(diagnostic.field)}`,
         }));
     } catch {
         return [];
     }
 }
+
+const AIRLOCK_NOT_OPTED_IN = `Airlock is on but not opted in. No tools run until you set `
+    + `${AIRLOCK_FLAG_LINE} in config.json, or turn Airlock off.`;
 
 function configEffect(field: string): string {
     if (/^airlock(?:\.|\[|$)/.test(field)) return " No tools run until it is fixed.";

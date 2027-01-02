@@ -54,7 +54,11 @@ async function noticesAfterSetup(config: object): Promise<string> {
         // The host replaces the file before it answers.
         dependencies: {
             selectProviderModel: async () => {
-                writeFileSync(join(home, "config.json"), JSON.stringify({ ...startingVeraConfig(), airlock: { enabled: true } }));
+                writeFileSync(join(home, "config.json"), JSON.stringify({
+                    ...startingVeraConfig(),
+                    experimental: { airlock: true },
+                    airlock: { enabled: true },
+                }));
             },
         },
         state: { entries: [] },

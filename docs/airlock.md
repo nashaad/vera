@@ -7,21 +7,34 @@ description: "Run tool calls inside a virtual machine."
 
 With Airlock on, the commands and file tools Vera runs work inside a Linux
 virtual machine. The session's workspace is shared with the machine; the rest
-of your computer is not. It is off unless you turn it on.
+of your computer is not. It is experimental and off unless you turn it on.
 
 ## Turn it on
 
-Install Lima and the Airlock programs under the Vera home. A source checkout
-needs Go installed to build them:
+Airlock needs `experimental.airlock` set to `true` in the Home `config.json`.
+A repository's `.vera/config.json` cannot set it. A `config.json` that Vera
+creates lists it as `false`; change that to `true`:
+
+```json
+{
+  "experimental": { "airlock": true }
+}
+```
+
+Then install Lima and the Airlock programs under the Vera home. A source
+checkout needs Go installed to build them:
 
 ```sh
 vera install airlock
 ```
 
-Then add this to the Home `config.json`:
+Without the flag, `vera install airlock` installs nothing, lists the flag as
+`false` if `config.json` does not have it, and says to set it to `true`. Then add
+the `airlock` entry:
 
 ```json
 {
+  "experimental": { "airlock": true },
   "airlock": {
     "enabled": true,
     "allowed_hosts": ["github.com", "*.example.com"]
@@ -33,7 +46,7 @@ A change applies to the next tool call.
 
 | Key | Meaning |
 |---|---|
-| `enabled` | `true` turns Airlock on |
+| `enabled` | `true` turns Airlock on, together with `experimental.airlock` |
 | `allowed_hosts` | the only hosts the machine may reach; none by default |
 | `pass_env` | names of environment variables that commands in the machine receive |
 | `cpus` | processors for the machine |
@@ -71,6 +84,15 @@ If the `airlock` entry has a wrong type, an unknown key or a bad value, such as
 until you fix it. Without an `airlock` entry, or with `enabled` false, tools run
 as usual.
 
+`"enabled": true` without `"experimental": { "airlock": true }` also blocks
+every tool. At a terminal, `vera` draws a card titled `Airlock is experimental`
+that says the config has not opted in, shows the file and the line to set, and
+offers the same `y`/`N` choice to turn Airlock off. When Vera shows that card or
+its plain-text advice, it adds `"airlock": false` under `experimental` if the
+flag is missing, keeping every other key. It never sets the flag to `true`
+there. If the file cannot be written, or is a link, Vera says to add the line.
+With the flag set and Airlock not enabled, nothing changes.
+
 The same applies to the whole file in a Home where Airlock is installed, or
 where it was on since Vera started: if `config.json` exists but cannot be read,
 is not valid JSON or has an unsupported `schema_version`, no tools run until you
@@ -80,7 +102,8 @@ refused too and Vera opens provider setup.
 ## A missing config.json
 
 Where Airlock is installed, a missing `config.json` counts as Airlock on. The
-starting config Vera writes in its place has `"airlock": { "enabled": true }`,
+starting config Vera writes in its place has `"experimental": { "airlock": true }`
+and `"airlock": { "enabled": true }`,
 and Vera says so on the terminal and in the TUI. In a Home without Airlock
 installed, a missing `config.json` leaves Airlock off.
 
@@ -88,8 +111,9 @@ installed, a missing `config.json` leaves Airlock off.
 
 Started at a terminal with an `airlock` entry it cannot read, `vera` draws a
 card naming the file, the setting and the problem, says that no tools will run,
-and shows the line that keeps Airlock on, `"enabled": true`. It then asks
-`Or turn Airlock off and run tools on this computer? [y/N]`. Enter or `n`
+and shows what keeps Airlock on: `"enabled": true`, and also
+`"experimental": { "airlock": true }` if the flag is not set. It then asks
+`Turn Airlock off? Tools would then run on this computer, not in the VM. [y/N]`. Enter or `n`
 changes nothing: you can chat, and tools stay blocked. `y` saves a backup beside
 the file, sets `"enabled": false` and says that Airlock is now off, on the
 terminal and again in the TUI. Other keys in
@@ -107,10 +131,14 @@ the file cannot be parsed but mentions `"airlock"`, or has an entry that does
 not turn it off, moving it turns Airlock off.
 
 When provider setup saves a new config over a broken one, it keeps the old
-`airlock` entry if it can be read. If Airlock is installed, or the old file
-mentions `"airlock"`, and the entry cannot be read, the new config has
-`"airlock": { "enabled": true }`, and the TUI says that tools run only in the
-VM.
+`airlock` entry if it can be read. If Airlock is installed, or the old file has
+an `"airlock": {` entry, and the entry cannot be read, the new config has
+`"airlock": { "enabled": true }`. It writes
+`"experimental": { "airlock": true }` only if the old file already had the flag,
+or if Airlock is installed in the home and the old file did not set it to
+`false`. Otherwise it writes `false`, and a config with Airlock on is then not
+saved: setup says what to change. Where the new config has Airlock on, the
+TUI says that tools run only in the VM.
 
 ## A Home path that is too long
 

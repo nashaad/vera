@@ -1,4 +1,5 @@
-import { airlockAfterRemoval } from "../../src/config/airlock-repair.ts";
+import { AIRLOCK_FLAG_LINE, AIRLOCK_FLAG_REASON } from "../../src/config/airlock.ts";
+import { airlockAfterRemoval, airlockFlagIn, listAirlockFlag } from "../../src/config/airlock-repair.ts";
 import type { VeraConfigError } from "../../src/config.ts";
 import type {
     ConfigSetAsidePlan,
@@ -55,31 +56,70 @@ export function configQuestionCard(
     };
 }
 
-export const AIRLOCK_OFF_QUESTION = "Or turn Airlock off and run tools on this computer?";
+export const AIRLOCK_OFF_QUESTION = "Turn Airlock off? Tools would then run on this computer, not in the VM.";
 
-/** What is wrong and the line to type, for the card and for plain text. */
-export function airlockFixLines(field: string | undefined): [string, string] {
-    return [
-        "No tools will run until this is fixed.",
-        field === "airlock.enabled" || field === "airlock"
-            ? "To keep Airlock on, the airlock entry needs this line:"
-            : `To keep Airlock on, fix ${field} and keep this line in the airlock entry:`,
-    ];
+export const AIRLOCK_BLOCKED_LINE = "No tools will run until this is fixed.";
+
+export interface AirlockFixStep {
+    readonly say: string;
+    readonly line: string;
 }
 
-export const AIRLOCK_ON_LINE = `"enabled": true`;
+export const AIRLOCK_OPT_IN_LINES = [
+    "Your config turns Airlock on but has not opted in to the experimental version.",
+    "No tools will run until you choose.",
+] as const;
+
+/** True when Airlock is switched on readably and only the experimental flag is missing. */
+export function needsAirlockOptIn(error: VeraConfigError): boolean {
+    return error.reason === AIRLOCK_FLAG_REASON;
+}
+
+/** Lists the flag in config.json where it can, and says what is left for the person to do. */
+export function airlockOptInStep(path: string): AirlockFixStep {
+    const say = listAirlockFlag(path)
+        ? "To use it, set this in config.json:"
+        : "To use it, add this line to config.json:";
+    return { say, line: AIRLOCK_FLAG_LINE };
+}
+
+/** The lines to type to repair an unreadable setting and keep Airlock on. */
+export function airlockFixSteps(error: VeraConfigError): AirlockFixStep[] {
+    const entry = {
+        say: error.field === "airlock.enabled" || error.field === "airlock"
+            ? "To keep Airlock on, the airlock entry needs this line:"
+            : `To keep Airlock on, fix ${error.field} and keep this line in the airlock entry:`,
+        line: `"enabled": true`,
+    };
+    if (airlockFlagIn(error.path)) return [entry];
+    return [entry, { say: "Also set this in config.json:", line: AIRLOCK_FLAG_LINE }];
+}
+
+const AIRLOCK_OFF_CHOICES = [
+    { key: "y", label: "turn Airlock off" },
+    { key: "n", label: "keep it on, no tools run", isDefault: true },
+] as const;
 
 export function airlockOffCard(error: VeraConfigError): StartupCard {
-    const [blocked, keep] = airlockFixLines(error.field);
+    if (needsAirlockOptIn(error)) return airlockOptInCard(error.path);
+    const steps = airlockFixSteps(error).flatMap((step) => [step.say, "", { command: step.line }, ""]);
     return {
         kind: "error",
         title: "Vera cannot read an Airlock setting",
         rows: configRows(error),
-        body: [blocked, keep, "", { command: AIRLOCK_ON_LINE }, "", AIRLOCK_OFF_QUESTION],
-        choices: [
-            { key: "y", label: "turn Airlock off" },
-            { key: "n", label: "change nothing", isDefault: true },
-        ],
+        body: [AIRLOCK_BLOCKED_LINE, ...steps, AIRLOCK_OFF_QUESTION],
+        choices: AIRLOCK_OFF_CHOICES,
+    };
+}
+
+function airlockOptInCard(path: string): StartupCard {
+    const step = airlockOptInStep(path);
+    return {
+        kind: "error",
+        title: "Airlock is experimental",
+        rows: [{ label: "file", value: path }],
+        body: [...AIRLOCK_OPT_IN_LINES, "", step.say, "", { command: step.line }, "", AIRLOCK_OFF_QUESTION],
+        choices: AIRLOCK_OFF_CHOICES,
     };
 }
 

@@ -1,5 +1,5 @@
 // End-to-end check of Airlock through Vera's real tool router, against a
-// real VM. Needs `vera install airlock` first. Boots a VM for a scratch
+// real VM. Needs `vera install airlock` first, which needs `experimental.airlock`. Boots a VM for a scratch
 // workspace, runs every VM tool, checks the walls, lends and unlends a folder.
 //
 //   bun scripts/airlock-e2e.ts

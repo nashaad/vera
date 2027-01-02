@@ -3,7 +3,7 @@ import { configProblem, expectedValue, isPlainObject } from "./diagnostic.ts";
 
 /**
  * `airlock` in config.json: run every tool call inside the Airlock VM. Off
- * unless the person turns it on, and it needs `vera install airlock`.
+ * unless `experimental.airlock` and `enabled` are both true, and it needs `vera install airlock`.
  */
 export interface AirlockConfig {
     readonly enabled: boolean;
@@ -42,6 +42,37 @@ function isHostRule(entry: string): boolean {
     if (match === null) return false;
     const port = match[3];
     return port === undefined || (Number(port) >= 1 && Number(port) <= 65535);
+}
+
+export const AIRLOCK_FLAG_LINE = `"experimental": { "airlock": true }`;
+export const AIRLOCK_FLAG_FIELD = "experimental.airlock";
+export const AIRLOCK_FLAG_REASON = "expected experimental.airlock to be true while airlock.enabled is true";
+
+export function airlockFlagSet(experimental: unknown): boolean {
+    return isPlainObject(experimental) && experimental.airlock === true;
+}
+
+/** `config` with `experimental.airlock` listed as false where it has no value. */
+export function withAirlockFlagListed(config: Record<string, unknown>): Record<string, unknown> {
+    const experimental = config.experimental === undefined ? {} : config.experimental;
+    if (!isPlainObject(experimental) || experimental.airlock !== undefined) return config;
+    return { ...config, experimental: { ...experimental, airlock: false } };
+}
+
+/** The `airlock` entry of a whole config, refused when it is on without the experimental flag. */
+export function parseAirlockSetting(
+    config: { readonly airlock?: unknown; readonly experimental?: unknown },
+): AirlockConfig | undefined | null {
+    const airlock = parseAirlockConfig(config.airlock);
+    if (airlock?.enabled === true && !airlockFlagSet(config.experimental)) {
+        return configProblem("airlock.enabled", AIRLOCK_FLAG_REASON);
+    }
+    return airlock;
+}
+
+/** What `airlock_unreadable` holds for a refusal, so the tool message can name what to add. */
+export function airlockUnreadableField(field: string, reason: string): string {
+    return reason === AIRLOCK_FLAG_REASON ? AIRLOCK_FLAG_FIELD : field;
 }
 
 export function parseAirlockConfig(value: unknown): AirlockConfig | undefined | null {
@@ -110,6 +141,10 @@ export function airlockUnreadableMessage(field: string): string {
     if (field === WHOLE_CONFIG) {
         return "No tools run: config.json could not be read and this Vera home uses Airlock, so Vera cannot tell "
             + "whether tools belong in the VM. Stop and ask the person to fix config.json.";
+    }
+    if (field === AIRLOCK_FLAG_FIELD) {
+        return "No tools run: airlock.enabled is true in config.json, but Airlock is experimental. Stop and ask "
+            + `the person to set ${AIRLOCK_FLAG_LINE} there or turn Airlock off.`;
     }
     return `No tools run: the Airlock setting ${field} in config.json could not be read, so Vera cannot tell `
         + "whether tools belong in the VM. Stop and ask the person to fix it.";

@@ -29,7 +29,7 @@ beforeEach(() => {
     chmodSync(program, 0o755);
     previousHome = process.env.VERA_HOME;
     process.env.VERA_HOME = home;
-    writeFileSync(join(home, "config.json"), JSON.stringify({ airlock: { enabled: true } }));
+    writeFileSync(join(home, "config.json"), JSON.stringify({ experimental: { airlock: true }, airlock: { enabled: true } }));
 });
 
 afterEach(() => {

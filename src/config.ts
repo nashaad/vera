@@ -66,7 +66,13 @@ import {
     parseSandboxConfig,
     type SandboxConfig,
 } from "./config/sandbox.ts";
-import { parseAirlockConfig, type AirlockConfig } from "./config/airlock.ts";
+import {
+    airlockUnreadableField,
+    parseAirlockConfig,
+    parseAirlockSetting,
+    withAirlockFlagListed,
+    type AirlockConfig,
+} from "./config/airlock.ts";
 export type { SandboxConfig };
 
 const INVALID_SEARCH_SKIP_FOLDERS = Symbol("invalid-search-skip-folders");
@@ -444,6 +450,7 @@ const DESKTOP_CENTER_TABS_LIMIT = 16;
 export interface VeraExperimentalConfig {
     readonly outrider_onboarding?: boolean;
     readonly feedback?: boolean;
+    readonly airlock?: boolean;
 }
 
 export interface VeraProjectsConfig {
@@ -1127,7 +1134,7 @@ export function loadOrCreateVeraConfig(
 function startingConfigAt(path: string): VeraConfig {
     const starting = startingVeraConfig();
     const airlock = airlockInstalledIn(dirname(path)) ? parseAirlockConfig({ enabled: true }) : undefined;
-    return airlock ? { ...starting, airlock } : starting;
+    return airlock ? { ...starting, experimental: { airlock: true }, airlock } : starting;
 }
 
 /**
@@ -1151,12 +1158,14 @@ function writeVeraConfigFile(
         ...writtenEntry(path, "extensions"),
         ...writtenEntry(path, "search"),
     };
+    // A new file lists the Airlock opt-in, so nobody has to type it.
+    const document = existsSync(path) ? written : withAirlockFlagListed(written);
     // Cross-field rules make some pairs of settings, each legal alone, invalid
     // together. A file holding such a pair does not load, and the config is
     // what the panes that would fix it are reached through, so it has to be
     // caught before the rename rather than on the next start.
     const rewritten = parseVeraConfig(
-        migrateShippedProviderDeclarations(path, written),
+        migrateShippedProviderDeclarations(path, document),
     );
     if (rewritten.config === undefined) {
         throw new VeraConfigWriteError(
@@ -1172,7 +1181,7 @@ function writeVeraConfigFile(
     const directory = dirname(path);
     const temporaryPath = join(directory, `.config-${randomUUID()}.tmp`);
     mkdirSync(directory, { recursive: true, mode: 0o700 });
-    writeFileSync(temporaryPath, `${JSON.stringify(written, null, 2)}\n`, {
+    writeFileSync(temporaryPath, `${JSON.stringify(document, null, 2)}\n`, {
         mode: 0o600,
     });
     renameSync(temporaryPath, path);
@@ -1251,12 +1260,12 @@ function withAirlockFromFile(lastValid: VeraConfig, path: string): VeraConfig {
         return guardUnusableConfig(path, lastValid);
     }
     if (typeof file !== "object" || file === null || Array.isArray(file)) return guardUnusableConfig(path, lastValid);
-    const { schema_version: version, airlock: entry } = file as { schema_version?: unknown; airlock?: unknown };
+    const { schema_version: version } = file as { schema_version?: unknown };
     if (version !== VERA_CONFIG_SCHEMA_VERSION) return guardUnusableConfig(path, lastValid);
-    const { value, problem } = collectConfigProblem(() => parseAirlockConfig(entry));
+    const { value, problem } = collectConfigProblem(() => parseAirlockSetting(file));
     const { airlock: _airlock, airlock_unreadable: _unreadable, ...config } = lastValid;
     const next = problem !== undefined
-        ? { ...config, airlock_unreadable: problem.field }
+        ? { ...config, airlock_unreadable: airlockUnreadableField(problem.field, problem.reason) }
         : value === undefined || value === null ? config : { ...config, airlock: value };
     noteAirlockUse(path, next);
     return next;
@@ -1757,7 +1766,7 @@ function parseVeraConfigValue(value: unknown): VeraConfig | undefined {
     if (contextSizeEvents === undefined) return undefined;
     const sandbox = parseSandboxConfig(config.sandbox);
     if (sandbox === undefined) return undefined;
-    const airlock = parseAirlockConfig(config.airlock);
+    const airlock = parseAirlockSetting(config);
     if (airlock === undefined) return undefined;
     const approvalMode = config.approval_mode === undefined
         ? "auto"
@@ -2515,11 +2524,15 @@ function parseExperimental(
     if (raw.feedback !== undefined && typeof raw.feedback !== "boolean") {
         return configProblem("experimental.feedback", expectedValue("true or false", raw.feedback));
     }
+    if (raw.airlock !== undefined && typeof raw.airlock !== "boolean") {
+        return configProblem("experimental.airlock", expectedValue("true or false", raw.airlock));
+    }
     return {
         ...(raw.outrider_onboarding === undefined
             ? {}
             : { outrider_onboarding: raw.outrider_onboarding }),
         ...(raw.feedback === undefined ? {} : { feedback: raw.feedback }),
+        ...(raw.airlock === undefined ? {} : { airlock: raw.airlock }),
     };
 }
 
