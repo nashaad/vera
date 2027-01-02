@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+    chmodSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -17,7 +18,7 @@ import { copySleep } from "../support/copied-sleep.ts";
 import { defaultHostLockPath } from "../../src/host/lockfile.ts";
 import { spawnVeraLookingProcess } from "../support/vera-looking-process.ts";
 
-import { gcReleases } from "../../src/release/gc.ts";
+import { gcReleases, processExecutables } from "../../src/release/gc.ts";
 import { ReleaseInUseError, removeRelease } from "../../src/release/remove.ts";
 import {
     currentSymlinkPath,
@@ -37,6 +38,21 @@ function writeCurrent(prefix: string, buildId: string): void {
     mkdirSync(veraShareRoot(prefix), { recursive: true });
     symlinkSync(join("releases", buildId), currentSymlinkPath(prefix));
 }
+
+test.skipIf(process.platform !== "darwin")("reads a process list larger than 1 MiB", () => {
+    const bin = mkdtempSync(join(tmpdir(), "vera-gc-lsof-"));
+    const path = process.env.PATH;
+    try {
+        const lsof = join(bin, "lsof");
+        writeFileSync(lsof, "#!/bin/sh\nawk 'BEGIN { for (i = 0; i < 40000; i++) print \"n/usr/lib/a-long-loaded-file-name\" }'\n");
+        chmodSync(lsof, 0o755);
+        process.env.PATH = `${bin}:${path}`;
+        expect(processExecutables()).toHaveLength(40000);
+    } finally {
+        process.env.PATH = path;
+        rmSync(bin, { recursive: true, force: true });
+    }
+});
 
 test("removeRelease refuses a referenced activated build", () => {
     const prefix = mkdtempSync(join(tmpdir(), "vera-gc-refuse-"));
