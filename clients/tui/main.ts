@@ -2395,6 +2395,7 @@ export async function startTui(
         renderer: rt.renderer,
         transcript: rt.upper,
         homeSurface: rt.homeView.surface,
+        mainNotice: rt.agentNoticeText,
         theme: sidebarTheme(rt),
         syntaxStyle: rt.markdownStyle,
         ...(rt.sidebarWidth === undefined ? {} : { initialWidth: rt.sidebarWidth }),
